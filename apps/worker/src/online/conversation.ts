@@ -8,6 +8,7 @@ import type { ModelClient } from "@mandat/research";
 import type { ChatModelChoice, ChatRoute } from "./conversation-host.js";
 import { mirrorReader, unavailableReader } from "./repo-tools.js";
 import type { RepoReader, ToolOut } from "./repo-tools.js";
+import { runOracleReviewOnce } from "./oracle-review.js";
 
 // D-531 (E10а ф. 1): the conversation loop, separate from tasks. A person's message queues the conversation; the worker
 // claims it, answers through the model of the task box (no sandbox for a key, a connection or a local model) and writes
@@ -513,8 +514,10 @@ export async function conversationLoop(d: ChatDeps, o: { once: boolean; pollMs: 
   await reapStaleConversations(d.db).catch(() => []);
   for (;;) {
     const id = await runConversationOnce(d).catch(() => null);
+    // D-731: with no conversation waiting, a ready oracle's second reader (the person is waiting at gate 1)
+    const read = id ? null : await runOracleReviewOnce(d).catch(() => null);
     if (o.once || o.signal?.aborted) return;
-    if (!id) await new Promise((r) => setTimeout(r, o.pollMs));
+    if (!id && !read) await new Promise((r) => setTimeout(r, o.pollMs));
     if (o.signal?.aborted) return;
   }
 }
