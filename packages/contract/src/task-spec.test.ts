@@ -104,4 +104,12 @@ describe("work unit, handoff, session seal (D-532)", () => {
     expect(SessionSeal.safeParse({ ...seal, verdict: "PASS" }).success).toBe(false);
     expect(SessionSeal.safeParse({ ...seal, oracle_hash: "x" }).success).toBe(false);
   });
+  it("D-740: a seal may say its policy and carry the lines no test checked as a note", () => {
+    const seal = { spec_hash: H("a"), oracle_hash: H("b"), profile: "feature", verdict: "UNKNOWN", result_ref: "run_01", unchecked: [], policy: "clean", untested: [{ path: "src/giftcards/cards.ts", line: 3, from: "0", to: "1" }] };
+    expect(SessionSeal.parse(seal)).toEqual(seal);
+    expect(SessionSeal.safeParse({ ...seal, policy: "maybe" }).success).toBe(false);
+    expect(SessionSeal.safeParse({ ...seal, untested: [{ path: "src/a.ts", line: 0, from: "0", to: "1" }] }).success).toBe(false);
+    expect(SessionSeal.safeParse({ ...seal, untested: [{ path: "", line: 3, from: "0", to: "1" }] }).success).toBe(false);
+    expect(SessionSeal.safeParse({ ...seal, untested: Array.from({ length: 21 }, () => seal.untested[0]) }).success).toBe(false);
+  });
 });

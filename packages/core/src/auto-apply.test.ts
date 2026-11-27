@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AUTO_APPLY_LIMITS, autoApply, diffStat } from "./auto-apply.js";
+import { sealPolicy } from "./job.js";
 
 describe("diffStat", () => {
   it("файл, вид, добавени и махнати редове", () => {
@@ -31,6 +32,10 @@ describe("autoApply: кога проверена промяна влиза са�
   it("само VERIFIED; UNKNOWN и FAILED питат", () => {
     expect(autoApply({ ...base, result: "UNKNOWN" }).why).toEqual(["not_verified"]);
     expect(autoApply({ ...base, result: "FAILED" }).auto).toBe(false);
+  });
+  it("D-741: UNKNOWN само от оцелели мутанти печата чисто работа (порта 2), но задача пак пита — без авто-сливане", () => {
+    expect(sealPolicy("UNKNOWN", ["D11:survived:src/a.ts:3"])).toBe("clean");
+    expect(autoApply({ ...base, result: "UNKNOWN" })).toEqual({ auto: false, why: ["not_verified"] });
   });
   it("празна промяна и външен агент никога", () => {
     expect(autoApply({ ...base, files: [] }).why).toEqual(["empty"]);

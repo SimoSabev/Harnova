@@ -1,12 +1,16 @@
 import { translate } from "../i18n/t";
 import type { Key, Lang } from "../i18n/t";
+import { sealNeedsFactor } from "@mandat/core";
+import type { SealPolicy, UntestedLine } from "@mandat/contract";
 import { GATES } from "./job-strategy";
 
 // D-710: what the seal card says, pure. The seal's `unchecked` lines (core uncheckedOf) become sentences: a decision for
 // the person (a surviving mutant — what changing the line did and what to do, a criterion a person proves, a migration site,
 // the hidden tests' grade) or a check that simply did not run (named like the gates). No detector code, no hash.
 export interface SealDecision { text: string; where: string | null; change?: string }
-export interface SealSummary { headline: "verified" | "unknown" | "failed"; passed: number; of: number; decide: SealDecision[]; notRun: string[] }
+// D-740: untested — the lines no test checks (surviving mutants), a note, not a decision; "noted" — a clean UNKNOWN seal
+export interface SealNote { where: string; change: string }
+export interface SealSummary { headline: "verified" | "noted" | "unknown" | "failed"; passed: number; of: number; decide: SealDecision[]; notRun: string[]; untested: SealNote[] }
 
 
 /** a check that did not run, by name: the gate's own name, a few more by hand, else "A check (<code>)" */
@@ -19,7 +23,7 @@ function checkName(detector: string, lang: Lang): string {
   return translate(lang, k ?? "seal.check.other");
 }
 
-export function sealSummary(seal: { verdict: "VERIFIED" | "UNKNOWN" | "FAILED"; checked: readonly string[]; unchecked: readonly string[] }, lang: Lang): SealSummary {
+export function sealSummary(seal: { verdict: "VERIFIED" | "UNKNOWN" | "FAILED"; checked: readonly string[]; unchecked: readonly string[]; policy?: SealPolicy | null; untested?: readonly UntestedLine[] }, lang: Lang): SealSummary {
   const decide: SealDecision[] = [];
   const notRun: string[] = [];
   let human = 0;
@@ -29,7 +33,7 @@ export function sealSummary(seal: { verdict: "VERIFIED" | "UNKNOWN" | "FAILED"; 
     const proof = /^(AC-\d+): proof by a person$/.exec(line);
     const site = /^(.+): a migration site for a person$/.exec(line);
     const skipped = /^([A-Z][A-Za-z0-9_]*(?:\.[a-z_]+)?): not run$/.exec(line);
-    // a surviving mutant: the person decides whether the line matters — merge, or ask for a test (the box below)
+    // a surviving mutant of an older seal (before D-740, in `unchecked`): the person decides whether the line matters
     if (mutant) decide.push({ text: translate(lang, "seal.decide.mutant", { change: mutant[3] ?? "" }), where: `${mutant[1]}:${mutant[2]}`, change: mutant[3] ?? "" });
     else if (grade) decide.push({ text: translate(lang, "seal.decide.grade", { killed: Number(grade[1]), total: Number(grade[2]) }), where: null });
     else if (proof) {
@@ -39,6 +43,8 @@ export function sealSummary(seal: { verdict: "VERIFIED" | "UNKNOWN" | "FAILED"; 
     else if (skipped) notRun.push(checkName(skipped[1] ?? "", lang));
     else decide.push({ text: line, where: null });
   }
-  const headline = seal.verdict === "VERIFIED" ? "verified" : seal.verdict === "FAILED" ? "failed" : "unknown";
-  return { headline, passed: seal.checked.length, of: seal.checked.length + human, decide, notRun };
+  const untested = (seal.untested ?? []).map((m) => ({ where: `${m.path}:${m.line}`, change: `${m.from} → ${m.to}` }));
+  const clean = !sealNeedsFactor({ verdict: seal.verdict, policy: seal.policy ?? undefined, untested: seal.untested });
+  const headline = seal.verdict === "VERIFIED" ? "verified" : seal.verdict === "FAILED" ? "failed" : clean ? "noted" : "unknown";
+  return { headline, passed: seal.checked.length, of: seal.checked.length + human, decide, notRun, untested };
 }

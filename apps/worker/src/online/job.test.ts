@@ -208,7 +208,7 @@ describe("units, final check, seal and delivery (D-535)", () => {
     expect(seal).toMatchObject({ spec_hash: SPEC, oracle_hash: ORACLE, profile: "feature", verdict: "VERIFIED", result_ref: head2, unchecked: [] });
     expect(seal.ledger_head).toMatch(/^sha256:/);
     expect(j.seal_hash).toBe(hashJcs(seal));
-    expect(await s.ledger("session_sealed")).toEqual([{ job: "j_t1", seal_hash: j.seal_hash, spec_hash: SPEC, oracle_hash: ORACLE, verdict: "VERIFIED", result_ref: head2, unchecked: 0 }]);
+    expect(await s.ledger("session_sealed")).toEqual([{ job: "j_t1", seal_hash: j.seal_hash, spec_hash: SPEC, oracle_hash: ORACLE, verdict: "VERIFIED", result_ref: head2, unchecked: 0, policy: "clean", untested: 0 }]);
     // sealed is not enough: main moves only after a person approves
     await jobTick(s.jd);
     expect(s.git("rev-parse", "main")).toBe(s.fx.sha);
@@ -760,7 +760,7 @@ describe("writers get the public API the oracle fixed (D-566)", () => {
     expect(first).toContain(`${OWN_API_MARK}\`packages/shop/src/promo.ts\`: \`tenPercent(): number\``);
     expect(first).not.toContain(`${OWN_API_MARK}\`packages/shop/src/promo.ts\`: \`helper(): void\``);
   });
-  it("D-598: a final check UNKNOWN only from surviving mutants seals UNKNOWN for a person; any other UNKNOWN parks", async () => {
+  it("D-740: a final check UNKNOWN only from surviving mutants seals clean with the mutants as a note; a weak oracle seals for a person; any other UNKNOWN parks", async () => {
     const survived = [ev("D11.mutation", "unknown", { sites: 3, killed: 2, survived: [{ path: "src/cards.ts", line: 3, from: "0", to: "1" }] })];
     const run = async (finalReasons: string[]) => {
       const s = await setup({ plans: [GOOD_PLAN], outcome: (c) => (c.text.startsWith("Final check") ? { result: "UNKNOWN", evidence: survived, reasons: finalReasons } : { result: "VERIFIED", notes: handoff(`did ${c.task_id}`) }) });
@@ -769,12 +769,26 @@ describe("writers get the public API the oracle fixed (D-566)", () => {
         await runDaemonOnce(s.deps);
       }
       await jobTick(s.jd);
-      return s.job();
+      return s;
     };
-    const sealed = await run(["D11:survived:src/cards.ts:3"]);
+    const s = await run(["D11:survived:src/cards.ts:3"]);
+    const sealed = await s.job();
     expect(sealed.status).toBe("sealed");
-    expect(sealed.seal).toMatchObject({ verdict: "UNKNOWN", unchecked: expect.arrayContaining(["D11.mutation: a mutant survived at src/cards.ts:3 (0 → 1); a person decides"]) });
-    const parked = await run(["D11:survived:src/cards.ts:3", "D12:console_error:/"]);
+    const seal = SessionSeal.parse(sealed.seal);
+    // the verdict word stays honest; the seal is clean and carries the mutant as a note, not as a question
+    expect(seal).toMatchObject({ verdict: "UNKNOWN", policy: "clean", untested: [{ path: "src/cards.ts", line: 3, from: "0", to: "1" }] });
+    expect(seal.unchecked.join(" ")).not.toContain("a person decides");
+    expect(await s.ledger("session_sealed")).toEqual([expect.objectContaining({ verdict: "UNKNOWN", policy: "clean", untested: 1 })]);
+    // approved and merged: a job's merge never moves the trust ladder (only a task's delivery does, D-367)
+    const ladder = async () => (await s.db.query("select task_type, agent, level, s_up, s_down from public.ladder_state order by agent")).rows;
+    const before = await ladder();
+    await s.db.query("update public.jobs set status = 'approved', approved_at = now() where id = 'j_t1'");
+    expect((await jobTick(s.jd)).merged).toEqual(["j_t1"]);
+    expect(await ladder()).toEqual(before);
+    const weak = await (await run(["D11:survived:src/cards.ts:3", "D11:oracle_too_weak:2/3"])).job();
+    expect(weak.status).toBe("sealed");
+    expect(SessionSeal.parse(weak.seal)).toMatchObject({ verdict: "UNKNOWN", policy: "decide" });
+    const parked = await (await run(["D11:survived:src/cards.ts:3", "D12:console_error:/"])).job();
     expect(parked.status).toBe("parked");
   });
   it("D-604: the single arm gets the whole API and spec of a big oracle; a unit gets its scope's API whole (no item dropped)", async () => {

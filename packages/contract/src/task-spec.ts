@@ -102,6 +102,15 @@ export const Handoff = z
   .strict();
 export type Handoff = z.infer<typeof Handoff>;
 
+/** D-740: a changed line no test checks — a mutant (D11) that survived the final check; a note on the seal */
+export const UntestedLine = z
+  .object({ path: z.string().trim().min(1).max(200), line: z.number().int().min(1), from: z.string().max(40), to: z.string().max(40) })
+  .strict();
+export type UntestedLine = z.infer<typeof UntestedLine>;
+/** D-740: how a seal is approved — clean: one tap; decide: the person's second factor (core sealPolicy, sealNeedsFactor) */
+export const SealPolicy = z.enum(["clean", "decide"]);
+export type SealPolicy = z.infer<typeof SealPolicy>;
+
 export const SessionSeal = z
   .object({
     spec_hash: Sha256,
@@ -113,6 +122,10 @@ export const SessionSeal = z
     ledger_head: Sha256.optional(),
     /** D-547: main's head the result was checked on (the green branch); absent in older seals */
     base_ref: GitSha.optional(),
+    /** D-740: the seal policy; absent in older seals (then VERIFIED is clean, UNKNOWN decide) */
+    policy: SealPolicy.optional(),
+    /** D-740: the lines no test checked (surviving mutants), shown as a note; absent when there are none */
+    untested: z.array(UntestedLine).max(20).optional(),
   })
   .strict();
 export type SessionSeal = z.infer<typeof SessionSeal>;

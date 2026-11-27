@@ -131,6 +131,19 @@ describe("the job in the thread (D-535)", () => {
     expect(verified).not.toContain("job.decide.title");
     expect(verified).not.toContain("chat.job.code");
   });
+  it("D-740: a clean seal (only surviving mutants) says passed with a note, lists the lines no test checks, and merges on one tap", async () => {
+    const clean = job({ status: "sealed", current: null, seal: { hash: `sha256:${"a".repeat(64)}`, verdict: "UNKNOWN", result_ref: "b".repeat(40), checked: ["AC-1"], unchecked: [], policy: "clean", untested: [{ path: "src/giftcards/cards.ts", line: 3, from: "0", to: "1" }], factor: false } });
+    const html = await render({ job: clean });
+    expect(html).toContain("job.head.noted(1)");
+    expect(html).toContain("job.untested.title");
+    expect(html).toContain("src/giftcards/cards.ts:3");
+    expect(html).toContain("0 → 1");
+    expect(html).not.toContain("job.decide.title");
+    expect(html).toContain("seal.noted");
+    expect(html).toContain("chat.job.approve<");
+    const { approveStep } = await import("./job-card");
+    expect(approveStep({ unknown: clean.seal?.factor ?? true, asking: false, local: false, code: "" })).toMatchObject({ send: "approve", code: undefined });
+  });
   it("D-710: the approve step — VERIFIED approves at once; UNKNOWN asks once more: presence here, six digits elsewhere", async () => {
     const { approveStep } = await import("./job-card");
     expect(approveStep({ unknown: false, asking: false, local: false, code: "" })).toMatchObject({ send: "approve", input: false, code: undefined });

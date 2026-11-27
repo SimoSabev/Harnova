@@ -7,7 +7,7 @@ const seal = (verdict: "VERIFIED" | "UNKNOWN" | "FAILED", unchecked: string[], c
 
 describe("the seal card's summary (D-710)", () => {
   it("VERIFIED: every criterion passes, nothing to decide", () => {
-    expect(sealSummary(seal("VERIFIED", []), "en")).toEqual({ headline: "verified", passed: 3, of: 3, decide: [], notRun: [] });
+    expect(sealSummary(seal("VERIFIED", []), "en")).toEqual({ headline: "verified", passed: 3, of: 3, decide: [], notRun: [], untested: [] });
   });
   it("UNKNOWN from a surviving mutant: what changing it did and what to do, with the place; a check that did not run is apart", () => {
     const s = sealSummary(seal("UNKNOWN", ["D10.lockfile: not run", "D11.mutation: a mutant survived at src/giftcards/cards.ts:1 (0 → 1); a person decides"]), "en");
@@ -29,6 +29,20 @@ describe("the seal card's summary (D-710)", () => {
     // a gate's name is a claim: asked, never stated as if it passed
     expect(sealSummary(seal("UNKNOWN", ["D5.hidden: not run"]), "en").notRun).toEqual(["whether the hidden acceptance tests pass"]);
     expect(sealSummary(seal("UNKNOWN", ["D1.base_tests: not run"]), "bg").notRun[0]).toMatch(/^дали /);
+  });
+  it("D-740: a clean seal with surviving mutants reads as passed with a note — the lines no test checks, nothing to decide", () => {
+    const s = sealSummary({ ...seal("UNKNOWN", ["D10.lockfile: not run"]), policy: "clean", untested: [{ path: "src/giftcards/cards.ts", line: 3, from: "0", to: "1" }] }, "en");
+    expect(s.headline).toBe("noted");
+    expect(s.decide).toEqual([]);
+    expect(s.untested).toEqual([{ where: "src/giftcards/cards.ts:3", change: "0 → 1" }]);
+    expect(s.notRun).toEqual(["whether the lockfile matches the code"]);
+    // the same note on a seal for a person to decide (a weak oracle too) stays unknown; the grade is the decision
+    const d = sealSummary({ ...seal("UNKNOWN", ["D11.oracle: the hidden tests caught 1/3 mutants; a person decides"]), policy: "decide", untested: [{ path: "src/a.ts", line: 9, from: "||", to: "&&" }] }, "en");
+    expect(d.headline).toBe("unknown");
+    expect(d.untested).toEqual([{ where: "src/a.ts:9", change: "|| → &&" }]);
+    expect(d.decide).toHaveLength(1);
+    // a seal that says clean but shows no note is not clean
+    expect(sealSummary({ ...seal("UNKNOWN", []), policy: "clean", untested: [] }, "en").headline).toBe("unknown");
   });
   it("FAILED is failed", () => {
     expect(sealSummary(seal("FAILED", []), "en").headline).toBe("failed");

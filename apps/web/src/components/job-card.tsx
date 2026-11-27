@@ -27,7 +27,7 @@ const UNIT_STATUSES = ["pending", "running", "passed", "failed", "blocked", "par
 const unitStatus = (s: string): (typeof UNIT_STATUSES)[number] => UNIT_STATUSES.find((x) => x === s) ?? "blocked";
 /** D-599: each unit's dot — cobalt while it works, cyan when it passed, coral when it failed, amber when it waits */
 const UNIT_DOT: Record<(typeof UNIT_STATUSES)[number], string> = { pending: "bg-line-strong", running: "bg-info animate-pulse", passed: "bg-ok", failed: "bg-bad", blocked: "bg-warn", parked: "bg-warn" };
-const HEAD_TONE = { verified: "text-ok", unknown: "text-warn", failed: "text-bad" } as const;
+const HEAD_TONE = { verified: "text-ok", noted: "text-ok", unknown: "text-warn", failed: "text-bad" } as const;
 
 export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: JobActions; conversation: string }) {
   const s = job.status;
@@ -44,7 +44,7 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
           </p>
           {decided && sum ? (
             <>
-              <p className={`mt-1 text-[15px] font-medium ${HEAD_TONE[sum.headline]}`}>{t(`job.head.${sum.headline}`)}</p>
+              <p className={`mt-1 text-[15px] font-medium ${HEAD_TONE[sum.headline]}`}>{sum.headline === "noted" ? t("job.head.noted", { n: sum.untested.length }) : t(`job.head.${sum.headline}`)}</p>
               <p className="mt-0.5 text-xs text-mute">{t("job.criteria", { n: sum.passed, of: sum.of })}{s !== "sealed" ? ` · ${t(`chat.job.status.${s}` as Key)}` : ""}</p>
             </>
           ) : (
@@ -53,7 +53,7 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
         </div>
         {(job.seal || job.gates.some((g) => g.status !== "pending")) && (
           // D-599: the seal of the brand kit, small beside the verdict
-          <div className="-m-10 shrink-0 scale-50"><SealRing view={sealView(job.gates, job.seal?.verdict ?? null)} t={t} /></div>
+          <div className="-m-10 shrink-0 scale-50"><SealRing view={sealView(job.gates, job.seal?.verdict ?? null, { noted: sum?.headline === "noted" })} t={t} /></div>
         )}
       </div>
       {decided && sum && (
@@ -85,6 +85,18 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
           </ul>
         </div>
       )}
+      {decided && sum && sum.untested.length > 0 && (
+        // D-740: the lines no test checks — a note on the seal, not a question (the decision, if any, is above)
+        <div className="mt-3">
+          <p className="text-xs font-medium text-mute">{t("job.untested.title")}</p>
+          <ul className="mt-1 space-y-1">
+            {sum.untested.map((n, i) => (
+              <li key={i} className="font-mono text-xs text-ink">{n.where} <span className="text-mute">({n.change})</span></li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs text-faint">{t("job.untested.hint")}</p>
+        </div>
+      )}
       {decided && sum && sum.notRun.length > 0 && <p className="mt-2 text-xs text-faint">{t("job.notRun", { list: sum.notRun.join(", ") })}</p>}
       {decided && a.canApprove && job.seal && <JobChange conversation={conversation} job={job.id} seal={job.seal.hash} t={t} />}
       {s === "delivered" && job.merged_sha && a.canApprove && a.onBring && a.brought?.ok !== true && (
@@ -104,7 +116,7 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
         {job.seal && <p className="mt-2 font-mono text-[11px] text-faint">{t("job.ref", { ref: job.seal.result_ref.slice(0, 12) })}{job.merged_sha ? ` · ${t("chat.job.merged", { sha: job.merged_sha.slice(0, 12) })}` : ""}</p>}
       </details>
       {/* D-715: the decision last, in a bar that sticks to the bottom while the card is in view */}
-      {s === "sealed" && job.seal && a.canApprove && <ApproveSeal hash={job.seal.hash} unknown={job.seal.verdict === "UNKNOWN"} t={t} a={a} />}
+      {s === "sealed" && job.seal && a.canApprove && <ApproveSeal hash={job.seal.hash} unknown={job.seal.factor} t={t} a={a} />}
     </section>
   );
 }
@@ -201,7 +213,7 @@ export function approveStep(o: { unknown: boolean; asking: boolean; local: boole
   return { hint: "job.code.why", label: "job.code.confirm", input: true, ready: o.code.length === 6, send: "approve", code: o.code.length === 6 ? o.code : undefined };
 }
 
-/** D-598: Approve and merge; the UNKNOWN step is approveStep's */
+/** D-598: Approve and merge; a seal that needs the second factor (D-740: not a clean one) takes approveStep's extra step */
 function ApproveSeal({ hash, unknown, t, a }: { hash: string; unknown: boolean; t: T; a: JobActions }) {
   const [code, setCode] = useState("");
   const [asking, setAsking] = useState(false);

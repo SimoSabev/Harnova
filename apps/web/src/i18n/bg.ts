@@ -1714,6 +1714,9 @@ export const bg: Record<Key, string> = {
   "seal.decide.site": "Място, което работата остави за ръчна промяна от човек.",
   "job.head.verified": "Проверено: всичко мина.",
   "job.head.unknown": "НЕЯСНО: тестовете минават, но някои неща решаваш само ти.",
+  "job.head.noted": "Мина, с бележка: всички други проверки минаха; {n} променени реда не се проверяват от тест.",
+  "job.untested.title": "Не се проверява от тестове",
+  "job.untested.hint": "Промяна на тези редове не счупи нито един тест. Често е безвредно (резултатът е същият); ако някой е важен, поискай тест преди сливането.",
   "job.head.failed": "Неуспешно: работата не мина крайната проверка.",
   "job.criteria": "Минават {n} от {of} критерия",
   "job.decide.title": "Остава на теб",
@@ -1904,6 +1907,7 @@ export const bg: Record<Key, string> = {
   "seal.checking": "проверявам",
   "seal.verified": "проверено",
   "seal.unknown": "неясно",
+  "seal.noted": "с бележка",
   "seal.failed": "провал",
   "seal.count": "{n} от {of} врати",
   // D-599: Settings → Appearance
