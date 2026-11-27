@@ -56,6 +56,12 @@ export function untestableCriteria(spec: Spec): AcceptanceCriterion[] {
 /** D-536: an oracle test's path from the repo root: relative, forward slashes, no "..", inside a __hidden__ folder */
 export const OraclePath = z.string().min(1).max(300).refine(isHiddenPath, "a relative path with forward slashes inside a __hidden__ folder");
 
+/** D-730: one hidden test's title as a person sees it under its criterion — only the sentence after the id, never a path,
+ *  a describe chain or a body; literal values (numbers, quoted strings) are masked and the title is marked */
+export const OracleTitle = z.object({ id: z.string().regex(/^(?:AC|U)-[1-9]\d{0,3}$/), title: z.string().max(200), masked: z.boolean() }).strict();
+export type OracleTitle = z.infer<typeof OracleTitle>;
+export const ORACLE_TITLES_MAX = 300;
+
 export const OracleManifest = z
   .object({
     spec_hash: Sha256,
@@ -65,6 +71,8 @@ export const OracleManifest = z
     /** D-566: the public API the hidden tests use (the oracle's API.md); the writers get it, never the tests */
     api: z.array(z.string().trim().min(1).max(1000)).max(60).optional(), // D-571: ORACLE_API_ITEM_MAX
     red_on_base: z.array(z.object({ criterion_id: CriterionId, red: z.boolean() }).strict()).max(200),
+    /** D-730: the titles of the hidden tests per criterion, shown on the oracle card; the hash covers them (what the person approved) */
+    titles: z.array(OracleTitle).max(ORACLE_TITLES_MAX).optional(),
     approved: z.object({ by: z.string().trim().min(1).max(100), at: Instant }).strict().optional(),
   })
   .strict();

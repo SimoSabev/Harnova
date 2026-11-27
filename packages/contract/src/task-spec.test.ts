@@ -73,6 +73,12 @@ describe("oracle manifest (D-532)", () => {
     expect(OracleManifest.safeParse({ ...manifest, approved: { by: "simo", at: "yesterday" } }).success).toBe(false);
     expect(OracleManifest.safeParse({ ...manifest, red_on_base: [{ criterion_id: "X", red: true }] }).success).toBe(false);
   });
+  it("D-730: the titles a person saw are part of the manifest, so the approved hash covers them", () => {
+    const titled = { ...manifest, titles: [{ id: "AC-1", title: "awards points once per order", masked: false }] };
+    expect(OracleManifest.parse(titled)).toEqual(titled);
+    expect(oracleHash(OracleManifest.parse(titled))).not.toBe(oracleHash(OracleManifest.parse(manifest)));
+    expect(OracleManifest.safeParse({ ...manifest, titles: [{ id: "AC-1", title: "x", masked: false, body: "expect(1)" }] }).success).toBe(false);
+  });
   it("oracleHash is stable over key order and ignores the approval", () => {
     const reordered = { red_on_base: manifest.red_on_base, e2e: manifest.e2e, differential: { command: "pnpm diff-check", reference: "git:base" }, hidden_tests: manifest.hidden_tests, spec_hash: manifest.spec_hash };
     const h = oracleHash(OracleManifest.parse(manifest));
