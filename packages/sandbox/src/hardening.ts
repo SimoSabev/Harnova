@@ -229,7 +229,23 @@ export function buildRunArgs(spec: RunSpec, ctx: { home: string; mandatHome: str
  * login is interactive (the user's own terminal) and runs the unmodified `claude auth login` — the provider's flow;
  * status reads the volume read-only without network; init is the one root step (chown of the fresh volume).
  */
-export function buildProfileArgs(kind: "init" | "login" | "login-web" | "status" | "logout" | "print", o: { image: string; volume: string; argv?: string[] }): string[] {
+/**
+ * D-765 (D-295 critique): the places in a subscription CLI's config dir that a later run would load and act on — user
+ * settings (hooks, permissions, env, statusLine), user memory, subagents, commands, skills, plugins. A run on a hostile repo
+ * could plant one there; the next run of the same account on another repo would execute it. Claude Code only so far
+ * (code.claude.com/docs/en/settings, read 27.11.2026); the login (.credentials.json) and .claude.json are never named.
+ */
+export const PROFILE_PERSISTENCE: Partial<Record<SubscriptionId, readonly string[]>> = {
+  claude: ["settings.json", "settings.local.json", "CLAUDE.md", "agents", "commands", "skills", "plugins", "hooks", "output-styles"],
+};
+
+/** The names a scrub reported as removed (only names of PROFILE_PERSISTENCE count). */
+export function parseScrubOutput(stdout: string): string[] {
+  const known = new Set(Object.values(PROFILE_PERSISTENCE).flatMap((x) => [...(x ?? [])]));
+  return stdout.split("\n").map((l) => /^removed (\S+)$/.exec(l.trim())?.[1] ?? "").filter((n) => known.has(n));
+}
+
+export function buildProfileArgs(kind: "init" | "login" | "login-web" | "status" | "logout" | "print" | "scrub", o: { image: string; volume: string; argv?: string[] }): string[] {
   if (!o.volume.startsWith(PROFILE_PREFIX) || !/^[a-z0-9-]+$/.test(o.volume)) forbid("not a profile volume", { volume: o.volume });
   if (o.image.startsWith("-") || o.image.length === 0) forbid("invalid image");
   const base = ["--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m", "--pids-limit=256", "--memory=1g", "--label", "mandat.profile=1"];
@@ -256,6 +272,13 @@ export function buildProfileArgs(kind: "init" | "login" | "login-web" | "status"
     const ok = of.id === "claude" && a[0] === "claude" && a[1] === "-p" && a.includes("--tools") && a[a.indexOf("--tools") + 1] === "" && a.includes("--strict-mcp-config") && a.includes("--no-session-persistence");
     if (!ok || a.some((x) => /^--(dangerously|mcp-config|add-dir|allowedTools|permission-mode|settings|plugin-dir)/.test(x))) forbid("a print call is claude -p with no tools (D-410)");
     return [...run("mandat-upstream", ["-i"], false), ...a.slice(1)];
+  }
+  if (kind === "scrub") {
+    // D-765: fixed names, no network, uid 1000 (the agent's own files); a dir the agent locked (chmod 000) is opened first.
+    // Exit 4 if anything is still there — the run must not start on a profile it could not clean.
+    const names = PROFILE_PERSISTENCE[of.id] ?? forbid("no scrub list for this subscription yet", { volume: o.volume });
+    const script = `cd ${dir} || exit 3; left=0; for f in ${names.join(" ")}; do if [ -e "$f" ] || [ -L "$f" ]; then [ -L "$f" ] || chmod -R u+rwx -- "$f" 2>/dev/null; rm -rf -- "$f"; if [ -e "$f" ] || [ -L "$f" ]; then left=1; else echo "removed $f"; fi; fi; done; exit $((left * 4))`;
+    return [...run("none", [], false, "sh"), "-c", script];
   }
   if (kind === "status") return [...run("none", [], true, sub.status.bin), ...(cmd ?? [])];
   if (kind === "logout") return [...run("mandat-upstream", ["-i"], false), ...(cmd ?? [])];
