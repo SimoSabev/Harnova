@@ -25,7 +25,7 @@ describe("a crash entry (D-752)", () => {
     const j = JSON.parse(crashEntry({ at, source: "main", kind: "rejection", error: { body: "secret prompt" } }, who)) as Record<string, string>;
     expect(j.message).toBe("non-error value (object)");
     expect(JSON.stringify(j)).not.toContain("secret prompt");
-    const long = JSON.parse(crashEntry({ at, source: "renderer", kind: "error", error: "x".repeat(5000) }, who)) as Record<string, string>;
+    const long = JSON.parse(crashEntry({ at, source: "renderer", kind: "error", error: "x".repeat(5000) }, who)) as { message: string };
     expect(long.message.length).toBeLessThanOrEqual(1000);
   });
   it("a renderer error: its text message and its stack as text", () => {
