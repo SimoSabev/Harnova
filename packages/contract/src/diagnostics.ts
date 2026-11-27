@@ -12,7 +12,7 @@ export function anonymize(text: string, o: { home: string; user: string }): stri
     .replace(/(?<![\w<])(?:~|\/(?:home|Users|mnt|root|tmp|var|opt|private|Volumes|Applications))(?:\/[^\s)]*)?/g, "<path>")
     .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, "<ip>");
   if (o.user && o.user.length >= 2) s = s.replace(new RegExp(`\\b${esc(o.user)}\\b`, "g"), "<user>");
-  return s.replace(/<path>(?:\/?<path>)+/g, "<path>");
+  return s.replace(/<path>(?:\/[^\s)]*)?(?:\/?<path>)*/g, "<path>");
 }
 
 const R = "[REDACTED]";
