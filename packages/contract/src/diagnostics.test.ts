@@ -20,7 +20,7 @@ describe("scrubDiagnostic: anonymize + secrets (D-752, AGENTS.md rule 5)", () =>
         "tok mdt_abcdefghijklmnop.abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ",
         "Authorization: Bearer abc.def.ghi",
         "gh ghp_abcdefghijklmnopqrstuvwxyz0123456789AB",
-        "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop",
+        `jwt ${["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", "abcdefghijklmnop"].join(".")}`, // built here so gitleaks does not see a JWT literal
         "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAAB3NzaC1\n-----END OPENSSH PRIVATE KEY-----",
       ].join("\n"),
       o,
