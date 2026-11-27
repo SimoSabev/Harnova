@@ -1,5 +1,5 @@
-import { DESKTOP_DROP_CHANNEL, DESKTOP_EVENT_CHANNEL, DESKTOP_METHOD_NAMES, DesktopCommand, DesktopDrop, desktopChannel, desktopMethodOf, parseDesktopRequest, parseDesktopResponse } from "@mandat/contract";
-import type { DesktopErrorCode, DesktopMethod, DesktopRequest, DesktopResult, DesktopValue } from "@mandat/contract";
+import { DESKTOP_DROP_CHANNEL, DESKTOP_EVENT_CHANNEL, DESKTOP_METHOD_NAMES, DESKTOP_RENDERER_ERROR_CHANNEL, DesktopCommand, DesktopDrop, DesktopRendererError, desktopChannel, desktopMethodOf, parseDesktopRequest, parseDesktopResponse } from "@mandat/contract";
+import type { DesktopRendererError as RendererError, DesktopErrorCode, DesktopMethod, DesktopRequest, DesktopResult, DesktopValue } from "@mandat/contract";
 import { allowedUrl } from "./banner.js";
 
 // E9g A1 (D-371): the main-process end of the bridge, pure (no Electron import) so it is tested as is. Every request:
@@ -81,5 +81,16 @@ export function registerDrop(ipc: IpcMainOnLike, base: () => string | null, onPa
     if (!b || !from || !allowedUrl(from, b)) return;
     const d = DesktopDrop.safeParse(payload);
     if (d.success) onPath(d.data.path);
+  });
+}
+
+/** D-752: the preload's renderer-error channel → the local crash log. Only the local page; only a payload that parses. */
+export function registerRendererErrors(ipc: IpcMainOnLike, base: () => string | null, onError: (e: RendererError) => void): void {
+  ipc.on(DESKTOP_RENDERER_ERROR_CHANNEL, (event, payload) => {
+    const b = base();
+    const from = event.senderFrame?.url;
+    if (!b || !from || !allowedUrl(from, b)) return;
+    const r = DesktopRendererError.safeParse(payload);
+    if (r.success) onError(r.data);
   });
 }

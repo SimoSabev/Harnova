@@ -65,6 +65,18 @@ export const DESKTOP_EN = {
   "refuse.terminal_unavailable": "The terminal is not available in this build of the desktop app.",
   "refuse.terminal_limit": "Too many terminals are open. Close one first.",
   "refuse.terminal_unknown": "This terminal is closed.",
+  "update.available": "Harnova {version} is available",
+  "update.availableDetail": "Download it now? Nothing is installed until you choose Restart and install. You can turn update checks off in Settings → Local access.",
+  "update.download": "Download",
+  "update.later": "Later",
+  "update.ready": "Harnova {version} is downloaded",
+  "update.readyDetail": "Restart Harnova to install it. Tasks that are running stop with the app and can be started again.",
+  "update.restart": "Restart and install",
+  "update.failed": "The update could not be installed in place",
+  "update.failedDetail": "Download the new version from the releases page and drag it to Applications. Your projects, keys and history stay where they are.",
+  "update.openPage": "Open the download page",
+  "crash.title": "Harnova hit an error",
+  "crash.detail": "It is written to the local crash log on this computer; nothing was sent anywhere. Settings → Local access → Copy diagnostic report puts it on the clipboard.",
 } as const;
 
 export type DesktopKey = keyof typeof DESKTOP_EN;
@@ -131,6 +143,18 @@ export const DESKTOP_BG: Record<DesktopKey, string> = {
   "refuse.terminal_unavailable": "Терминалът не е наличен в тази версия на десктоп приложението.",
   "refuse.terminal_limit": "Отворени са твърде много терминали. Затвори един първо.",
   "refuse.terminal_unknown": "Този терминал е затворен.",
+  "update.available": "Има Harnova {version}",
+  "update.availableDetail": "Да се изтегли ли сега? Нищо не се инсталира, докато не избереш „Рестартирай и инсталирай“. Проверката за обновления се изключва в Настройки → Локален достъп.",
+  "update.download": "Изтегли",
+  "update.later": "По-късно",
+  "update.ready": "Harnova {version} е изтеглена",
+  "update.readyDetail": "Рестартирай Harnova, за да се инсталира. Задачите, които вървят, спират с приложението и могат да се пуснат отново.",
+  "update.restart": "Рестартирай и инсталирай",
+  "update.failed": "Обновлението не можа да се инсталира на място",
+  "update.failedDetail": "Изтегли новата версия от страницата с изданията и я плъзни в Applications. Проектите, ключовете и историята ти остават където са.",
+  "update.openPage": "Отвори страницата за изтегляне",
+  "crash.title": "Harnova срещна грешка",
+  "crash.detail": "Записана е в локалния дневник на сривовете на този компютър; нищо не е изпратено никъде. Настройки → Локален достъп → „Копирай диагностичен доклад“ я слага в клипборда.",
 };
 
 const CATALOG: Record<Lang, Record<DesktopKey, string>> = { en: DESKTOP_EN, bg: DESKTOP_BG };

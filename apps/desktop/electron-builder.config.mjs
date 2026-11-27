@@ -1,8 +1,8 @@
 // E9g A5 (D-376): electron-builder for the 3 OS, without a real signature (macOS ad-hoc, D-380; AC-12.1 without signing; docs/setup/signing.md has the steps).
 // The harness bundle (scripts/bundle-harness.mjs) goes into resources/harness. Everything is built outside the repo
 // ($MANDAT_DESKTOP_OUT, default <tmp>/mandat-desktop), so neither the Docker build context of the repo nor the tests see it.
-// Built only with `--publish never`: no release, no upload (rule 3). The publish entry only writes app-update.yml for
-// electron-updater, which stays off unless MANDAT_UPDATE_FEED is set (src/updater.ts, Q-054).
+// Built only with `--publish never`: no release, no upload (rule 3). The publish entry only writes app-update.yml (and
+// latest-mac.yml next to the zip) for electron-updater, which checks by default in the installed macOS app (D-750, src/updater.ts).
 import { execFileSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -90,7 +90,11 @@ export const config = {
   icon: "../web/public/icon-512.png",
   publish: [{ provider: "github", owner: "SimoSabev", repo: "AI-Harness-NOIT" }],
   mac: {
-    target: [{ target: "dmg", arch: macArch }],
+    // D-750: the dmg is what people download; the zip (+ latest-mac.yml) is what electron-updater installs from
+    target: [
+      { target: "dmg", arch: macArch },
+      { target: "zip", arch: macArch },
+    ],
     category: "public.app-category.developer-tools",
     // D-380: ad-hoc ("-") without a certificate. With no signature at all (null) a downloaded app on Apple Silicon is
     // "damaged" and cannot be opened; ad-hoc signed, Privacy & Security offers Open Anyway.

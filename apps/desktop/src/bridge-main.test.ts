@@ -1,6 +1,7 @@
+import { DESKTOP_RENDERER_ERROR_CHANNEL } from "@mandat/contract";
 import { describe, expect, it, vi } from "vitest";
 import { DESKTOP_DROP_CHANNEL, DESKTOP_EVENT_CHANNEL, DESKTOP_METHOD_NAMES, desktopChannel } from "@mandat/contract";
-import { commandFor, dispatch, notReady, registerBridge, registerDrop, sendCommand } from "./bridge-main.js";
+import { commandFor, dispatch, notReady, registerBridge, registerDrop, registerRendererErrors, sendCommand } from "./bridge-main.js";
 import type { DesktopHandlers, InvokeEvent } from "./bridge-main.js";
 
 const BASE = "http://127.0.0.1:3000";
@@ -22,6 +23,9 @@ function handlers(over: Partial<DesktopHandlers> = {}): DesktopHandlers {
     terminalWrite: nr,
     terminalResize: nr,
     terminalClose: nr,
+    updatesGet: nr,
+    updatesSet: nr,
+    diagnosticReport: nr,
     ...over,
   };
 }
@@ -105,6 +109,33 @@ describe("drop channel (AC-12.6)", () => {
     expect(s.got).toEqual([]);
     const n = setup(null);
     n.fire(local, { path: "/a" });
+    expect(n.got).toEqual([]);
+  });
+});
+
+// D-752: the preload's renderer-error channel; only from the local page, only a payload that parses.
+describe("renderer errors (D-752)", () => {
+  function setup(base: string | null = BASE) {
+    const listeners = new Map<string, (e: InvokeEvent, p: unknown) => void>();
+    const got: unknown[] = [];
+    registerRendererErrors({ on: (ch, l) => void listeners.set(ch, l) }, () => base, (e) => got.push(e));
+    return { fire: (e: InvokeEvent, p: unknown) => listeners.get(DESKTOP_RENDERER_ERROR_CHANNEL)?.(e, p), got, listeners };
+  }
+  it("from the local page → onError with the parsed payload", () => {
+    const s = setup();
+    s.fire(local, { kind: "error", message: "boom" });
+    expect(s.got).toEqual([{ kind: "error", message: "boom" }]);
+    expect([...s.listeners.keys()]).toEqual([DESKTOP_RENDERER_ERROR_CHANNEL]);
+  });
+  it("another origin, no page yet, or a bad payload → ignored", () => {
+    const s = setup();
+    s.fire({ senderFrame: { url: "https://evil.test/" } }, { kind: "error", message: "x" });
+    s.fire({ senderFrame: null }, { kind: "error", message: "x" });
+    s.fire(local, { kind: "log", message: "x" });
+    s.fire(local, { kind: "error", message: "x", env: "MANDAT_KEK=1" });
+    expect(s.got).toEqual([]);
+    const n = setup(null);
+    n.fire(local, { kind: "error", message: "x" });
     expect(n.got).toEqual([]);
   });
 });

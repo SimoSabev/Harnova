@@ -97,7 +97,7 @@ async function run() {
       open: window.open("https://example.com/") === null,
     };
   })()`);
-  check("bridge has exactly the listed methods", r.keys === "applyLocal,badge,grant,grantsList,inboxCount,notify,onCommand,openInEditor,pickFolder,revoke,terminalClose,terminalOpen,terminalResize,terminalWrite,version");
+  check("bridge has exactly the listed methods", r.keys === "applyLocal,badge,diagnosticReport,grant,grantsList,inboxCount,notify,onCommand,openInEditor,pickFolder,revoke,terminalClose,terminalOpen,terminalResize,terminalWrite,updatesGet,updatesSet,version");
   check("no require/process in the page", r.require === "undefined" && r.process === "undefined");
   check("inline scripts run under the CSP", r.inline);
   check("a valid call answers", r.badge.ok === true);

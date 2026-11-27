@@ -5,12 +5,14 @@
 // parses every request and answer with zod, and main parses every request and its own answer again.
 
 /** The same order as DESKTOP_METHOD_NAMES in packages/contract (test: preload.test.ts). */
-export const PRELOAD_METHODS = ["pickFolder", "grantsList", "grant", "revoke", "openInEditor", "applyLocal", "notify", "badge", "inboxCount", "terminalOpen", "terminalWrite", "terminalResize", "terminalClose"] as const;
+export const PRELOAD_METHODS = ["pickFolder", "grantsList", "grant", "revoke", "openInEditor", "applyLocal", "notify", "badge", "inboxCount", "terminalOpen", "terminalWrite", "terminalResize", "terminalClose", "updatesGet", "updatesSet", "diagnosticReport"] as const;
 export type PreloadMethod = (typeof PRELOAD_METHODS)[number];
 export const BRIDGE_KEY = "harnessDesktop";
 const EVENT_CHANNEL = "harness:event";
 /** DESKTOP_DROP_CHANNEL in packages/contract (test: preload.test.ts) */
 const DROP_CHANNEL = "harness:drop";
+/** DESKTOP_RENDERER_ERROR_CHANNEL in packages/contract (test: preload.test.ts) */
+export const RENDERER_ERROR_CHANNEL = "harness:renderer-error";
 const MAX_PAYLOAD = 64 * 1024;
 const MAX_DEPTH = 16;
 
@@ -57,6 +59,42 @@ export function handleDrop(e: DropEventLike, getPath: (file: unknown) => string,
   if (typeof p !== "string" || p === "") return false;
   send(DROP_CHANNEL, { path: p });
   return true;
+}
+
+/** D-752: an uncaught error or rejection of the page, reduced to text (DesktopRendererError); main scrubs it again. */
+export interface RendererErrorPayload {
+  kind: "error" | "rejection";
+  message: string;
+  stack?: string;
+  source?: string;
+}
+export function rendererErrorPayload(kind: "error" | "rejection", e: { message?: unknown; error?: unknown; reason?: unknown; filename?: unknown }): RendererErrorPayload {
+  const v = kind === "error" ? (e.error ?? e.message) : e.reason;
+  let message: string;
+  let stack: string | undefined;
+  if (v instanceof Error) {
+    message = `${v.name}: ${v.message}`;
+    stack = typeof v.stack === "string" ? v.stack.slice(0, 8000) : undefined;
+  } else if (typeof v === "string") message = v;
+  else message = kind === "rejection" ? `non-error rejection (${v === null ? "null" : typeof v})` : "non-error value";
+  const out: RendererErrorPayload = { kind, message: message.slice(0, 2000) };
+  if (stack !== undefined) out.stack = stack;
+  if (typeof e.filename === "string" && e.filename !== "") out.source = (e.filename.split(/[?#]/)[0] ?? "").slice(0, 500);
+  return out;
+}
+const MAX_RENDERER_ERRORS = 20;
+/** At most MAX_RENDERER_ERRORS per page load: a render loop cannot fill the disk. */
+export function rendererErrorReporter(send: (channel: string, payload: unknown) => void): (kind: "error" | "rejection", e: { message?: unknown; error?: unknown; reason?: unknown; filename?: unknown }) => void {
+  let n = 0;
+  return (kind, e) => {
+    if (n >= MAX_RENDERER_ERRORS) return;
+    n++;
+    try {
+      send(RENDERER_ERROR_CHANNEL, rendererErrorPayload(kind, e));
+    } catch {
+      // never let the report throw in the page
+    }
+  };
 }
 
 export type HarnessDesktopApi = { readonly [M in PreloadMethod]: (payload: unknown) => Promise<unknown> } & {
@@ -124,10 +162,16 @@ if ((globalThis as { window?: unknown }).window !== undefined && typeof require 
   const electron = require("electron") as ElectronPreload;
   installHarnessDesktop(electron);
   const { webUtils, ipcRenderer } = electron;
-  if (webUtils && typeof ipcRenderer.send === "function") {
+  if (typeof ipcRenderer.send === "function") {
     const send = ipcRenderer.send.bind(ipcRenderer);
-    const w = (globalThis as unknown as { window: { addEventListener(type: string, l: (e: DropEventLike) => void): void } }).window;
-    w.addEventListener("dragover", handleDragOver);
-    w.addEventListener("drop", (e) => void handleDrop(e, (f) => webUtils.getPathForFile(f), send));
+    const w = (globalThis as unknown as { window: { addEventListener(type: string, l: (e: never) => void): void } }).window;
+    if (webUtils) {
+      w.addEventListener("dragover", handleDragOver);
+      w.addEventListener("drop", (e: DropEventLike) => void handleDrop(e, (f) => webUtils.getPathForFile(f), send));
+    }
+    // D-752: the page's uncaught errors → main's local crash log
+    const report = rendererErrorReporter(send);
+    w.addEventListener("error", (e: { message?: unknown; error?: unknown; filename?: unknown }) => report("error", e));
+    w.addEventListener("unhandledrejection", (e: { reason?: unknown }) => report("rejection", e));
   }
 }
