@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Spec, VerdictResult } from "@mandat/contract";
 import { BringBody, JobApproveBody, JobRoles, JobStatus, SessionSeal, TaskAxes, TaskProfileId, hashJcs, jcs, roleRoute, sha256Tag } from "@mandat/contract";
-import { hiddenCounts, unitWaves } from "@mandat/core";
+import { hiddenCounts, sealNeedsFactor, unitWaves } from "@mandat/core";
 import { singleArmTask } from "@mandat/worker";
 import { gateRows, strategyReasons } from "../job-strategy";
 import { canAct, factorAt } from "./actions";
@@ -59,7 +59,7 @@ export async function jobView(sql: Sql, conversation: string, spec: Spec | null)
     id: j.id, status: JobStatus.catch("failed").parse(j.status), question: j.question, units,
     current: units.find((u) => u.status === "running" || u.status === "failed" || u.status === "blocked" || u.status === "parked")?.id ?? null,
     final_task_id: j.final_task_id,
-    seal: seal.success && j.seal_hash ? { hash: j.seal_hash, verdict: seal.data.verdict, result_ref: seal.data.result_ref, checked: all.filter((c) => !unchecked.some((u) => u.startsWith(`${c}:`))), unchecked } : null,
+    seal: seal.success && j.seal_hash ? { hash: j.seal_hash, verdict: seal.data.verdict, result_ref: seal.data.result_ref, checked: all.filter((c) => !unchecked.some((u) => u.startsWith(`${c}:`))), unchecked, policy: seal.data.policy ?? null, untested: seal.data.untested ?? [], factor: sealNeedsFactor(seal.data) } : null,
     merged_sha: j.merged_sha,
     strategy: strategyOf(j, units),
     gates: gateRows(await finalEvidence(sql, j.final_task_id)),
@@ -108,12 +108,13 @@ export async function approveJob(db: Db, o: { uid: string; org: string; id: stri
   if (!(await hasCap(db, o.uid, o.org, "approve.level1", { repo: j.repo }))) return err(403, "not_an_approver");
   if (j.status === "approved" || j.status === "delivered") return err(409, "already_approved");
   const seal = SessionSeal.safeParse(j.seal);
-  // only a sealed job whose stored hash is the seal's own hash and the one the person saw; D-598: VERIFIED, or UNKNOWN
-  // (only surviving mutants or slower tests are open, the worker decides that) with the person's fresh second factor
+  // only a sealed job whose stored hash is the seal's own hash and the one the person saw. D-740: a clean seal (VERIFIED,
+  // or UNKNOWN only from surviving mutants, shown as its note) is one tap; any other UNKNOWN (D-598: a weak oracle or
+  // slower tests too, or an older seal) needs the person's fresh second factor (sealNeedsFactor)
   if (j.status !== "sealed" || !seal.success || seal.data.verdict === "FAILED" || j.seal_hash !== hashJcs(seal.data)) return err(409, "job_not_sealed");
   if (b.data.seal_hash !== j.seal_hash) return err(409, "seal_changed");
   let method: "tap" | "totp" | "local" = "tap";
-  if (seal.data.verdict === "UNKNOWN") {
+  if (sealNeedsFactor(seal.data)) {
     if (!o.secondFactor) return err(403, "second_factor_required");
     const f = await factorAt(o.secondFactor, { uid: o.uid, code: b.data.code, factorId: b.data.factor_id });
     if (!("at" in f)) return f;
@@ -122,8 +123,9 @@ export async function approveJob(db: Db, o: { uid: string; org: string; id: stri
   const done = await asService(db, async (sql) => {
     const u = await sql.query("update public.jobs set status = 'approved', approved_by = $3::uuid, approved_at = now(), updated_at = now() where id = $1 and seal_hash = $2 and status = 'sealed' returning id", [j.id, j.seal_hash, o.uid]);
     if (u.rows.length === 0) return false;
-    // D-598: an UNKNOWN seal's approval keeps its verdict and how the person confirmed it
-    const text = jcs({ conversation: o.id, job: j.id, seal_hash: j.seal_hash, result_ref: seal.data.result_ref, by: o.uid, ...(seal.data.verdict === "UNKNOWN" ? { verdict: "UNKNOWN", method } : {}) });
+    // D-598/D-740: an UNKNOWN seal's approval keeps its verdict, how the person confirmed it and how many lines no test checks
+    const untested = seal.data.untested?.length ?? 0;
+    const text = jcs({ conversation: o.id, job: j.id, seal_hash: j.seal_hash, result_ref: seal.data.result_ref, by: o.uid, ...(seal.data.verdict === "UNKNOWN" ? { verdict: "UNKNOWN", method, ...(untested > 0 ? { untested } : {}) } : {}) });
     await sql.query("select private.ledger_append($1::uuid, 'job_approved', null, $2, $3)", [o.org, text, sha256Tag(text)]);
     return true;
   });

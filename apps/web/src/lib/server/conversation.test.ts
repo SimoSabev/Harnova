@@ -447,6 +447,32 @@ describe("the oracle in the web (D-534)", () => {
     const row = (await ledgerRows("job_approved")).map((r) => JSON.parse(r.payload_jcs) as { job: string; verdict?: string; method?: string }).find((r) => r.job === job);
     expect(row).toMatchObject({ verdict: "UNKNOWN", method: "totp" });
   });
+  it("D-740: a clean UNKNOWN seal (only surviving mutants, shown as a note) is approved on a tap; the ledger keeps UNKNOWN and the note count", async () => {
+    const { id, hash } = await approvedSpec();
+    const h = await approvedOracle(id, hash);
+    const job = String((await startWork(db, { uid: U.approver, org: DEMO_ORG_ID, id })).body.job);
+    const seal = { spec_hash: hash, oracle_hash: h, profile: "feature", verdict: "UNKNOWN", result_ref: "c".repeat(40), unchecked: [], policy: "clean", untested: [{ path: "src/giftcards/cards.ts", line: 3, from: "0", to: "1" }] };
+    const sh = hashJcs(seal);
+    await asService(db, (sql) => sql.query("update public.jobs set status = 'sealed', seal = $2::jsonb, seal_hash = $3 where id = $1", [job, JSON.stringify(seal), sh]));
+    const f = (await conversationFeed(db, U.viewer, DEMO_ORG_ID, id, -1))!;
+    expect(f.job?.seal).toMatchObject({ verdict: "UNKNOWN", policy: "clean", untested: seal.untested, factor: false });
+    // a second factor is there, but the clean seal never asks for it
+    const totp = Object.assign(async () => null, {});
+    expect(await approveJob(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { seal_hash: sh }, secondFactor: totp })).toEqual({ status: 200, body: { job, seal_hash: sh } });
+    const row = (await ledgerRows("job_approved")).map((r) => JSON.parse(r.payload_jcs) as { job: string }).find((r) => r.job === job);
+    expect(row).toEqual({ conversation: id, job, seal_hash: sh, result_ref: "c".repeat(40), by: U.approver, verdict: "UNKNOWN", method: "tap", untested: 1 });
+  });
+  it("D-740: a seal that says clean but shows no note, or is for a person to decide, still needs the second factor", async () => {
+    const { id, hash } = await approvedSpec();
+    const h = await approvedOracle(id, hash);
+    const job = String((await startWork(db, { uid: U.approver, org: DEMO_ORG_ID, id })).body.job);
+    for (const extra of [{ policy: "clean" }, { policy: "decide", untested: [{ path: "src/a.ts", line: 3, from: "0", to: "1" }] }]) {
+      const seal = { spec_hash: hash, oracle_hash: h, profile: "feature", verdict: "UNKNOWN", result_ref: "c".repeat(40), unchecked: [], ...extra };
+      const sh = hashJcs(seal);
+      await asService(db, (sql) => sql.query("update public.jobs set status = 'sealed', seal = $2::jsonb, seal_hash = $3 where id = $1", [job, JSON.stringify(seal), sh]));
+      expect((await approveJob(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { seal_hash: sh }, secondFactor: Object.assign(async () => null, {}) })).body).toEqual({ error: "second_factor_required" });
+    }
+  });
   it("D-710: the whole change of a sealed job is its own route — an approver reads it, tied to the final check's verdict", async () => {
     const { id, hash } = await approvedSpec();
     const h = await approvedOracle(id, hash);

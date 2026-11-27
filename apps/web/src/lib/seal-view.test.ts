@@ -25,4 +25,11 @@ describe("sealView (D-599)", () => {
     expect(sealView(g(["pass"]), "VERIFIED").center).toBe("verified");
     expect(sealView(g(["fail"]), "FAILED").center).toBe("failed");
   });
+  it("D-740: a clean UNKNOWN seal (only surviving mutants) shows a pass with a note; its D11 tick stays amber", () => {
+    const v = sealView(g(["pass", "pass", "pass", "pass", "pass", "pass", "unknown"]), "UNKNOWN", { noted: true });
+    expect(v.center).toBe("noted");
+    expect(v.ticks.at(-1)).toBe("ask");
+    expect(sealView(g(["pass"]), "UNKNOWN", { noted: false }).center).toBe("unknown");
+    expect(sealView(g(["pass"]), "VERIFIED", { noted: true }).center).toBe("verified");
+  });
 });

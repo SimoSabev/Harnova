@@ -1738,6 +1738,9 @@ export const en = {
   "seal.decide.site": "A place the job left for a person to change by hand.",
   "job.head.verified": "Verified: every check passed.",
   "job.head.unknown": "Unknown: the tests pass, but a few things only you can decide.",
+  "job.head.noted": "Passed, with a note: every other check passed; {n} changed line(s) no test checks.",
+  "job.untested.title": "Not checked by tests",
+  "job.untested.hint": "Changing these lines broke no test. Often harmless (the result stays the same); if one matters, ask for a test before you merge.",
   "job.head.failed": "Failed: the whole job did not pass the final check.",
   "job.criteria": "{n} of {of} criteria pass",
   "job.decide.title": "Left to you",
@@ -1928,6 +1931,7 @@ export const en = {
   "seal.checking": "checking",
   "seal.verified": "verified",
   "seal.unknown": "unknown",
+  "seal.noted": "with a note",
   "seal.failed": "failed",
   "seal.count": "{n} of {of} gates",
   // D-599: Settings → Appearance

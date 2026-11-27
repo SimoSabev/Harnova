@@ -7,6 +7,7 @@ const CENTER: Record<SealCenter, { mark: string; tone: string }> = {
   waiting: { mark: "", tone: "border-line text-mute" },
   checking: { mark: "", tone: "border-info text-info" },
   verified: { mark: "✓", tone: "border-ok text-ok" },
+  noted: { mark: "✓", tone: "border-ok text-ok" },
   unknown: { mark: "?", tone: "border-warn text-warn" },
   failed: { mark: "✕", tone: "border-bad text-bad" },
 };

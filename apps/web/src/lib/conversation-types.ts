@@ -1,6 +1,6 @@
 import type { Key } from "../i18n/t";
 import type { GateRow } from "./job-strategy";
-import type { AxisName, ChatTurn, ConversationStatus, JobStatus, OracleProblem, OracleStatus, SessionPhase, TaskProfileId, VerdictResult } from "@mandat/contract";
+import type { AxisName, ChatTurn, ConversationStatus, JobStatus, OracleProblem, OracleStatus, SealPolicy, SessionPhase, TaskProfileId, UntestedLine, VerdictResult } from "@mandat/contract";
 
 // D-531: the shapes the conversation shares between the server (lib/server/conversation.ts) and the task box.
 export interface ConversationRow {
@@ -58,7 +58,8 @@ export interface JobView {
   units: JobUnitView[];
   current: string | null;
   final_task_id: string | null;
-  seal: { hash: string; verdict: VerdictResult; result_ref: string; checked: string[]; unchecked: string[] } | null;
+  /** D-740: policy and untested are the seal's own (absent policy: an older seal); factor: approving needs a second factor (core sealNeedsFactor) */
+  seal: { hash: string; verdict: VerdictResult; result_ref: string; checked: string[]; unchecked: string[]; policy: SealPolicy | null; untested: UntestedLine[]; factor: boolean } | null;
   merged_sha: string | null;
   strategy: JobStrategyView;
   /** D-558: the gates of the final check and their status (pending until it ran) */
