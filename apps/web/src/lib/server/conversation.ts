@@ -290,6 +290,27 @@ export async function startWork(db: Db, o: { uid: string; org: string; id: strin
   return r;
 }
 
+/** D-714: gate 1 — "Approve plan" approves the spec of this hash and, when its plan has hidden tests, starts its oracle at
+ *  once (each step keeps its own checks and ledger line). The spec stays approved when the oracle cannot start now; the
+ *  card then offers "Build oracle" as before. */
+export async function approvePlan(db: Db, o: { uid: string; org: string; id: string; body: unknown }): Promise<Result> {
+  const a = await approveSpec(db, o);
+  if (a.status !== 200) return a;
+  const c = await approvedOf(db, o.id, o.org);
+  if (!c?.spec || !oracleRequired(c.row.axes, c.spec.spec)) return { status: 200, body: { ...a.body, oracle: null } };
+  const b = await buildOracle(db, { uid: o.uid, org: o.org, id: o.id });
+  if (b.status !== 201) return { status: 200, body: { ...a.body, oracle: null, oracle_error: b.body.error } };
+  return { status: 200, body: { ...a.body, oracle: b.body.id }, ...(b.broadcast ? { broadcast: b.broadcast } : {}) };
+}
+
+/** D-714: the last step of gate 1 — "Approve and start" approves the ready oracle of the hash the person saw, then starts
+ *  the work; a refused approval starts nothing */
+export async function approveAndStart(db: Db, o: { uid: string; org: string; id: string; body: unknown }): Promise<Result> {
+  const a = await approveOracle(db, o);
+  if (a.status !== 200) return a;
+  return startWork(db, { uid: o.uid, org: o.org, id: o.id });
+}
+
 async function turnsOf(db: Db, id: string, after = -1): Promise<ChatTurn[]> {
   return parseTurns((await asService(db, (sql) => sql.query<TurnRow>(TURNS, [id, after]))).rows);
 }

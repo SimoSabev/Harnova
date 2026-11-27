@@ -99,6 +99,24 @@ describe("the job in the thread (D-535)", () => {
     expect(viewer).not.toContain("job.change.loading");
     expect(await render({ job: { ...sealed, status: "delivered", merged_sha: "c".repeat(40) } })).toContain("chat.job.merged(cccccccccccc)");
   });
+  it("D-715: the sealed job is gate 2 of 2 — tiles for the criteria and the checks, and the decision in a bar that stays in view", async () => {
+    const sealed = job({ status: "sealed", current: null, gates: [{ id: "D5.hidden", status: "pass" }, { id: "D8.types", status: "pass" }, { id: "D10.deps", status: "n/a" }, { id: "D11.mutation", status: "unknown" }], seal: { hash: `sha256:${"a".repeat(64)}`, verdict: "UNKNOWN", result_ref: "b".repeat(40), checked: ["AC-1", "AC-2"], unchecked: [] } });
+    const html = await render({ job: sealed });
+    expect(html).toContain("gate.two");
+    expect(html).toContain("job.tile.criteria");
+    expect(html).toContain("2/2");
+    expect(html).toContain("job.tile.checks");
+    expect(html).toContain("2/3");
+    expect(html).toMatch(/class="[^"]*sticky[^"]*"[^>]*><p[^>]*>chat\.job\.approveHint/);
+    const viewer = await render({ job: sealed }, false);
+    expect(viewer).not.toContain("gate.two");
+    expect(viewer).toContain("job.tile.criteria");
+    // on a phone the page scrolls, not the thread: the thread is no scroll box there, so the bar sticks to the screen;
+    // the path above stays in place there (it sticks only where the thread scrolls, from lg)
+    expect(html).toContain("max-lg:overflow-y-visible");
+    expect(html).toContain("relative z-10 -mt-5 border-b border-line bg-canvas pb-3 pt-5 lg:sticky lg:-top-5");
+    expect(await render({ job: { ...sealed, status: "delivered", merged_sha: "c".repeat(40) } })).not.toContain("gate.two");
+  });
   it("D-598/D-710: an UNKNOWN seal says what is left in the task page's words, and asks for the code only after the click", async () => {
     const unknown = job({ status: "sealed", current: null, seal: { hash: `sha256:${"a".repeat(64)}`, verdict: "UNKNOWN", result_ref: "b".repeat(40), checked: ["AC-1"], unchecked: ["D11.mutation: a mutant survived at src/a.ts:3 (0 → 1); a person decides"] } });
     const html = await render({ job: unknown });
@@ -116,8 +134,11 @@ describe("the job in the thread (D-535)", () => {
   it("D-710: the approve step — VERIFIED approves at once; UNKNOWN asks once more: presence here, six digits elsewhere", async () => {
     const { approveStep } = await import("./job-card");
     expect(approveStep({ unknown: false, asking: false, local: false, code: "" })).toMatchObject({ send: "approve", input: false, code: undefined });
-    expect(approveStep({ unknown: true, asking: false, local: true, code: "" })).toMatchObject({ send: "ask", label: "chat.job.approve" });
-    expect(approveStep({ unknown: true, asking: true, local: true, code: "" })).toEqual({ hint: "job.code.local", label: "job.code.merge", input: false, ready: true, send: "approve", code: undefined });
+    // D-715: on this computer the one button merges and brings the change into the person's folder
+    expect(approveStep({ unknown: false, asking: false, local: true, code: "" })).toMatchObject({ send: "approve", label: "job.bring.approve", hint: "job.bring.hint" });
+    expect(approveStep({ unknown: true, asking: false, local: true, code: "" })).toMatchObject({ send: "ask", label: "job.bring.approve" });
+    expect(approveStep({ unknown: true, asking: true, local: true, code: "" })).toEqual({ hint: "job.code.local", label: "job.code.bring", input: false, ready: true, send: "approve", code: undefined });
+    expect(approveStep({ unknown: false, asking: false, local: false, code: "" })).toMatchObject({ label: "chat.job.approve", hint: "chat.job.approveHint" });
     expect(approveStep({ unknown: true, asking: true, local: false, code: "123" })).toMatchObject({ input: true, ready: false, code: undefined });
     expect(approveStep({ unknown: true, asking: true, local: false, code: "123456" })).toMatchObject({ ready: true, code: "123456" });
   });
@@ -146,6 +167,10 @@ describe("bring into my folder (D-540)", () => {
     expect(await card({ canApprove: false })).not.toContain("chat.job.bring<");
     const { JobCard } = await import("./job-card");
     expect(renderToStaticMarkup(createElement(JobCard, { job: job({}), t, conversation: "c_x", a: { canApprove: true, busy: false, onApprove: () => undefined, onBring: () => undefined, brought: null } }))).not.toContain("chat.job.bring<");
+  });
+  it("D-715: once the folder has the change, the button is gone; a refusal keeps it to try again", async () => {
+    expect(await card({ brought: { ok: true, folder: "/home/s/shop", from: "a".repeat(40), to: "c".repeat(40), files: 3 } })).not.toContain("chat.job.bring<");
+    expect(await card({ brought: { ok: false, reason: "dirty", folder: "/home/s/shop", detail: "2", command: "git pull" } })).toContain("chat.job.bring<");
   });
   it("done: from → to; refused: the reason and the command, nothing else", async () => {
     expect(await card({ brought: { ok: true, folder: "/home/s/shop", from: "a".repeat(40), to: "c".repeat(40), files: 3 } })).toContain("chat.job.bring.done(/home/s/shop|3)");

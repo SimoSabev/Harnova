@@ -7,9 +7,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { HIDDEN_SEGMENT, MandatError, OracleManifest, hashJcs, oracleHash, oracleTaskText, parseMandatYml, sha256Tag, specHash, specText, subscriptionLimitError } from "@mandat/contract";
 import { contractForTask } from "../../../../worker/src/online/daemon";
-import { getJobDiff, postConversation, postConversationApprove, postConversationJobApprove, postConversationOracle, postConversationOracleApprove, postConversationRetry, postConversationStart, streamConversation } from "./api";
+import { getJobDiff, postConversation, postConversationApprove, postConversationApprovePlan, postConversationJobApprove, postConversationOracle, postConversationOracleApprove, postConversationOracleStart, postConversationRetry, postConversationStart, streamConversation } from "./api";
 import type { ApiDeps } from "./api";
-import { approveOracle, approveSpec, buildOracle, conversationFeed, openConversations, retryConversation, sendMessage, startWork, workText } from "./conversation";
+import { approveAndStart, approveOracle, approvePlan, approveSpec, buildOracle, conversationFeed, openConversations, retryConversation, sendMessage, startWork, workText } from "./conversation";
 import { RateLimiter } from "./guard";
 import { approveJob } from "./job";
 import { asService } from "./sql";
@@ -515,6 +515,66 @@ describe("the oracle in the web (D-534)", () => {
     expect((await postConversationOracleApprove(post(`/api/conversations/${id}/oracle/approve`, { oracle_hash: h }), deps, id)).status).toBe(401);
     who = U.approver;
     expect((await postConversationOracleApprove(post(`/api/conversations/${id}/oracle/approve`, { oracle_hash: h }), deps, id)).status).toBe(200);
+  });
+});
+
+// D-714: two gates instead of four clicks — "Approve plan" approves the spec and starts its oracle in one step; once the
+// oracle is ready (red on base), "Approve and start" approves the hash the person saw and makes the job. Each step keeps
+// its own checks and its own ledger line (spec_approved, oracle_approved).
+describe("the two gates (D-714)", () => {
+  it("Approve plan: the spec is approved and its oracle starts building; a viewer cannot; twice is refused", async () => {
+    const id = await proposed(known);
+    const hash = (await conversationFeed(db, U.viewer, DEMO_ORG_ID, id, -1))!.conversation.spec_hash!;
+    expect((await approvePlan(db, { uid: U.viewer, org: DEMO_ORG_ID, id, body: { spec_hash: hash } })).status).toBe(403);
+    expect((await approvePlan(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { spec_hash: `sha256:${"0".repeat(64)}` } })).body).toEqual({ error: "spec_changed" });
+    const before = await tasks();
+    const r = await approvePlan(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { spec_hash: hash } });
+    expect(r).toMatchObject({ status: 200, body: { id, spec_hash: hash, oracle: expect.stringMatching(/^o_/) } });
+    expect(await tasks()).toBe(before + 1); // the oracle's own task
+    const f = (await conversationFeed(db, U.viewer, DEMO_ORG_ID, id, -1))!;
+    expect(f.conversation.approved_spec_hash).toBe(hash);
+    expect(f.oracle).toMatchObject({ id: r.body.oracle, status: "building" });
+    expect((await approvePlan(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { spec_hash: hash } })).body).toEqual({ error: "already_approved" });
+  });
+  it("Approve plan on a spec without hidden tests (research) approves it and builds nothing", async () => {
+    const id = await proposed({ code: "none", reference: "none", divisible: "no", proof: ["numbers"], risk: { level: "low", outward: false }, size: "s" });
+    const hash = (await conversationFeed(db, U.viewer, DEMO_ORG_ID, id, -1))!.conversation.spec_hash!;
+    const before = await tasks();
+    expect(await approvePlan(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { spec_hash: hash } })).toEqual({ status: 200, body: { id, spec_hash: hash, oracle: null } });
+    expect(await tasks()).toBe(before);
+  });
+  it("Approve and start: only the ready oracle's hash the person saw; then the job starts; nothing starts on a wrong hash", async () => {
+    const id = await proposed(known);
+    const hash = (await conversationFeed(db, U.viewer, DEMO_ORG_ID, id, -1))!.conversation.spec_hash!;
+    const p = await approvePlan(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { spec_hash: hash } });
+    expect((await approveAndStart(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { oracle_hash: `sha256:${"0".repeat(64)}` } })).body).toEqual({ error: "oracle_not_ready" });
+    const h = await workerMadeReady(String(p.body.oracle), hash);
+    expect((await approveAndStart(db, { uid: U.viewer, org: DEMO_ORG_ID, id, body: { oracle_hash: h } })).status).toBe(403);
+    expect((await approveAndStart(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { oracle_hash: `sha256:${"0".repeat(64)}` } })).body).toEqual({ error: "oracle_changed" });
+    expect((await conversationFeed(db, U.viewer, DEMO_ORG_ID, id, -1))!.job ?? null).toBeNull();
+    const s = await approveAndStart(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { oracle_hash: h } });
+    expect(s).toMatchObject({ status: 201, body: { job: expect.stringMatching(/^j_/), state: "planning" } });
+    const f = (await conversationFeed(db, U.viewer, DEMO_ORG_ID, id, -1))!;
+    expect(f.oracle?.status).toBe("approved");
+    expect(f.conversation.phase).toBe("work");
+    expect(f.job).toMatchObject({ id: s.body.job, status: "planning" });
+    const mine = (await ledgerRows("oracle_approved")).filter((x) => (JSON.parse(x.payload_jcs) as { conversation: string }).conversation === id);
+    expect(mine).toHaveLength(1);
+  });
+  it("the routes: a person's session with CSRF and origin; a bad id is unknown", async () => {
+    const id = await proposed(known);
+    const hash = (await conversationFeed(db, U.viewer, DEMO_ORG_ID, id, -1))!.conversation.spec_hash!;
+    expect((await postConversationApprovePlan(post("/api/conversations/x/approve-plan", { spec_hash: hash }), deps, "../x")).status).toBe(404);
+    expect((await postConversationApprovePlan(new Request(`http://localhost:3000/api/conversations/${id}/approve-plan`, { method: "POST", headers: { host: "localhost:3000", origin: "http://evil.test" }, body: "{}" }), deps, id)).status).toBe(403);
+    who = null;
+    expect((await postConversationApprovePlan(post(`/api/conversations/${id}/approve-plan`, { spec_hash: hash }), deps, id)).status).toBe(401);
+    who = U.approver;
+    const r = await postConversationApprovePlan(post(`/api/conversations/${id}/approve-plan`, { spec_hash: hash }), deps, id);
+    expect(r.status).toBe(200);
+    const h = await workerMadeReady(String(((await r.json()) as { oracle: string }).oracle), hash);
+    expect((await postConversationOracleStart(post("/api/conversations/x/oracle/start", { oracle_hash: h }), deps, "../x")).status).toBe(404);
+    expect((await postConversationOracleStart(new Request(`http://localhost:3000/api/conversations/${id}/oracle/start`, { method: "POST", headers: { host: "localhost:3000", origin: "http://evil.test" }, body: "{}" }), deps, id)).status).toBe(403);
+    expect((await postConversationOracleStart(post(`/api/conversations/${id}/oracle/start`, { oracle_hash: h }), deps, id)).status).toBe(201);
   });
 });
 

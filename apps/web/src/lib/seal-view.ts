@@ -15,3 +15,9 @@ export function sealView(gates: readonly GateRow[], verdict: VerdictResult | nul
   const center: SealCenter = verdict === "VERIFIED" ? "verified" : verdict === "UNKNOWN" ? "unknown" : verdict === "FAILED" ? "failed" : done > 0 ? "checking" : "waiting";
   return { ticks, center, done, of: gates.length };
 }
+
+/** D-715: how many gates of the final check passed, out of those that apply (n/a does not count) */
+export function gateTally(gates: readonly GateRow[]): { pass: number; of: number } {
+  const applies = gates.filter((g) => g.status !== "n/a");
+  return { pass: applies.filter((g) => g.status === "pass").length, of: applies.length };
+}

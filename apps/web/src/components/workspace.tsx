@@ -13,7 +13,7 @@ import { cleanTitle } from "../lib/task-groups";
 import { AgentNames, whenShort } from "./agent-names";
 import { InterviewStep } from "./interview-step";
 import { openQuestions } from "../lib/interview";
-import { NEW_PROJECT, boxRepo, canStartWork, projectChoices, sendsOnEnter, withAdded } from "../lib/chat";
+import { NEW_PROJECT, boxRepo, canStartWork, projectChoices, sendsOnEnter, shouldBring, withAdded } from "../lib/chat";
 import { byProject } from "../lib/task-list";
 import { AddProject } from "./local-access";
 import type { AddedProject } from "./add-project-form";
@@ -260,12 +260,13 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
     setBusy(false);
     follow(chat.row.id);
   };
-  // D-533: a person approves the spec they see (its hash); the feed then shows it approved
+  // D-533: a person approves the spec they see (its hash); the feed then shows it approved.
+  // D-714: gate 1 — "Approve plan" also starts the oracle of that spec
   const approve = async (hash: string) => {
     if (!chat) return;
     setBusy(true);
     setError(null);
-    const r = await postJson(`/api/conversations/${chat.row.id}/approve`, { spec_hash: hash });
+    const r = await postJson(`/api/conversations/${chat.row.id}/approve-plan`, { spec_hash: hash });
     if (r.status !== 200) return fail(r);
     setBusy(false);
     follow(chat.row.id);
@@ -292,6 +293,27 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
     setBrought(b.success ? b.data : null);
     setBusy(false);
   };
+  // D-715: gate 2 — on this computer "Bring into my folder" approves the sealed job; once the worker merged it, the folder
+  // is brought in once (the card keeps its own button if the page was closed meanwhile or the folder refused)
+  const [bringAfter, setBringAfter] = useState<string | null>(null);
+  const approveJob = async (sealHash: string, code?: string) => {
+    if (!chat) return;
+    const job = chat.job?.id ?? null;
+    setBusy(true);
+    setError(null);
+    const r = await postJson(`/api/conversations/${chat.row.id}/job/approve`, { seal_hash: sealHash, ...(code ? { code } : {}) });
+    if (r.status !== 200) return fail(r);
+    if (localApproval) setBringAfter(job);
+    setBusy(false);
+    follow(chat.row.id);
+  };
+  const jobNow = chat?.job ?? null;
+  useEffect(() => {
+    if (!shouldBring(bringAfter, jobNow)) return;
+    setBringAfter(null);
+    void bring();
+    // bring() reads the open conversation; the job's own fields decide when
+  }, [bringAfter, jobNow?.id, jobNow?.status, jobNow?.merged_sha]);
   const fresh = () => {
     reset();
     window.history.replaceState(null, "", "/");
@@ -333,8 +355,8 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
       )}
       {thread ? (
         <ChatThread chat={chat} onRetry={() => void retry()} onNew={fresh} busy={busy} canApprove={canAct} onApprove={(h) => void approve(h)}
-          onBuildOracle={(note) => void oracleCall(`/api/conversations/${chat.row.id}/oracle`, note ? { note } : {}, 201)} onApproveOracle={(h) => void oracleCall(`/api/conversations/${chat.row.id}/oracle/approve`, { oracle_hash: h }, 200)}
-          onApproveJob={(h, code) => void oracleCall(`/api/conversations/${chat.row.id}/job/approve`, { seal_hash: h, ...(code ? { code } : {}) }, 200)}
+          onBuildOracle={(note) => void oracleCall(`/api/conversations/${chat.row.id}/oracle`, note ? { note } : {}, 201)} onApproveOracle={(h) => void oracleCall(`/api/conversations/${chat.row.id}/oracle/start`, { oracle_hash: h }, 201)}
+          onApproveJob={(h, code) => void approveJob(h, code)}
           onBring={() => void bring()} brought={brought} localApproval={localApproval} />
       ) : (
         <div className="relative min-h-0 flex-1 overflow-y-auto">
@@ -375,7 +397,7 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
                 options={projectChoices(projects, { none: t("newTask.noProject"), add: t("newTask.newProject") })} />
             )}
             <span className="ml-auto flex items-center gap-1.5">
-              {thread && canStartWork(chat.row, chat.job ?? null) && <button type="button" className={`${btn.secondary} rounded-full px-3 py-1.5 text-xs`} onClick={() => void startWork()} disabled={blocked}>{t("chat.start")}</button>}
+              {thread && canStartWork(chat.row, chat.job ?? null, { required: chat.oracleRequired ?? false, status: chat.oracle?.status ?? null }) && <button type="button" className={`${btn.secondary} rounded-full px-3 py-1.5 text-xs`} onClick={() => void startWork()} disabled={blocked}>{t("chat.start")}</button>}
               <Tip side="top-end" label={busy ? t("chat.sending") : t("chat.send")} hint={t("composer.keys")}>
                 <button type="submit" disabled={cannotTalk || text.trim() === ""} aria-label={busy ? t("chat.sending") : t("chat.send")}
                   className="flex size-9 items-center justify-center rounded-full bg-accent text-accent-ink shadow-[inset_0_-2px_0_rgb(0_0_0/0.18)] transition hover:brightness-110 disabled:bg-raised disabled:text-faint disabled:shadow-none">

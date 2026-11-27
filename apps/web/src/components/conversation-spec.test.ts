@@ -56,6 +56,13 @@ describe("the spec in the thread (D-533)", () => {
     expect(approved).not.toContain(">chat.spec.approve<");
     expect(await render({ ...row, spec_hash: `sha256:${"0".repeat(64)}` }, true)).toContain("chat.spec.replaced");
   });
+  it("D-714: the ready spec is gate 1 of 2 — its label and what approving does; not once it is approved", async () => {
+    const html = await render(row, true);
+    expect(html).toContain("gate.one");
+    expect(html).toContain("chat.spec.ready");
+    expect(await render({ ...row, approved_spec_hash: hash }, true)).not.toContain("gate.one");
+    expect(await render(row, false)).not.toContain("gate.one");
+  });
 });
 
 describe("a spent subscription in the thread (D-591, live test 24.11)", () => {

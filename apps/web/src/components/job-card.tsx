@@ -7,7 +7,7 @@ import type { JobUnitView, JobView } from "../lib/conversation-types";
 import { JobGates, JobStrategy } from "./job-strategy";
 import { SealRing } from "./seal-ring";
 import { DiffView } from "./diff-view";
-import { sealView } from "../lib/seal-view";
+import { gateTally, sealView } from "../lib/seal-view";
 import { sealSummary } from "../lib/seal-summary";
 import { splitDiff } from "../lib/diff-view";
 import { btn, input } from "./ui";
@@ -16,6 +16,8 @@ import { btn, input } from "./ui";
 // sealed the card says in one line whether it passed and how many criteria, what is left to the person (the task page's
 // own sentences, with the place), the whole change, and one button; the plan, units, gates and hashes are under Details.
 // While the job works the units stay in view: they are what is happening.
+// D-715: the sealed job is gate 2 of 2 — two tiles (criteria, checks) under the verdict, and the decision in a bar that stays
+// in view while the person reads the change. On this computer the one button merges and brings the change into their folder.
 
 // D-540: "Bring into my folder" — the person's click moves their own folder forward to the merged change (or says why not)
 export interface JobActions { canApprove: boolean; busy: boolean; onApprove: (sealHash: string, code?: string) => void; onBring?: () => void; brought?: BringReply | null; /** D-710: this computer approves by presence (D-368), no code */ localApproval?: boolean }
@@ -31,11 +33,15 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
   const s = job.status;
   const decided = job.seal !== null && (s === "sealed" || s === "approved" || s === "delivered");
   const sum = job.seal ? sealSummary(job.seal, t.lang) : null;
+  const checks = gateTally(job.gates);
   return (
     <section aria-label={t("chat.job")} className="rounded-[12px] border border-line bg-panel px-5 py-4 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.15)]">
       <div className="flex items-start gap-4">
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-medium text-mute">{t("chat.job")}</p>
+          <p className="flex flex-wrap items-center gap-2 text-xs font-medium text-mute">
+            {t("chat.job")}
+            {s === "sealed" && a.canApprove && <span className="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-semibold text-warn">{t("gate.two")}</span>}
+          </p>
           {decided && sum ? (
             <>
               <p className={`mt-1 text-[15px] font-medium ${HEAD_TONE[sum.headline]}`}>{t(`job.head.${sum.headline}`)}</p>
@@ -50,6 +56,12 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
           <div className="-m-10 shrink-0 scale-50"><SealRing view={sealView(job.gates, job.seal?.verdict ?? null)} t={t} /></div>
         )}
       </div>
+      {decided && sum && (
+        <dl className="mt-3 grid max-w-sm grid-cols-2 gap-2">
+          <Tile label={t("job.tile.criteria")} value={`${sum.passed}/${sum.of}`} good={sum.passed === sum.of} />
+          {checks.of > 0 && <Tile label={t("job.tile.checks")} value={`${checks.pass}/${checks.of}`} good={checks.pass === checks.of} />}
+        </dl>
+      )}
       {job.question && (
         <div role="alert" className="mt-3 rounded-lg bg-warn-soft px-3 py-2 text-warn">
           <p className="text-xs font-medium">{t("chat.job.question")}</p>
@@ -75,8 +87,7 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
       )}
       {decided && sum && sum.notRun.length > 0 && <p className="mt-2 text-xs text-faint">{t("job.notRun", { list: sum.notRun.join(", ") })}</p>}
       {decided && a.canApprove && job.seal && <JobChange conversation={conversation} job={job.id} seal={job.seal.hash} t={t} />}
-      {s === "sealed" && job.seal && a.canApprove && <ApproveSeal hash={job.seal.hash} unknown={job.seal.verdict === "UNKNOWN"} t={t} a={a} />}
-      {s === "delivered" && job.merged_sha && a.canApprove && a.onBring && (
+      {s === "delivered" && job.merged_sha && a.canApprove && a.onBring && a.brought?.ok !== true && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <p className="min-w-0 flex-1 text-xs text-mute">{t("chat.job.bringHint")}</p>
           <button type="button" className={btn.secondary} disabled={a.busy} onClick={a.onBring}>{t("chat.job.bring")}</button>
@@ -92,7 +103,19 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
         <JobGates job={job} t={t} />
         {job.seal && <p className="mt-2 font-mono text-[11px] text-faint">{t("job.ref", { ref: job.seal.result_ref.slice(0, 12) })}{job.merged_sha ? ` · ${t("chat.job.merged", { sha: job.merged_sha.slice(0, 12) })}` : ""}</p>}
       </details>
+      {/* D-715: the decision last, in a bar that sticks to the bottom while the card is in view */}
+      {s === "sealed" && job.seal && a.canApprove && <ApproveSeal hash={job.seal.hash} unknown={job.seal.verdict === "UNKNOWN"} t={t} a={a} />}
     </section>
+  );
+}
+
+/** D-715: one number under the verdict — cyan when all of it passed, amber when something is left */
+function Tile({ label, value, good }: { label: string; value: string; good: boolean }) {
+  return (
+    <div className="rounded-[10px] border border-line bg-canvas px-3 py-2">
+      <dt className="text-xs text-mute">{label}</dt>
+      <dd className={`font-mono text-lg font-semibold ${good ? "text-ok" : "text-warn"}`}>{value}</dd>
+    </div>
   );
 }
 
@@ -172,8 +195,9 @@ function Brought({ r, t }: { r: BringReply; t: T }) {
 /** D-710: the approve step, pure — an UNKNOWN seal asks once more after the click: on this computer "Merge anyway?"
  * (presence, D-368), elsewhere the second factor's code (the button waits for six digits) */
 export function approveStep(o: { unknown: boolean; asking: boolean; local: boolean; code: string }): { hint: Key; label: Key; input: boolean; ready: boolean; send: "ask" | "approve"; code: string | undefined } {
-  if (!o.asking) return { hint: "chat.job.approveHint", label: "chat.job.approve", input: false, ready: true, send: o.unknown ? "ask" : "approve", code: undefined };
-  if (o.local) return { hint: "job.code.local", label: "job.code.merge", input: false, ready: true, send: "approve", code: undefined };
+  // D-715: on this computer the button says what the person gets — the change in their folder (merge, then bring)
+  if (!o.asking) return { hint: o.local ? "job.bring.hint" : "chat.job.approveHint", label: o.local ? "job.bring.approve" : "chat.job.approve", input: false, ready: true, send: o.unknown ? "ask" : "approve", code: undefined };
+  if (o.local) return { hint: "job.code.local", label: "job.code.bring", input: false, ready: true, send: "approve", code: undefined };
   return { hint: "job.code.why", label: "job.code.confirm", input: true, ready: o.code.length === 6, send: "approve", code: o.code.length === 6 ? o.code : undefined };
 }
 
@@ -183,7 +207,8 @@ function ApproveSeal({ hash, unknown, t, a }: { hash: string; unknown: boolean; 
   const [asking, setAsking] = useState(false);
   const st = approveStep({ unknown, asking, local: a.localApproval === true, code });
   return (
-    <div className="mt-4 flex flex-col gap-2 border-t border-line pt-3 sm:flex-row sm:flex-wrap sm:items-center">
+    // D-715: the decision stays in view while the change is read — above the box on a phone, at the thread's bottom from lg
+    <div className="sticky bottom-[var(--composer-h,0px)] z-10 -mx-5 -mb-4 mt-4 flex flex-col gap-2 rounded-b-[12px] border-t border-line bg-panel px-5 py-3 sm:flex-row sm:flex-wrap sm:items-center lg:bottom-0">
       <p className="min-w-0 flex-1 text-xs text-mute">{t(st.hint)}</p>
       {st.input && (
         <label className="text-xs text-mute">

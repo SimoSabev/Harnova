@@ -31,6 +31,14 @@ describe("the oracle in the thread (D-534)", () => {
     expect(await render({ oracleRequired: false })).not.toContain("chat.oracle");
     expect(await render({ row: { ...row, approved_spec_hash: null } })).not.toContain("chat.oracle.build");
   });
+  it("D-714: the ready oracle is the last step of gate 1 — one button approves it and starts the work", async () => {
+    const ready = oracle({ status: "ready", oracle_hash: OH, tests: 3, red_on_base: [{ criterion_id: "AC-1", red: true }] });
+    const html = await render({ oracle: ready });
+    expect(html).toContain("gate.one");
+    expect(html).toContain(">chat.oracle.approve<");
+    expect(await render({ oracle: ready }, false)).not.toContain("gate.one");
+    expect(await render({ oracle: oracle({ status: "building" }) })).toContain("gate.building");
+  });
   it("building: the status, no button", async () => {
     const html = await render({ oracle: oracle({ status: "building" }) });
     expect(html).toContain("chat.oracle.building");

@@ -198,9 +198,16 @@ export function answeringLine(turns: readonly { kind: string; text?: string }[])
   return { key: "chat.answering", params: { target: clip(last.text) } };
 }
 
-/** D-710: "Start work" only when it can start here — a conversation without a waiting proposed spec, or after a job parked or stopped (D-609) */
-export function canStartWork(row: { phase: string; spec_ready: boolean; spec_hash: string | null; approved_spec_hash: string | null }, job: { status: string } | null): boolean {
+/** D-710: "Start work" only when it can start here — a conversation without a waiting proposed spec, or after a job parked or stopped (D-609).
+ *  D-714: not while the approved spec still waits for its oracle — gate 1's "Approve and start" starts that work */
+export function canStartWork(row: { phase: string; spec_ready: boolean; spec_hash: string | null; approved_spec_hash: string | null }, job: { status: string } | null, oracle: { required: boolean; status: string | null } | null = null): boolean {
   if (job) return job.status === "parked" || job.status === "failed";
   if (row.phase !== "conversation") return false;
-  return !(row.spec_ready && row.spec_hash !== null && row.spec_hash !== row.approved_spec_hash);
+  if (row.spec_ready && row.spec_hash !== null && row.spec_hash !== row.approved_spec_hash) return false;
+  return !(row.approved_spec_hash !== null && oracle?.required === true && oracle.status !== "approved");
+}
+
+/** D-715: bring the folder in once — the job the person approved here with "Bring into my folder", after the worker merged it */
+export function shouldBring(pending: string | null, job: { id: string; status: string; merged_sha: string | null } | null): boolean {
+  return pending !== null && job !== null && job.id === pending && job.status === "delivered" && job.merged_sha !== null;
 }

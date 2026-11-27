@@ -31,7 +31,7 @@ import { AskDecisionBody, PermissionBody, decideAsk, setPermission } from "./per
 import { consolidateMemoryWeb, createMemoryWeb, deleteMemoryWeb, memoryHistoryWeb, memoryOverview, patchMemoryWeb } from "./memory";
 import type { Db } from "./sql";
 import { createResearch, researchFeed, researchReport, stopResearch } from "./research";
-import { approveOracle, approveSpec, briefApproved, buildOracle, conversationFeed, retryConversation, sendMessage, startWork } from "./conversation";
+import { approveAndStart, approveOracle, approvePlan, approveSpec, briefApproved, buildOracle, conversationFeed, retryConversation, sendMessage, startWork } from "./conversation";
 import { approveProject } from "./project-interview";
 import { approveJob, bringJob, jobDiff } from "./job";
 import { isFollowing } from "../conversation-types";
@@ -819,6 +819,22 @@ export async function postConversationOracleApprove(req: Request, d: ApiDeps, id
   const p = await post(req, d);
   if (p instanceof Response) return p;
   return done(await approveOracle(d.db, { uid: p.uid, org: p.org, id, body: p.body }), d);
+}
+/** D-714: gate 1 — approve the spec and start its oracle (rate limited like a new task: it may start the oracle's task) */
+export async function postConversationApprovePlan(req: Request, d: ApiDeps, id: string): Promise<Response> {
+  if (!CID.test(id)) return json(404, { error: "unknown_conversation" });
+  const p = await post(req, d);
+  if (p instanceof Response) return p;
+  if (!d.createLimiter.take(p.uid)) return json(429, { error: "rate_limited" });
+  return done(await approvePlan(d.db, { uid: p.uid, org: p.org, id, body: p.body }), d);
+}
+/** D-714: gate 1's last step — approve the ready oracle (its hash in the body) and start the work */
+export async function postConversationOracleStart(req: Request, d: ApiDeps, id: string): Promise<Response> {
+  if (!CID.test(id)) return json(404, { error: "unknown_conversation" });
+  const p = await post(req, d);
+  if (p instanceof Response) return p;
+  if (!d.createLimiter.take(p.uid)) return json(429, { error: "rate_limited" });
+  return done(await approveAndStart(d.db, { uid: p.uid, org: p.org, id, body: p.body }), d);
 }
 /** D-535: a person approves the sealed job (the seal's hash in the body); only from a person's session, CSRF and origin checked */
 export async function postConversationJobApprove(req: Request, d: ApiDeps, id: string): Promise<Response> {

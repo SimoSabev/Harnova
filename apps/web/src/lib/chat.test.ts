@@ -198,4 +198,23 @@ describe("when Start work is offered (D-710)", () => {
     for (const s of ["planning", "running", "converging", "sealed", "approved", "delivered"]) expect(canStartWork({ ...row, phase: "work" }, { status: s })).toBe(false);
     expect(canStartWork({ ...row, phase: "work" }, null)).toBe(false);
   });
+  it("D-714: not while the approved spec still needs its oracle approved (gate 1's own button starts it)", () => {
+    const approved = { ...row, spec_ready: true, spec_hash: "h", approved_spec_hash: "h" };
+    expect(canStartWork(approved, null, { required: true, status: "building" })).toBe(false);
+    expect(canStartWork(approved, null, { required: true, status: "ready" })).toBe(false);
+    expect(canStartWork(approved, null, { required: true, status: "approved" })).toBe(true);
+    expect(canStartWork(approved, null, { required: false, status: null })).toBe(true);
+  });
+});
+
+// D-715: "Bring into my folder" on a sealed job approves it; once the worker merged it, the folder is brought in once
+describe("bring after the merge (D-715)", () => {
+  it("only the job the person approved here, only once it is delivered with its merge", async () => {
+    const { shouldBring } = await import("./chat");
+    expect(shouldBring("j_a", { id: "j_a", status: "delivered", merged_sha: "c".repeat(40) })).toBe(true);
+    expect(shouldBring("j_a", { id: "j_a", status: "approved", merged_sha: null })).toBe(false);
+    expect(shouldBring("j_a", { id: "j_b", status: "delivered", merged_sha: "c".repeat(40) })).toBe(false);
+    expect(shouldBring(null, { id: "j_a", status: "delivered", merged_sha: "c".repeat(40) })).toBe(false);
+    expect(shouldBring("j_a", null)).toBe(false);
+  });
 });

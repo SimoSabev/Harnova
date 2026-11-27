@@ -129,7 +129,11 @@ function SpecCard({ turn, t, a }: { turn: SpecTurn; t: T; a: SpecActions }) {
   const lists: [string, string[]][] = [[t("chat.spec.unchanged"), s.unchanged], [t("chat.spec.outOfScope"), s.out_of_scope]];
   return (
     <section aria-label={t("chat.spec")} className="rounded-[12px] border border-line bg-panel px-5 py-4 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.15)]">
-      <p className="text-xs font-medium text-mute">{t("chat.spec")} · {t(`chat.taskProfile.${s.profile}` as Key)}</p>
+      <p className="flex flex-wrap items-center gap-2 text-xs font-medium text-mute">
+        {t("chat.spec")} · {t(`chat.taskProfile.${s.profile}` as Key)}
+        {/* D-714: the spec waiting for its person is gate 1 of 2 */}
+        {turn.ready && !approved && current && a.canApprove && <GateChip label={t("gate.one")} />}
+      </p>
       <p className="mt-1 text-base font-semibold leading-snug">{cleanTitle(s.goal)}</p>
       {s.product.trim() !== "" && <p className="mt-1 whitespace-pre-wrap">{s.product}</p>}
       {/* D-614: the criteria as rows with their id; past four they fold, so a long spec stays readable */}
@@ -172,6 +176,11 @@ function SpecCard({ turn, t, a }: { turn: SpecTurn; t: T; a: SpecActions }) {
   );
 }
 
+/** D-714/D-715: which of the two gates waits for the person */
+function GateChip({ label }: { label: string }) {
+  return <span className="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-semibold text-warn">{label}</span>;
+}
+
 export interface OracleActions { canApprove: boolean; busy: boolean; onBuild: (note?: string) => void; onApprove: (hash: string) => void; jobParked?: boolean; /** D-710: the job is sealed, approved or merged */ jobDecided?: boolean }
 
 function OracleCard({ oracle, t, a }: { oracle: OracleView | null; t: T; a: OracleActions }) {
@@ -186,9 +195,18 @@ function OracleCard({ oracle, t, a }: { oracle: OracleView | null; t: T; a: Orac
   if (a.jobDecided && s === "approved" && oracle) return <p className="px-1 text-xs text-mute">{t("chat.oracle.decided", { n: oracle.red_on_base.length })}</p>;
   return (
     <section aria-label={t("chat.oracle")} className="rounded-[12px] border border-line bg-panel px-5 py-4 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.15)]">
-      <p className="text-xs font-medium text-mute">{t("chat.oracle")}</p>
+      <p className="flex flex-wrap items-center gap-2 text-xs font-medium text-mute">
+        {t("chat.oracle")}
+        {s === "ready" && a.canApprove && <GateChip label={t("gate.one")} />}
+      </p>
       {s === null && <p className="mt-1 text-mute">{t("chat.oracle.none")}</p>}
-      {s === "building" && <p className="mt-1 text-mute">{t("chat.oracle.building")}</p>}
+      {s === "building" && (
+        <>
+          <p className="mt-1 text-mute">{t("chat.oracle.building")}</p>
+          {/* D-714: what comes next, so the person knows the plan is not lost while the tests are written */}
+          <p className="mt-1 text-xs text-faint">{t("gate.building")}</p>
+        </>
+      )}
       {s === "failed" && <p className="mt-1 text-warn">{t("chat.oracle.failed")}</p>}
       {s === "not_ready" && oracle && (
         <div className="mt-1 text-warn">
@@ -333,10 +351,11 @@ export function ChatThread({ chat, onRetry, onNew, busy, canApprove = false, onA
   const stop = stopText(t, chat.row.status, chat.row.error);
   const retryable = chat.row.status === "overloaded" || chat.row.status === "failed" || chat.row.status === "limit";
   return (
-    <div className="relative min-h-0 flex-1 space-y-4 overflow-y-auto py-5 pr-1" aria-live="polite" aria-relevant="additions">
+    // D-715: on a phone the page scrolls, so the thread is no scroll box there — the seal's decision bar sticks to the screen
+    <div className="relative min-h-0 flex-1 space-y-4 overflow-y-auto py-5 pr-1 max-lg:overflow-y-visible" aria-live="polite" aria-relevant="additions">
       {/* D-599: the path of the task (the strap), above the conversation; not for the interview of a whole project */}
       {chat.row.purpose === "task" && (
-        <div className="sticky -top-5 z-10 -mt-5 border-b border-line bg-canvas pb-3 pt-5">
+        <div className="relative z-10 -mt-5 border-b border-line bg-canvas pb-3 pt-5 lg:sticky lg:-top-5">
           <TaskPath stops={pathOf({ conversation: chat.row, turns: chat.turns, oracle_required: chat.oracleRequired ?? false, oracle: chat.oracle ?? null, job: chat.job ?? null })} t={t} />
           <Runner agent={chat.row.agent} model={chat.row.model} t={t} />
         </div>
