@@ -89,7 +89,10 @@ function Row({ row, lang }: { row: DownloadRow; lang: Lang }) {
   const t = translator(lang);
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3.5">
-      <span className="min-w-56 flex-1 font-medium">{t(`asset.${row.kind}`)}</span>
+      <span className="min-w-56 flex-1 font-medium">
+        {t(`asset.${row.kind}`)}
+        <span className={`ml-2 inline-flex rounded-full border px-2 py-0.5 align-middle text-xs font-medium ${row.stage === "v1" ? "border-accent-text text-accent-text" : "border-line text-mute"}`}>{t(`download.stage.${row.stage}`)}</span>
+      </span>
       {row.asset ? (
         <>
           <span className="w-full break-all font-mono text-[11px] text-faint sm:order-last">

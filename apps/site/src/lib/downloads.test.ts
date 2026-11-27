@@ -22,6 +22,12 @@ describe("download rows (E9g B)", () => {
     writeFileSync(path.join(dir, "releases.json"), JSON.stringify(raw));
     expect(releaseManifest(dir)).toEqual(SiteReleaseManifest.parse(raw));
   });
+  // D-753: only the Apple Silicon build is run and checked on a real machine (D-376, D-639); the rest say so
+  it("macOS Apple Silicon is v1; Intel, Windows and Linux are preview builds not yet tested on a real machine", () => {
+    const rows = downloadRows(SiteReleaseManifest.parse(raw));
+    expect(Object.fromEntries(rows.map((r) => [r.kind, r.stage]))).toEqual({ "mac-arm64": "v1", "mac-x64": "preview", "win-x64": "preview", "linux-appimage": "preview", "linux-deb": "preview" });
+    expect(en["download.stage.preview"]).toMatch(/not yet tested on a real machine/);
+  });
   it("no release → five rows, all coming soon, no link", () => {
     const rows = downloadRows({ version: null, assets: [] });
     expect(rows.map((r) => r.kind)).toEqual(["mac-arm64", "mac-x64", "win-x64", "linux-appimage", "linux-deb"]);
