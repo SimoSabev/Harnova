@@ -7,6 +7,10 @@ import {
   DESKTOP_DROP_CHANNEL,
   DesktopDrop,
   DesktopUpdateFeedUrl,
+  DesktopUpdateSettingsFile,
+  DESKTOP_RENDERER_ERROR_CHANNEL,
+  DesktopRendererError,
+  BackupManifest,
   LOCAL_GRANTS_FILE,
   LocalActivityBody,
   LocalGrantsFile,
@@ -23,7 +27,7 @@ import {
 // E9g A1 (D-371): the only messages between the Electron main process and the web UI.
 describe("desktop bridge contract (D-371)", () => {
   it("one channel per method, all under harness:; anything else is not a desktop channel", () => {
-    expect(DESKTOP_METHOD_NAMES).toEqual(["pickFolder", "grantsList", "grant", "revoke", "openInEditor", "applyLocal", "notify", "badge", "inboxCount", "terminalOpen", "terminalWrite", "terminalResize", "terminalClose"]);
+    expect(DESKTOP_METHOD_NAMES).toEqual(["pickFolder", "grantsList", "grant", "revoke", "openInEditor", "applyLocal", "notify", "badge", "inboxCount", "terminalOpen", "terminalWrite", "terminalResize", "terminalClose", "updatesGet", "updatesSet", "diagnosticReport"]);
     for (const m of DESKTOP_METHOD_NAMES) {
       expect(desktopChannel(m)).toBe(`harness:${m}`);
       expect(desktopMethodOf(desktopChannel(m))).toBe(m);
@@ -148,5 +152,54 @@ describe("auto-update feed URL (E9g A5, D-376)", () => {
     expect(DesktopUpdateFeedUrl.safeParse("http://dl.example.org/harness").success).toBe(false);
     expect(DesktopUpdateFeedUrl.safeParse("file:///tmp/x").success).toBe(false);
     expect(DesktopUpdateFeedUrl.safeParse(`https://x.org/${"a".repeat(2050)}`).success).toBe(false);
+  });
+});
+
+// D-750: the person's switch for update checks, kept by main in userData; only a boolean crosses the bridge.
+describe("update settings and the diagnostic report (D-750, D-752)", () => {
+  it("the settings file: version 1 and auto_check, nothing else", () => {
+    expect(DesktopUpdateSettingsFile.parse({ version: 1, auto_check: false })).toEqual({ version: 1, auto_check: false });
+    expect(DesktopUpdateSettingsFile.safeParse({ version: 1, auto_check: "no" }).success).toBe(false);
+    expect(DesktopUpdateSettingsFile.safeParse({ version: 1, auto_check: true, feed: "https://x.org" }).success).toBe(false);
+  });
+  it("updatesGet / updatesSet / diagnosticReport: closed shapes", () => {
+    expect(parseDesktopRequest("updatesGet", {}).ok).toBe(true);
+    expect(parseDesktopRequest("updatesSet", { auto_check: true }).ok).toBe(true);
+    expect(parseDesktopRequest("updatesSet", { auto_check: true, feed: "x" }).ok).toBe(false);
+    expect(parseDesktopResponse("updatesGet", { ok: true, value: { auto_check: true, supported: true, version: "0.1.0" } }).ok).toBe(true);
+    expect(parseDesktopResponse("updatesGet", { ok: true, value: { auto_check: true, supported: true, version: "not a version" } }).ok).toBe(false);
+    expect(parseDesktopRequest("diagnosticReport", {}).ok).toBe(true);
+    expect(parseDesktopResponse("diagnosticReport", { ok: true, value: { text: "{}" } }).ok).toBe(true);
+    expect(parseDesktopResponse("diagnosticReport", { ok: true, value: { text: "x".repeat(70_000) } }).ok).toBe(false);
+  });
+  it("a renderer error from the preload: message and an optional stack, bounded", () => {
+    expect(DESKTOP_RENDERER_ERROR_CHANNEL).toBe("harness:renderer-error");
+    expect(desktopMethodOf(DESKTOP_RENDERER_ERROR_CHANNEL)).toBeNull();
+    expect(DesktopRendererError.safeParse({ kind: "error", message: "boom", stack: "at x" }).success).toBe(true);
+    expect(DesktopRendererError.safeParse({ kind: "rejection", message: "boom" }).success).toBe(true);
+    expect(DesktopRendererError.safeParse({ kind: "error", message: "x".repeat(3000) }).success).toBe(false);
+    expect(DesktopRendererError.safeParse({ kind: "log", message: "x" }).success).toBe(false);
+  });
+});
+
+// D-751: `mandat backup` writes manifest.json; `mandat restore` refuses anything that does not parse.
+describe("backup manifest (D-751)", () => {
+  const m = {
+    format: "harnova-backup/1",
+    created_at: "2026-11-27T10:00:00.000Z",
+    db: { file: "db.dump", roles_file: "roles.sql", sha256: "a".repeat(64), roles_sha256: "b".repeat(64), bytes: 10, image: "postgres:17.6-alpine" },
+    home: { files: [{ path: "ledger.jsonl", bytes: 3, sha256: "c".repeat(64), mode: 0o600 }], skipped: ["cache"] },
+    ledger: { lines: 1, last_hash: `sha256:${"d".repeat(64)}` },
+  };
+  it("parses a whole manifest; a db-less one too", () => {
+    expect(BackupManifest.parse(m)).toEqual(m);
+    expect(BackupManifest.safeParse({ ...m, db: null }).success).toBe(true);
+  });
+  it("refuses paths that leave the backup, unknown formats and extra fields", () => {
+    for (const p of ["../x", "/etc/passwd", "a/../../b", "C:\\x", "a\0b", ""]) {
+      expect(BackupManifest.safeParse({ ...m, home: { files: [{ path: p, bytes: 1, sha256: "c".repeat(64), mode: 0o600 }], skipped: [] } }).success).toBe(false);
+    }
+    expect(BackupManifest.safeParse({ ...m, format: "harnova-backup/2" }).success).toBe(false);
+    expect(BackupManifest.safeParse({ ...m, extra: 1 }).success).toBe(false);
   });
 });
