@@ -143,7 +143,7 @@ describe("the job in the thread (D-535)", () => {
     expect(approveStep({ unknown: true, asking: true, local: false, code: "123456" })).toMatchObject({ ready: true, code: "123456" });
   });
   it("D-710: once the job is decided, the oracle is one quiet line, not red chips above the verdict", async () => {
-    const oracle = { id: "o_x", status: "approved" as const, spec_hash: "s", oracle_hash: "h", problems: [], red_on_base: [{ criterion_id: "AC-1", red: true }, { criterion_id: "AC-2", red: true }] };
+    const oracle = { id: "o_x", status: "approved" as const, spec_hash: "s", oracle_hash: "h", problems: [], red_on_base: [{ criterion_id: "AC-1", red: true }, { criterion_id: "AC-2", red: true }], tests: 2, titles: [], unreadable: [], review: "none" as const, advice: [] };
     const r = { ...row, approved_spec_hash: "s" };
     const sealed = job({ status: "sealed", current: null, seal: { hash: `sha256:${"a".repeat(64)}`, verdict: "VERIFIED", result_ref: "b".repeat(40), checked: ["AC-1", "AC-2"], unchecked: [] } });
     const { ChatThread } = await import("./conversation");

@@ -1,6 +1,6 @@
 import type { Key } from "../i18n/t";
 import type { GateRow } from "./job-strategy";
-import type { AxisName, ChatTurn, ConversationStatus, JobStatus, OracleProblem, OracleStatus, SessionPhase, TaskProfileId, VerdictResult } from "@mandat/contract";
+import type { AxisName, ChatTurn, ConversationStatus, JobStatus, OracleAdvice, OracleProblem, OracleReviewStatus, OracleStatus, OracleTitle, SessionPhase, TaskProfileId, VerdictResult } from "@mandat/contract";
 
 // D-531: the shapes the conversation shares between the server (lib/server/conversation.ts) and the task box.
 export interface ConversationRow {
@@ -26,7 +26,7 @@ export interface ConversationRow {
   /** D-557: whether the project brief of this interview is approved on the repo */
   project_approved: boolean;
 }
-/** D-534: the latest oracle of the approved spec (counts and criterion ids only; never a test's name or content) */
+/** D-534: the latest oracle of the approved spec (counts, criterion ids and, D-730, the tests' masked titles; never a path or content) */
 export interface OracleView {
   id: string;
   status: OracleStatus;
@@ -35,6 +35,13 @@ export interface OracleView {
   problems: OracleProblem[];
   red_on_base: { criterion_id: string; red: boolean }[];
   tests: number;
+  /** D-730: what each criterion is checked by (titles only: no path, no body, values masked); covered by oracle_hash */
+  titles: OracleTitle[];
+  /** D-730: criteria checked by machine whose tests give the person no words to read */
+  unreadable: string[];
+  /** D-731: the second reader (an advisor only) and its concerns, in its own words (untrusted text) */
+  review: OracleReviewStatus;
+  advice: OracleAdvice[];
 }
 /** D-535: the job of the conversation (plan, unit statuses and verdicts, a parked question, the seal; never a test) */
 export interface JobUnitView {

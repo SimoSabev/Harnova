@@ -7,7 +7,7 @@ import { pathOf } from "../lib/task-path";
 import { answeringLine } from "../lib/chat";
 import { cleanTitle } from "../lib/task-groups";
 import { TaskPath } from "./task-path";
-import { OracleGrid } from "./oracle-grid";
+import { OracleGrid, OracleTitles, adviceNote } from "./oracle-grid";
 import { useAgentName, whenShort } from "./agent-names";
 import type { Key, T } from "../i18n/t";
 import { isAnswering, isFollowing } from "../lib/conversation-types";
@@ -181,18 +181,28 @@ function GateChip({ label }: { label: string }) {
   return <span className="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-semibold text-warn">{label}</span>;
 }
 
-export interface OracleActions { canApprove: boolean; busy: boolean; onBuild: (note?: string) => void; onApprove: (hash: string) => void; jobParked?: boolean; /** D-710: the job is sealed, approved or merged */ jobDecided?: boolean }
+export interface OracleActions { canApprove: boolean; busy: boolean; onBuild: (note?: string) => void; /** D-731: overAdvice — approving over the second reader's concerns */ onApprove: (hash: string, overAdvice?: boolean) => void; jobParked?: boolean; /** D-710: the job is sealed, approved or merged */ jobDecided?: boolean }
 
-function OracleCard({ oracle, t, a }: { oracle: OracleView | null; t: T; a: OracleActions }) {
+function OracleCard({ oracle, criteria, t, a }: { oracle: OracleView | null; criteria: readonly { id: string; text: string }[]; t: T; a: OracleActions }) {
   const s = oracle?.status ?? null;
-  // D-572: after a parked job a person may build an approved oracle again
-  const canBuild = a.canApprove && (s === null || s === "not_ready" || s === "failed" || (s === "approved" && a.jobParked === true));
+  // D-572: after a parked job a person may build an approved oracle again; D-730: also a ready one whose titles look wrong
+  const canBuild = a.canApprove && (s === null || s === "not_ready" || s === "failed" || s === "ready" || (s === "approved" && a.jobParked === true));
   // D-593: building again, the person may say what the last oracle got wrong (it reaches the oracle agent as their words)
   const [note, setNote] = useState("");
   const again = canBuild && s !== null;
+  // D-731: the second reader's concerns hold Approve until the person builds again or approves over them
+  const advice = s === "ready" ? (oracle?.advice ?? []) : [];
+  const held = advice.length > 0;
   // D-710 (critic 27.11): once the job is decided, the oracle's "red, as it should be" chips above the verdict read as
   // failures; one quiet line instead — the verdict below says how the criteria ended
   if (a.jobDecided && s === "approved" && oracle) return <p className="px-1 text-xs text-mute">{t("chat.oracle.decided", { n: oracle.red_on_base.length })}</p>;
+  const noteField = again && (
+    <label className="block w-full text-xs text-mute">
+      {t("chat.oracle.noteLabel")}
+      <textarea className={`${input} mt-1 min-h-16`} rows={3} maxLength={ORACLE_NOTE_MAX} value={note} placeholder={t("chat.oracle.notePlaceholder")} onChange={(e) => setNote(e.target.value)} />
+    </label>
+  );
+  const rebuild = canBuild && <button type="button" className={btn.secondary} disabled={a.busy} onClick={() => a.onBuild(again && note.trim() !== "" ? note.trim() : undefined)}>{t(s === null ? "chat.oracle.build" : "chat.oracle.rebuild")}</button>;
   return (
     <section aria-label={t("chat.oracle")} className="rounded-[12px] border border-line bg-panel px-5 py-4 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.15)]">
       <p className="flex flex-wrap items-center gap-2 text-xs font-medium text-mute">
@@ -217,17 +227,36 @@ function OracleCard({ oracle, t, a }: { oracle: OracleView | null; t: T; a: Orac
       {s === "ready" && oracle && <p className="mt-1">{t("chat.oracle.ready", { tests: String(oracle.tests) })}</p>}
       {s === "approved" && <p className="mt-1 font-medium text-ok">{t("chat.oracle.approved")}</p>}
       {oracle && oracle.red_on_base.length > 0 && (s === "ready" || s === "approved" || s === "not_ready") && <OracleGrid cells={oracle.red_on_base} t={t} />}
+      {oracle && (s === "ready" || s === "approved") && <OracleTitles titles={oracle.titles} criteria={criteria} t={t} />}
+      {oracle && s === "ready" && oracle.unreadable.length > 0 && <p className="mt-2 text-xs text-warn">{t("chat.oracle.unreadable", { id: oracle.unreadable.join(", ") })}</p>}
+      {s === "ready" && (oracle?.review === "queued" || oracle?.review === "running") && <p className="mt-2 text-xs text-faint">{t("chat.oracle.reviewing")}</p>}
+      {s === "ready" && oracle?.review === "done" && !held && <p className="mt-2 text-xs text-mute">{t("chat.oracle.reviewClean")}</p>}
+      {s === "ready" && oracle?.review === "unavailable" && <p className="mt-2 text-xs text-faint">{t("chat.oracle.reviewOff")}</p>}
+      {held && (
+        <div role="note" className="mt-3 rounded-[8px] border border-warn bg-warn-soft px-3 py-2 text-xs text-warn">
+          <p className="font-medium">{t("chat.oracle.advice")}</p>
+          <ul className="mt-1 list-disc pl-5">
+            {/* D-731: a model's words, shown as text (never markup) and quoted as its own */}
+            {advice.map((x, k) => <li key={`${x.id}:${k}`}><span className="font-mono">{x.id}</span> · {t(`chat.oracle.advice.${x.kind}` as Key)}: “{x.text}”</li>)}
+          </ul>
+          <p className="mt-1 text-mute">{t("chat.oracle.adviceWho")}</p>
+          {a.canApprove && <p className="mt-1">{t("chat.oracle.adviceHeld")}</p>}
+        </div>
+      )}
       {(canBuild || (s === "ready" && a.canApprove)) && (
         <div className="mt-2 flex flex-wrap items-center gap-3">
-          {canBuild && <p className="min-w-0 flex-1 text-xs text-mute">{t(s === "approved" ? "chat.oracle.parked" : "chat.oracle.needed")}</p>}
-          {again && (
-            <label className="block w-full text-xs text-mute">
-              {t("chat.oracle.noteLabel")}
-              <textarea className={`${input} mt-1 min-h-16`} rows={3} maxLength={ORACLE_NOTE_MAX} value={note} placeholder={t("chat.oracle.notePlaceholder")} onChange={(e) => setNote(e.target.value)} />
-            </label>
+          {canBuild && s !== "ready" && <p className="min-w-0 flex-1 text-xs text-mute">{t(s === "approved" ? "chat.oracle.parked" : "chat.oracle.needed")}</p>}
+          {s === "ready" ? (
+            <details className="w-full text-xs text-mute">
+              <summary className="cursor-pointer">{t("chat.oracle.wrong")}</summary>
+              <div className="mt-2 flex flex-wrap items-center gap-3">{noteField}{rebuild}</div>
+            </details>
+          ) : (
+            <>{noteField}{rebuild}</>
           )}
-          {canBuild && <button type="button" className={btn.secondary} disabled={a.busy} onClick={() => a.onBuild(again && note.trim() !== "" ? note.trim() : undefined)}>{t(s === null ? "chat.oracle.build" : "chat.oracle.rebuild")}</button>}
-          {s === "ready" && oracle?.oracle_hash && <button type="button" className={btn.primary} disabled={a.busy} onClick={() => a.onApprove(oracle.oracle_hash as string)}>{t("chat.oracle.approve")}</button>}
+          {held && a.canApprove && <button type="button" className={btn.secondary} disabled={a.busy} onClick={() => a.onBuild(adviceNote(advice))}>{t("chat.oracle.adviceRebuild")}</button>}
+          {held && a.canApprove && oracle?.oracle_hash && <button type="button" className={btn.secondary} disabled={a.busy} onClick={() => a.onApprove(oracle.oracle_hash as string, true)}>{t("chat.oracle.approveAnyway")}</button>}
+          {s === "ready" && oracle?.oracle_hash && <button type="button" className={btn.primary} disabled={a.busy || held} onClick={() => a.onApprove(oracle.oracle_hash as string)}>{t("chat.oracle.approve")}</button>}
         </div>
       )}
     </section>
@@ -341,7 +370,14 @@ function Runner({ agent, model, t }: { agent: string; model: string | null; t: T
   );
 }
 
-export function ChatThread({ chat, onRetry, onNew, busy, canApprove = false, onApprove = () => undefined, onBuildOracle = () => undefined, onApproveOracle = () => undefined, onApproveJob = () => undefined, onBring, brought = null, localApproval = false }: { chat: Chat; onRetry: () => void; onNew: () => void; busy: boolean; canApprove?: boolean; onApprove?: (hash: string) => void; onBuildOracle?: (note?: string) => void; onApproveOracle?: (hash: string) => void; onApproveJob?: (sealHash: string, code?: string) => void; onBring?: () => void; brought?: BringReply | null; /** D-710 */ localApproval?: boolean }) {
+/** D-730: the approved spec's criteria in words, shown next to the titles of their hidden tests */
+function approvedCriteria(chat: Chat): { id: string; text: string }[] {
+  const turn = chat.turns.find((x): x is Extract<ChatTurn, { kind: "spec" }> => x.kind === "spec" && x.hash === chat.row.approved_spec_hash);
+  if (!turn) return [];
+  return [...turn.spec.criteria.map((c) => ({ id: c.id, text: `${c.when} → ${c.shall}` })), ...turn.spec.unchanged.map((u, n) => ({ id: `U-${n + 1}`, text: u }))];
+}
+
+export function ChatThread({ chat, onRetry, onNew, busy, canApprove = false, onApprove = () => undefined, onBuildOracle = () => undefined, onApproveOracle = () => undefined, onApproveJob = () => undefined, onBring, brought = null, localApproval = false }: { chat: Chat; onRetry: () => void; onNew: () => void; busy: boolean; canApprove?: boolean; onApprove?: (hash: string) => void; onBuildOracle?: (note?: string) => void; onApproveOracle?: (hash: string, overAdvice?: boolean) => void; onApproveJob?: (sealHash: string, code?: string) => void; onBring?: () => void; brought?: BringReply | null; /** D-710 */ localApproval?: boolean }) {
   const t = useT();
   const end = useRef<HTMLDivElement | null>(null);
   // a block body: newer Chromium returns a Promise from scrollIntoView, and React would call it as the cleanup
@@ -361,7 +397,7 @@ export function ChatThread({ chat, onRetry, onNew, busy, canApprove = false, onA
         </div>
       )}
       {chat.turns.map((x) => <Turn key={x.seq} turn={x} t={t} a={{ row: chat.row, canApprove, busy, onApprove }} />)}
-      {chat.row.approved_spec_hash !== null && chat.oracleRequired && <OracleCard oracle={chat.oracle ?? null} t={t} a={{ canApprove, busy, onBuild: onBuildOracle, onApprove: onApproveOracle, jobParked: chat.job?.status === "parked", jobDecided: chat.job !== undefined && chat.job !== null && ["sealed", "approved", "delivered"].includes(chat.job.status) }} />}
+      {chat.row.approved_spec_hash !== null && chat.oracleRequired && <OracleCard oracle={chat.oracle ?? null} criteria={approvedCriteria(chat)} t={t} a={{ canApprove, busy, onBuild: onBuildOracle, onApprove: onApproveOracle, jobParked: chat.job?.status === "parked", jobDecided: chat.job !== undefined && chat.job !== null && ["sealed", "approved", "delivered"].includes(chat.job.status) }} />}
       {chat.job && <JobCard job={chat.job} t={t} conversation={chat.row.id} a={{ canApprove, busy, onApprove: onApproveJob, brought, localApproval, ...(onBring ? { onBring } : {}) }} />}
       {isAnswering(chat.row.status) && (
         <p className="flex items-center gap-2 text-sm text-mute">

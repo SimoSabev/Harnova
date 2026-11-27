@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { CHAT_BUDGET_USD, CHAT_MINUTES, CHAT_TEXT_MAX, ChatApproveBody, ChatMessageBody, ChatRetryBody, ChatTurn, OracleApproveBody, OracleBuildBody, OracleManifest, OracleProblem, OracleStatus, PROFILES_NEED_TESTS, Spec, SurvivedMutant, TaskAxes, briefText, jcs, oracleHash, oracleTaskText, personNote, sha256Tag, specHash, specText, survivedNote, limitResetsAt } from "@mandat/contract";
-import { deriveProfile } from "@mandat/core";
+import { CHAT_BUDGET_USD, CHAT_MINUTES, CHAT_TEXT_MAX, ChatApproveBody, ChatMessageBody, ChatRetryBody, ChatTurn, ORACLE_ADVICE_MAX, OracleAdvice, OracleApproveBody, OracleBuildBody, OracleManifest, OracleProblem, OracleReviewStatus, OracleStatus, PROFILES_NEED_TESTS, Spec, SurvivedMutant, TaskAxes, briefText, jcs, oracleHash, oracleTaskText, personNote, sha256Tag, specHash, specText, survivedNote, limitResetsAt } from "@mandat/contract";
+import { deriveProfile, unreadableCriteria } from "@mandat/core";
 import type { Brief } from "@mandat/contract";
 import { canAct, createTask } from "./actions";
 import { hasCap } from "./roles";
@@ -150,8 +150,10 @@ async function approvedOf(db: Db, id: string, org: string): Promise<{ row: Appro
   const a = Spec.safeParse(row.approved_spec);
   return { row, spec: a.success && row.approved_spec_hash === specHash(a.data) ? { spec: a.data, hash: row.approved_spec_hash } : null };
 }
-interface OracleDbRow { id: string; status: string; spec_hash: string; oracle_hash: string | null; manifest: unknown; problems: unknown; red_on_base: unknown }
-const ORACLE_COLS = "id, status, spec_hash, oracle_hash, manifest, problems, red_on_base";
+interface OracleDbRow { id: string; status: string; spec_hash: string; oracle_hash: string | null; manifest: unknown; problems: unknown; red_on_base: unknown; review_status: string; advice: unknown }
+const ORACLE_COLS = "id, status, spec_hash, oracle_hash, manifest, problems, red_on_base, review_status, advice";
+/** D-731: the second reader's stored advice, only what the schema allows */
+const adviceOf = (raw: unknown): OracleAdvice[] => (Array.isArray(raw) ? raw.flatMap((x) => { const a = OracleAdvice.safeParse(x); return a.success ? [a.data] : []; }).slice(0, ORACLE_ADVICE_MAX) : []);
 const LATEST_ORACLE = `select ${ORACLE_COLS} from public.oracles where conversation_id = $1 and spec_hash = $2 order by created_at desc, id desc limit 1`;
 async function latestOracle(db: Db, id: string, hash: string): Promise<OracleDbRow | null> {
   return (await asService(db, (sql) => sql.query<OracleDbRow>(LATEST_ORACLE, [id, hash]))).rows[0] ?? null;
@@ -246,10 +248,13 @@ export async function approveOracle(db: Db, o: { uid: string; org: string; id: s
   // the stored hash must be the manifest's own hash (for this spec) and the one the person saw
   if (!last || last.status !== "ready" || !m.success || m.data.spec_hash !== spec.hash || last.oracle_hash !== oracleHash(m.data)) return err(409, "oracle_not_ready");
   if (b.data.oracle_hash !== last.oracle_hash) return err(409, "oracle_changed");
+  // D-731: the second reader's concerns hold the approval until the person approves over them (or builds again)
+  const advice = adviceOf(last.advice);
+  if (advice.length > 0 && b.data.over_advice !== true) return err(409, "oracle_advice");
   const done = await asService(db, async (sql) => {
     const u = await sql.query("update public.oracles set status = 'approved', approved_by = $3::uuid, approved_at = now(), updated_at = now() where id = $1 and oracle_hash = $2 and status = 'ready' returning id", [last.id, last.oracle_hash, o.uid]);
     if (u.rows.length === 0) return false;
-    const text = jcs({ conversation: o.id, oracle: last.id, oracle_hash: last.oracle_hash, spec_hash: spec.hash, tests: m.data.hidden_tests.length, criteria: m.data.red_on_base.length, by: o.uid });
+    const text = jcs({ conversation: o.id, oracle: last.id, oracle_hash: last.oracle_hash, spec_hash: spec.hash, tests: m.data.hidden_tests.length, criteria: m.data.red_on_base.length, by: o.uid, ...(advice.length > 0 ? { over_advice: advice.length } : {}) });
     await sql.query("select private.ledger_append($1::uuid, 'oracle_approved', null, $2, $3)", [o.org, text, sha256Tag(text)]);
     return true;
   });
@@ -344,15 +349,16 @@ export async function conversationFeed(db: Db, uid: string, org: string, id: str
     if (!spec.success || conversation.approved_spec_hash === null) return { conversation, turns };
     const o = (await sql.query<OracleDbRow>(LATEST_ORACLE, [id, conversation.approved_spec_hash])).rows[0];
     const job = await jobView(sql, id, spec.data);
-    return { conversation, turns, oracle_required: oracleRequired(a?.axes, spec.data), oracle: o ? oracleView(o) : null, ...(job ? { job } : {}) };
+    return { conversation, turns, oracle_required: oracleRequired(a?.axes, spec.data), oracle: o ? oracleView(o, spec.data) : null, ...(job ? { job } : {}) };
   });
 }
-function oracleView(o: OracleDbRow): OracleView {
+function oracleView(o: OracleDbRow, spec: Spec): OracleView {
   const m = OracleManifest.safeParse(o.manifest);
   const problems = Array.isArray(o.problems) ? o.problems.flatMap((p) => {
     const x = OracleProblem.safeParse(p);
     return x.success ? [x.data] : [];
   }) : [];
   const red = Array.isArray(o.red_on_base) ? (o.red_on_base as { criterion_id: unknown; red: unknown }[]).flatMap((x) => (typeof x.criterion_id === "string" && typeof x.red === "boolean" ? [{ criterion_id: x.criterion_id, red: x.red }] : [])) : [];
-  return { id: o.id, status: OracleStatus.catch("failed").parse(o.status), spec_hash: o.spec_hash, oracle_hash: o.oracle_hash, problems, red_on_base: red, tests: m.success ? m.data.hidden_tests.length : 0 };
+  // D-730/D-731: the titles under each criterion (from the manifest the person approves) and the second reader's advice
+  return { id: o.id, status: OracleStatus.catch("failed").parse(o.status), spec_hash: o.spec_hash, oracle_hash: o.oracle_hash, problems, red_on_base: red, tests: m.success ? m.data.hidden_tests.length : 0, titles: m.success ? (m.data.titles ?? []) : [], unreadable: m.success && m.data.titles ? unreadableCriteria(spec, m.data.titles) : [], review: OracleReviewStatus.catch("none").parse(o.review_status), advice: adviceOf(o.advice) };
 }

@@ -355,7 +355,7 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
       )}
       {thread ? (
         <ChatThread chat={chat} onRetry={() => void retry()} onNew={fresh} busy={busy} canApprove={canAct} onApprove={(h) => void approve(h)}
-          onBuildOracle={(note) => void oracleCall(`/api/conversations/${chat.row.id}/oracle`, note ? { note } : {}, 201)} onApproveOracle={(h) => void oracleCall(`/api/conversations/${chat.row.id}/oracle/start`, { oracle_hash: h }, 201)}
+          onBuildOracle={(note) => void oracleCall(`/api/conversations/${chat.row.id}/oracle`, note ? { note } : {}, 201)} onApproveOracle={(h, over) => void oracleCall(`/api/conversations/${chat.row.id}/oracle/start`, { oracle_hash: h, ...(over ? { over_advice: true } : {}) }, 201)}
           onApproveJob={(h, code) => void approveJob(h, code)}
           onBring={() => void bring()} brought={brought} localApproval={localApproval} />
       ) : (
