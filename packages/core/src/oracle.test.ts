@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ORACLE_MIN_KILL } from "@mandat/contract";
 import { decideVerdict } from "./verdict.js";
 import type { ParsedReport, Spec, TestStatus } from "@mandat/contract";
-import { classifyRedOnBase, d11Oracle, oracleChange } from "./oracle.js";
+import { classifyRedOnBase, d11Oracle, oracleChange, oracleTitles, unreadableCriteria } from "./oracle.js";
 import { splitHidden } from "./d5.js";
 import type { MutantRun, MutationSite } from "./d11.js";
 
@@ -104,5 +104,42 @@ describe("the oracle's public API (D-566, live test 21.11)", () => {
     const c = oracleChange({ paths: ["tests/__hidden__/a.spec.ts", "tests/__hidden__/API.md"] });
     expect(c).toEqual({ tests: ["tests/__hidden__/a.spec.ts"], problems: [], api: "tests/__hidden__/API.md" });
     expect(oracleChange({ paths: ["tests/__hidden__/a.spec.ts", "tests/__hidden__/notes.md"] }).problems).toEqual([{ kind: "non_test_change", id: "tests/__hidden__/notes.md" }]);
+  });
+});
+
+describe("the titles a person reads under each criterion before approving (D-730)", () => {
+  it("only the sentence after the id, in the spec's order; never the path; unknown and untagged tests are left out", () => {
+    const t = oracleTitles(spec, r([["U-1: whole totals stay", "passed"], ["AC-2: negative becomes zero", "failed"], ["AC-1: rounds half up", "failed"], ["AC-9: not in the spec", "failed"], ["no tag here", "passed"]]));
+    expect(t).toEqual([
+      { id: "AC-1", title: "rounds half up", masked: false },
+      { id: "AC-2", title: "negative becomes zero", masked: false },
+      { id: "U-1", title: "whole totals stay", masked: false },
+    ]);
+    expect(JSON.stringify(t)).not.toContain("__hidden__");
+  });
+  it("a tag on a describe block keeps the words under it; a duplicate is shown once", () => {
+    const t = oracleTitles(spec, r([["cart > AC-1: rounding > goes up at half", "failed"], ["cart > AC-1: rounding > goes up at half", "failed"]]));
+    expect(t).toEqual([{ id: "AC-1", title: "rounding › goes up at half", masked: false }]);
+  });
+  it("numbers and quoted strings are masked and the title is marked (a value invites hard-coding; run 6)", () => {
+    const t = oracleTitles(spec, r([["AC-1: 10.5 rounds to 11 for code \"SAVE10\"", "failed"], ["AC-2: doesn't go below zero", "failed"], ["U-1: keeps `total` as is", "passed"]]));
+    expect(t[0]).toEqual({ id: "AC-1", title: "… rounds to … for code «…»", masked: true });
+    // an apostrophe inside a word is not a quote
+    expect(t[1]).toEqual({ id: "AC-2", title: "doesn't go below zero", masked: false });
+    expect(t[2]).toEqual({ id: "U-1", title: "keeps «…» as is", masked: true });
+  });
+  it("bounded: at most 8 per id, each up to 160 chars, control characters dropped", () => {
+    const many = Array.from({ length: 12 }, (_, k): [string, TestStatus] => [`AC-1: case ${"abcdefghijkl"[k]}`, "failed"]);
+    expect(oracleTitles(spec, r(many))).toHaveLength(8);
+    const long = oracleTitles(spec, r([[`AC-2: ${"x".repeat(300)}\u0007`, "failed"]]))[0]!;
+    expect(long.title.length).toBe(160);
+    expect(long.title).not.toMatch(/\p{Cc}/u);
+    expect(oracleTitles(spec, null)).toEqual([]);
+  });
+  it("a criterion checked by machine whose tests have no readable words is named (the person cannot see what it checks)", () => {
+    const t = oracleTitles(spec, r([["AC-1:", "failed"], ["AC-2: negative becomes zero", "failed"]]));
+    expect(t[0]).toEqual({ id: "AC-1", title: "", masked: false });
+    expect(unreadableCriteria(spec, t)).toEqual(["AC-1"]);
+    expect(unreadableCriteria(spec, oracleTitles(spec, r([["AC-1: «…»", "failed"]])).map((x) => ({ ...x, title: "«…»" })))).toEqual(["AC-1", "AC-2"]);
   });
 });
