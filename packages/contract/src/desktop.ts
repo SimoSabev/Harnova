@@ -38,6 +38,8 @@ export type TerminalId = z.infer<typeof TerminalId>;
 const TermCols = z.number().int().min(2).max(500);
 const TermRows = z.number().int().min(2).max(300);
 const Empty = z.object({}).strict();
+const AppVersion = z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]{1,40})?$/);
+const UpdatesState = z.object({ auto_check: z.boolean(), supported: z.boolean(), version: AppVersion }).strict();
 
 /** Each method: what the web sends and what main answers (the value inside the envelope). */
 export const DESKTOP_METHODS = {
@@ -67,6 +69,12 @@ export const DESKTOP_METHODS = {
   terminalWrite: { request: z.object({ id: TerminalId, data: z.string().min(1).max(16_384) }).strict(), response: Empty },
   terminalResize: { request: z.object({ id: TerminalId, cols: TermCols, rows: TermRows }).strict(), response: Empty },
   terminalClose: { request: z.object({ id: TerminalId }).strict(), response: Empty },
+  // D-750: update checks. `supported` is false in dev and where updates are not offered (the preview builds);
+  // `version` is the running app's own version. Main never downloads or installs without the person's click.
+  updatesGet: { request: Empty, response: UpdatesState },
+  updatesSet: { request: z.object({ auto_check: z.boolean() }).strict(), response: UpdatesState },
+  // D-752: the anonymized report (no paths, user name, IPs, env, keys) the person copies from Settings
+  diagnosticReport: { request: Empty, response: z.object({ text: z.string().max(64_000) }).strict() },
 } as const;
 
 export type DesktopMethod = keyof typeof DESKTOP_METHODS;
@@ -174,3 +182,18 @@ export type LocalActivityBody = z.infer<typeof LocalActivityBody>;
 
 /** E9g A5 (D-376): a generic auto-update feed (MANDAT_UPDATE_FEED); only https. Unset → no update check at all. */
 export const DesktopUpdateFeedUrl = z.url({ protocol: /^https$/ }).max(2048);
+
+/** D-750: the person's switch for update checks (userData/update-settings.json). Missing file → on where supported. */
+export const DESKTOP_UPDATE_SETTINGS_FILE = "update-settings.json";
+export const DesktopUpdateSettingsFile = z.object({ version: z.literal(1), auto_check: z.boolean() }).strict();
+export type DesktopUpdateSettingsFile = z.infer<typeof DesktopUpdateSettingsFile>;
+
+/**
+ * D-752: preload → main, an uncaught error or unhandled rejection of the page, for the local crash log. Not a method;
+ * main takes it only from the local page and cleans it again before it reaches the file.
+ */
+export const DESKTOP_RENDERER_ERROR_CHANNEL = "harness:renderer-error";
+export const DesktopRendererError = z
+  .object({ kind: z.enum(["error", "rejection"]), message: z.string().max(2000), stack: z.string().max(8000).optional(), source: z.string().max(500).optional() })
+  .strict();
+export type DesktopRendererError = z.infer<typeof DesktopRendererError>;

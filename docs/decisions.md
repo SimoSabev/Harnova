@@ -6753,3 +6753,92 @@ docs/setup/local-live-checklist.md (ръчни проверки на живо); 
    пуска няколко задачи в един процес; ключалка по профил няма — следващ ход.
 Защо: независимата критика (27.11.2026) — „D-295 държи входа на непроменения CLI в пясъчника“. Статус: отворено за Симо
 (Q-057 и ред 21 на чеклиста).
+
+## D-750 Обновленията са включени по подразбиране в инсталираното macOS приложение; два клика до инсталиране (27.11.2026, v1)
+Решение: `apps/desktop/src/updater.ts` проверява GitHub Releases на SimoSabev/AI-Harness-NOIT (Q-054, `DEFAULT_FEED`)
+при всеки старт на пакетираното приложение на macOS, без да трябва `MANDAT_UPDATE_FEED`. В dev (`app.isPackaged === false`)
+— никога, както в D-376. Изключва се от човека: Настройки → Локален достъп → „Проверявай за обновления автоматично“
+(`userData/update-settings.json`, схема `DesktopUpdateSettingsFile` в contract; липсващ или счупен файл = включено).
+Изборът на човека е над всичко, и над env. `MANDAT_UPDATE_FEED=off|0|false|never|no` изключва; `github` или https URL
+избират feed; http, file и боклук = изключено (D-376 остава). Windows и Linux са предварителни версии (D-753): там
+проверката е само с `MANDAT_UPDATE_FEED`. Никога не се инсталира без клик: `autoDownload = false` и
+`autoInstallOnAppQuit = false` преди проверката (по подразбиране electron-updater тегли веднага и инсталира при изход);
+„Има Harnova X“ → „Изтегли“ / „По-късно“, после „Рестартирай и инсталирай“ / „По-късно“. Показва се само чиста semver
+версия. Неуспешна проверка (офлайн, release без `latest-mac.yml`, лимит на GitHub) мълчи; грешка след „Изтегли“ →
+„не може да се обнови на място“ с бутон към страницата на изданията. Проверката е веднъж на старт (и когато човекът я
+включи). electron-updater се зарежда само когато има feed. Мостът (D-371) има `updatesGet` / `updatesSet`.
+macOS билдът вече строи и zip (`mac.target`: dmg + zip): Squirrel.Mac инсталира от zip-а, описан в `latest-mac.yml`;
+сайтът го пренебрегва (`siteAssetKind` не го познава). Какво да има в release: docs/setup/signing.md „Обновления“.
+[НП] Инсталиране на място не е пускано: до нотаризиран билд (D-754) Squirrel.Mac може да откаже ad-hoc / Apple
+Development подпис; затова е резервният път към страницата за изтегляне. v0.1.0 няма `latest-mac.yml` — намира се
+първото издание, което го има.
+Защо: критикът (27.11.2026, операции 4/10): без обновления всяка поправка стига до човека само ако той сам се върне на
+сайта. Изключването и двата клика пазят правилото „нищо без човека“; изборът в Настройки е по-лесен от env за човек,
+който е свалил dmg.
+Тестове: apps/desktop updater.test.ts (14), builder-config.test.ts (+1), preload.test.ts, bridge-main.test.ts;
+packages/contract desktop.test.ts (+3). Статус: решено от кодера (задача от сесията на Симо „v1 за macOS“).
+
+## D-751 `mandat backup` / `mandat restore`: pg_dump в контейнера, MANDAT_HOME байт по байт, ключовете запечатани (27.11.2026)
+Решение: `packages/cli/src/commands/backup.ts`. Копието е папка (0700, файловете 0600): `manifest.json` (схема
+`BackupManifest` в packages/contract `backup.ts`, формат `harnova-backup/1`, SHA-256 и права на всеки файл),
+`db.dump` (`docker exec mandat-local-db pg_dump -U postgres -d postgres -Fc` — една транзакция, значи цяла снимка;
+версията на pg_dump е тази на сървъра), `roles.sql` (`pg_dumpall --roles-only --no-role-passwords` — ролите на шима
+без хешове на пароли), `home/`. Дневникът се копира пръв и само до последния цял ред (append-only: префиксът е валидна
+верига). Не се копират `cache`, `tmp-docker`, `logs` и `kek` — откритият KEK, с който копието би отваряло собствените си
+запечатани ключове; `keys.sealed.json` и `kek.keychain` се копират запечатани, нищо не се отваря и не се печата.
+Връзките не се следват. Спряна база се пуска за копието и се спира пак; няма контейнер → само файлове с бележка;
+Docker не върви → спира (`--no-db` за само файлове). Върви ли харнесът (отговор на 127.0.0.1:`WEB_PORT`) — бележка.
+Restore: manifest през zod (пътища с `..`, абсолютни, `\`, NUL се отказват), SHA-256 на всеки файл **преди** да се
+пипне нещо; отказва при вървящ харнес; непразна MANDAT_HOME — само с `--force`, и тогава се **премества** в
+`<home>.before-restore-<време>` с `db-before-restore.dump` (нищо не се трие); откритият `kek` на същата машина остава с
+профила. Базата: `mandat-local-db` се създава като в `pnpm local` (`dbRunArgs`, само 127.0.0.1), друго име на контейнер
+не се създава; `psql` с `roles.sql` (съществуващите роли остават), `dropdb --force` + `createdb` през `template1`,
+`pg_restore --exit-on-error`. После verify-log: файловият дневник и всяка организация в `public.ledger`
+(`readLedgerOnline` + `verifyOnlineRows`). Кодове: 0 / 1 (несъвпадение, грешка, счупена верига) / 2 (употреба) / 3
+(Docker, харнесът върви, няма MANDAT_HOME). Документ: docs/setup/backup.md.
+Проверено (27.11.2026, Docker 29.9.3): копие на истинската `mandat-local-db` (само четене) → restore във временен
+контейнер на порт 54391: без грешки, `public.ledger` 431 реда цели, tasks/ledger/repos еднакви; изтрито след това.
+[НП] Restore върху истинската `mandat-local-db` с вървящ преди това харнес не е пускан (не пипам базата на Симо);
+копие от друг Mac: запечатаните ключове не се отварят (друг keychain) — документирано.
+Защо: критикът: „няма backup/restore на локалната база и дневника“. Дневникът е доказателството на продукта — копие,
+което не минава verify-log, не е копие.
+Тестове: packages/cli backup.test.ts (18), packages/contract desktop.test.ts (+2). Статус: решено от кодера.
+
+## D-752 Локален дневник на сривовете и „Копирай диагностичен доклад“ без външна услуга (27.11.2026)
+Решение: `apps/desktop/src/crash-log.ts`: `<MANDAT_HOME>/logs/desktop-crash.log`, 0600 в 0700, завъртане над 256 KiB,
+пазят се 3 стари. Пишат се `uncaughtException` и `unhandledRejection` на main, `render-process-gone` и
+`child-process-gone` (без `clean-exit`), и неуловените грешки на страницата: preload-ът слуша `error` и
+`unhandledrejection` и праща по канал `harness:renderer-error` (не е метод, страницата не може да го извика; най-много 20
+на зареждане); main приема само от локалната страница и само това, което минава `DesktopRendererError`. Всеки ред се
+почиства с `scrubDiagnostic` — новият `packages/contract/src/diagnostics.ts`: `anonymize` на `doctor --report` (E7ж,
+преместен тук, CLI-ят го реекспортира) + ключове, токени, JWT, частни ключове, `ИМЕ=тайна`, данни за вход в URL,
+query string, дълги случайни низове. Обект, който не е Error, не се сериализира (правило 5: може да е тяло на заявка).
+Писането никога не хвърля. Първата неуловена грешка в main показва кратък прозорец без подробности.
+„Копирай диагностичен доклад“: метод `diagnosticReport` на моста; main пуска `mandat --json doctor --report` (30 s), добавя
+версия/ОС/arch/Electron, състоянието на обновленията и последните 50 реда на дневника; всеки низ се почиства отново
+(низ по низ, за да остане JSON); до 64 000 знака, при нужда остават най-новите сривове. Уебът (Настройки → Локален
+достъп, `DesktopAppPanel`) само слага текста в клипборда. Документ: docs/setup/diagnostics.md.
+[НП] Не е пускано в собран Harnova.app (dmg не се строи по задачата); e2e на десктопа не е обновен.
+Защо: критикът: „няма crash reporting“. Външна услуга би изнесла пътища, имена и тела на заявки от машината на човека;
+локален файл плюс доклад, който човекът сам копира, дава същото за поддръжката без това.
+Тестове: apps/desktop crash-log.test.ts (10), preload.test.ts (+4), bridge-main.test.ts (+2); packages/contract
+diagnostics.test.ts (5); apps/web desktop-app.test.ts (2). Статус: решено от кодера.
+
+## D-753 Страницата за изтегляне: v1 е само macOS Apple Silicon; останалите са „предварителна версия“ (27.11.2026)
+Решение: `apps/site/src/lib/downloads.ts` дава на всеки ред `stage`: `mac-arm64` → „v1“, `mac-x64`, `win-x64`,
+`linux-appimage`, `linux-deb` → „Preview — not yet tested on a real machine“ / „Предварителна версия — още не е
+проверена на истинска машина“, като значка до името на файла. `releases.json` и адресите на файловете не са пипани.
+Защо: D-376 и D-639 казват [НП]: Intel dmg не е пускан (няма Intel Mac), Windows и Linux са строени на този Mac и
+проверени само по съдържание. Сайт, който предлага пет инсталатора еднакво, обещава повече, отколкото е проверено.
+Тестове: apps/site downloads.test.ts (+1). Статус: решено от кодера.
+
+## D-754 Нотаризация: стъпките с Developer ID, без подпис от кодера (27.11.2026)
+Решение: docs/setup/signing.md има точните стъпки за v1: Developer ID Application → една от трите групи променливи на
+electron-builder 26.17.0 (`APPLE_API_KEY…`, `APPLE_ID…`, `APPLE_KEYCHAIN_PROFILE`; `macOptions.d.ts` `notarize`,
+прочетено 27.11.2026) → hardened runtime само за Developer ID (днес `hardenedRuntime: false`; без него Apple не
+нотаризира) с entitlements `allow-jit`, `allow-unsigned-executable-memory`, `disable-library-validation`,
+`device.audio-input` → проверки със `spctl`, `stapler validate`, `codesign -dv`. Конфигурацията не е сменена: без
+сертификат нищо от това не може да се провери тук. Плюс какво да се качи в release за обновленията (D-750).
+[НП] Минималният набор entitlements — проверява се с първия нотаризиран билд.
+Защо: критикът: „няма Developer ID / нотаризация“ (D-637). Подписът е на името на Симо и иска неговия акаунт (правило 3).
+Статус: чака Симо (Q-053).

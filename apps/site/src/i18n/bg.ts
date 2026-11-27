@@ -40,6 +40,8 @@ export const bg: Record<Key, string> = {
   "download.intro": "Десктоп приложението пуска цялата Harnova на твоя компютър: същите екрани като в уеба, плюс локални папки, твоя редактор и терминал.",
   "download.version": "Версия {version}",
   "download.soon": "Скоро",
+  "download.stage.v1": "v1",
+  "download.stage.preview": "Предварителна версия — още не е проверена на истинска машина",
   "download.soonHint": "Още няма публикувано издание. Файловете ще се появят тук веднага щом има.",
   "download.file": "Файл",
   "download.size": "{size} MB",

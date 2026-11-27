@@ -1,15 +1,15 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { realpathSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BrowserWindow, Menu, Notification, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, safeStorage, shell } from "electron";
-import { LocalPath } from "@mandat/contract";
+import { DESKTOP_UPDATE_SETTINGS_FILE, LocalPath } from "@mandat/contract";
 import type { DesktopCommand } from "@mandat/contract";
 import { childEnv, parseBanner, startFailed, stepOf, stopCommand } from "./banner.js";
 import type { Banner } from "./banner.js";
-import { commandFor, registerBridge, registerDrop, sendCommand } from "./bridge-main.js";
+import { commandFor, registerBridge, registerDrop, registerRendererErrors, sendCommand } from "./bridge-main.js";
 import type { DesktopHandlers } from "./bridge-main.js";
 import { desktopLang, dt, loadingPage } from "./i18n.js";
 import { grantsFile } from "./grant-store.js";
@@ -18,8 +18,9 @@ import { authorize, folderArgs } from "./local-access.js";
 import { cliSpawn, harnessLayout, harnessSpawn } from "./harness-launch.js";
 import type { LaunchInput } from "./harness-launch.js";
 import { harnessEnv, resolveDesktopKek, within } from "./kek-keychain.js";
-import { updateFeed } from "./updater.js";
-import type { UpdateFeed } from "./updater.js";
+import { RELEASES_PAGE, readUpdateSettings, runUpdateCheck, updateFeed, updatesSupported, writeUpdateSettings } from "./updater.js";
+import type { UpdateFeed, UpdateSettings, UpdateUi, UpdaterLike } from "./updater.js";
+import { createCrashLog, crashDir, diagnosticText, readCrashTail } from "./crash-log.js";
 import { authorizeUse, localHandlers } from "./local-handlers.js";
 import type { LocalDeps } from "./local-handlers.js";
 import { ptyEnv, shellArgs, shellFor, terminalSessions } from "./terminal-sessions.js";
@@ -81,15 +82,52 @@ function lockDown(w: BrowserWindow): void {
 /** E9g A3 (D-373): the harness profile folder — the same MANDAT_HOME `pnpm local` uses (packages/cli/src/paths.ts). */
 const mandatHome = layout.mandatHome;
 const APPLY_TIMEOUT_MS = 120_000;
+const DOCTOR_TIMEOUT_MS = 30_000;
+
+// D-752: the local crash log (<MANDAT_HOME>/logs/desktop-crash.log, scrubbed, rotated; nothing is sent anywhere).
+const who = { home: os.homedir(), user: (() => { try { return os.userInfo().username; } catch { return ""; } })() };
+const crash = createCrashLog(crashDir(mandatHome), who);
+let crashShown = false;
+process.on("uncaughtException", (e) => {
+  crash.write({ source: "main", kind: "uncaught", error: e });
+  // the default would be Electron's own dialog with the raw stack; say it once, without details
+  if (!crashShown && app.isReady()) {
+    crashShown = true;
+    dialog.showErrorBox(t("crash.title"), t("crash.detail"));
+  }
+});
+process.on("unhandledRejection", (reason) => crash.write({ source: "main", kind: "rejection", error: reason }));
+app.on("render-process-gone", (_e, _wc, d) => {
+  if (d.reason !== "clean-exit") crash.write({ source: "renderer", kind: "gone", error: `${d.reason} (exit ${d.exitCode})` });
+});
+app.on("child-process-gone", (_e, d) => {
+  if (d.reason !== "clean-exit") crash.write({ source: "child", kind: "gone", error: `${d.type}: ${d.reason} (exit ${d.exitCode})` });
+});
+
+// D-750: updates — on by default in the installed macOS app, off in dev; the person's switch in userData.
+const updateSettingsFile = path.join(app.getPath("userData"), DESKTOP_UPDATE_SETTINGS_FILE);
+function updateSettings(): UpdateSettings {
+  return readUpdateSettings(() => {
+    try {
+      return readFileSync(updateSettingsFile, "utf8");
+    } catch {
+      return null;
+    }
+  });
+}
+const updateEnv = { env: process.env, packaged: app.isPackaged, platform: process.platform };
+function updatesState() {
+  return { auto_check: updateSettings().autoCheck, supported: updatesSupported(updateEnv), version: app.getVersion() };
+}
 
 /** The CLI with `argv` without a shell and without API keys in its env (childEnv), with a time limit. */
-function runNode(argv: string[]): Promise<{ code: number; stdout: string }> {
+function runNode(argv: string[], timeoutMs: number = APPLY_TIMEOUT_MS): Promise<{ code: number; stdout: string }> {
   return new Promise((resolve) => {
     // runNode gets [cliMain, ...args] (local-handlers.ts); cliSpawn puts cliMain back in front with the right Node
     const s = cliSpawn(launch, layout, argv[0] === layout.cliMain ? argv.slice(1) : argv, childEnv(process.env));
     const c = spawn(s.command, s.args, { cwd: s.cwd, env: s.env, stdio: ["ignore", "pipe", "ignore"], shell: false });
     let out = "";
-    const timer = setTimeout(() => c.kill("SIGTERM"), APPLY_TIMEOUT_MS);
+    const timer = setTimeout(() => c.kill("SIGTERM"), timeoutMs);
     c.stdout.setEncoding("utf8").on("data", (d: string) => void (out = (out + d).slice(-200_000)));
     c.on("error", () => (clearTimeout(timer), resolve({ code: 127, stdout: "" })));
     c.on("close", (code) => (clearTimeout(timer), resolve({ code: code ?? 1, stdout: out })));
@@ -120,7 +158,7 @@ function localDeps(): LocalDeps {
       return r.response === 0;
     },
     openExternal: (url) => shell.openExternal(url),
-    runNode,
+    runNode: (argv) => runNode(argv),
     cliMain: layout.cliMain,
     now: () => new Date(),
     // E9g A4 (D-375): a revoked `terminal` scope closes the host terminals in that folder at once
@@ -193,6 +231,38 @@ const handlers: DesktopHandlers = {
   inboxCount: (req) => {
     setWaiting(req.count);
     return Promise.resolve({ ok: true, value: {} });
+  },
+  updatesGet: () => Promise.resolve({ ok: true, value: updatesState() }),
+  updatesSet: (req) => {
+    try {
+      mkdirSync(path.dirname(updateSettingsFile), { recursive: true });
+      writeFileSync(updateSettingsFile, writeUpdateSettings({ autoCheck: req.auto_check }), { mode: 0o600 });
+    } catch {
+      return Promise.resolve({ ok: false, error: { code: "failed", message: "the setting could not be saved" } });
+    }
+    if (req.auto_check) startUpdates();
+    return Promise.resolve({ ok: true, value: updatesState() });
+  },
+  diagnosticReport: async () => {
+    // D-752: the same anonymous report as `mandat doctor --report`, plus app facts and the crash log's tail
+    const r = await runNode([layout.cliMain, "--json", "doctor", "--report"], DOCTOR_TIMEOUT_MS);
+    let doctor: unknown;
+    try {
+      doctor = JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "");
+    } catch {
+      doctor = null;
+    }
+    const s = updatesState();
+    const text = diagnosticText(
+      {
+        app: { version: app.getVersion(), platform: process.platform, arch: process.arch, packaged: app.isPackaged, electron: process.versions.electron ?? "" },
+        updates: { supported: s.supported, autoCheck: s.auto_check },
+        doctor,
+        crashes: readCrashTail(crashDir(mandatHome), 50),
+      },
+      who,
+    );
+    return { ok: true, value: { text } };
   },
 };
 
@@ -385,17 +455,33 @@ function startHarness(kek: Buffer | null): void {
   });
 }
 
-/** E9g A5 (D-376, Q-054): electron-updater only when a feed is configured; otherwise it is never loaded. */
+/** D-750: one check per launch; electron-updater is loaded only when there is a feed. */
+let updatesStarted = false;
+function startUpdates(): void {
+  const feed = updateFeed({ ...updateEnv, autoCheck: updateSettings().autoCheck });
+  if (!feed || updatesStarted) return;
+  updatesStarted = true;
+  void checkUpdates(feed).catch((e: unknown) => crash.write({ source: "main", kind: "error", error: e }));
+}
+const updateUi: UpdateUi = {
+  askDownload: (version) => ask(t("update.available", { version }), t("update.availableDetail"), [t("update.download"), t("update.later")]),
+  askRestart: (version) => ask(t("update.ready", { version }), t("update.readyDetail"), [t("update.restart"), t("update.later")]),
+  installFailed: () =>
+    void ask(t("update.failed"), t("update.failedDetail"), [t("update.openPage"), t("update.later")]).then((open) => {
+      if (open) void shell.openExternal(RELEASES_PAGE).catch(() => undefined);
+    }),
+};
+/** A native question; the first button is yes, the second (and Esc) no. */
+async function ask(message: string, detail: string, buttons: [string, string]): Promise<boolean> {
+  const opts = { type: "info" as const, message, detail, buttons, defaultId: 0, cancelId: 1, noLink: true };
+  const r = win && !win.isDestroyed() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+  return r.response === 0;
+}
 async function checkUpdates(feed: UpdateFeed): Promise<void> {
-  const m = (await import("electron-updater")) as unknown as { autoUpdater?: AutoUpdaterLike; default?: { autoUpdater: AutoUpdaterLike } };
+  const m = (await import("electron-updater")) as unknown as { autoUpdater?: UpdaterLike; default?: { autoUpdater: UpdaterLike } };
   const updater = m.autoUpdater ?? m.default?.autoUpdater;
   if (!updater) return;
-  updater.setFeedURL(feed);
-  await updater.checkForUpdatesAndNotify();
-}
-interface AutoUpdaterLike {
-  setFeedURL(feed: UpdateFeed): void;
-  checkForUpdatesAndNotify(): Promise<unknown>;
+  await runUpdateCheck(updater, feed, updateUi);
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -421,6 +507,7 @@ else {
     if (layout.dockIcon) app.dock?.setIcon(nativeImage.createFromPath(layout.dockIcon));
     registerBridge(ipcMain, handlers, () => base);
     registerDrop(ipcMain, () => base, addProject);
+    registerRendererErrors(ipcMain, () => base, (e) => crash.write({ source: "renderer", kind: e.kind, error: e.message, ...(e.stack !== undefined ? { stack: e.stack } : {}) }));
     openWindow();
     const kek = await keychainKek();
     if (kek === "quit") {
@@ -428,7 +515,6 @@ else {
       return;
     }
     startHarness(kek);
-    const feed = updateFeed(process.env, app.isPackaged);
-    if (feed) void checkUpdates(feed).catch(() => undefined);
+    startUpdates();
   });
 }

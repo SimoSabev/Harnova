@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { DESKTOP_EVENT_CHANNEL, DESKTOP_METHOD_NAMES, desktopChannel } from "@mandat/contract";
-import { DESKTOP_DROP_CHANNEL } from "@mandat/contract";
-import { BRIDGE_KEY, PRELOAD_METHODS, createHarnessDesktop, handleDragOver, handleDrop, installHarnessDesktop } from "./preload.js";
+import { DESKTOP_DROP_CHANNEL, DESKTOP_RENDERER_ERROR_CHANNEL, DesktopRendererError } from "@mandat/contract";
+import { BRIDGE_KEY, PRELOAD_METHODS, RENDERER_ERROR_CHANNEL, createHarnessDesktop, handleDragOver, handleDrop, installHarnessDesktop, rendererErrorPayload, rendererErrorReporter } from "./preload.js";
 import type { IpcRendererLike } from "./preload.js";
 
 function fakeIpc() {
@@ -105,5 +105,34 @@ describe("desktop preload (D-371)", () => {
     const t = dropEvent({ types: ["text/plain"] });
     handleDragOver(t);
     expect(t.preventDefault).not.toHaveBeenCalled();
+  });
+});
+
+// D-752: the page's uncaught errors and rejections go to main for the local crash log (not a method the page can call).
+describe("renderer errors → the local crash log (D-752)", () => {
+  it("the channel is the contract's; the payload parses there; message and stack only", () => {
+    expect(RENDERER_ERROR_CHANNEL).toBe(DESKTOP_RENDERER_ERROR_CHANNEL);
+    const err = new TypeError("x is undefined");
+    const p = rendererErrorPayload("error", { message: "Uncaught TypeError", error: err, filename: "http://127.0.0.1:3000/_next/app.js?v=1" });
+    expect(DesktopRendererError.safeParse(p).success).toBe(true);
+    expect(p).toMatchObject({ kind: "error", message: "TypeError: x is undefined", source: "http://127.0.0.1:3000/_next/app.js" });
+  });
+  it("a rejection with a non-Error reason: only its type, never the object", () => {
+    const p = rendererErrorPayload("rejection", { reason: { body: "a prompt" } });
+    expect(p).toEqual({ kind: "rejection", message: "non-error rejection (object)" });
+    expect(rendererErrorPayload("rejection", { reason: "plain text" })).toEqual({ kind: "rejection", message: "plain text" });
+  });
+  it("bounded to the contract's limits", () => {
+    const e = new Error("m".repeat(5000));
+    e.stack = "s".repeat(20_000);
+    const p = rendererErrorPayload("error", { error: e });
+    expect(DesktopRendererError.safeParse(p).success).toBe(true);
+  });
+  it("at most a few per page load, so a loop cannot fill the disk", () => {
+    const send = vi.fn();
+    const report = rendererErrorReporter(send);
+    for (let i = 0; i < 100; i++) report("error", { message: `e${i}` });
+    expect(send).toHaveBeenCalledTimes(20);
+    expect(send).toHaveBeenCalledWith(DESKTOP_RENDERER_ERROR_CHANNEL, { kind: "error", message: "e0" });
   });
 });

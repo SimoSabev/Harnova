@@ -10,17 +10,21 @@ import type { Platform } from "./os";
 // A local build (scripts/site-local-release.mjs) writes apps/site/releases.local.json (ignored by git, host "site")
 // and copies the installers into public/downloads; that manifest wins, and every file it names must be there.
 
-const ROWS: readonly { kind: SiteAssetKind; platform: Platform }[] = [
-  { kind: "mac-arm64", platform: "mac" },
-  { kind: "mac-x64", platform: "mac" },
-  { kind: "win-x64", platform: "windows" },
-  { kind: "linux-appimage", platform: "linux" },
-  { kind: "linux-deb", platform: "linux" },
+// D-753: "v1" only for what was installed and run on a real machine (Apple Silicon, D-376); the Intel dmg, Windows and
+// Linux are built (D-639) but never run on a real machine, so the page labels them preview.
+export type DownloadStage = "v1" | "preview";
+const ROWS: readonly { kind: SiteAssetKind; platform: Platform; stage: DownloadStage }[] = [
+  { kind: "mac-arm64", platform: "mac", stage: "v1" },
+  { kind: "mac-x64", platform: "mac", stage: "preview" },
+  { kind: "win-x64", platform: "windows", stage: "preview" },
+  { kind: "linux-appimage", platform: "linux", stage: "preview" },
+  { kind: "linux-deb", platform: "linux", stage: "preview" },
 ];
 
 export interface DownloadRow {
   kind: SiteAssetKind;
   platform: Platform;
+  stage: DownloadStage;
   /** null = no published file yet → "coming soon", no link. */
   asset: { file: string; sha256: string; sizeMb: number; url: string } | null;
 }
@@ -42,8 +46,8 @@ export function releaseManifest(siteDir: string = process.cwd()): SiteReleaseMan
 }
 
 export function downloadRows(m: SiteReleaseManifest): DownloadRow[] {
-  return ROWS.map(({ kind, platform }) => {
+  return ROWS.map(({ kind, platform, stage }) => {
     const a = m.assets.find((x) => x.kind === kind);
-    return { kind, platform, asset: a ? { file: a.file, sha256: a.sha256, sizeMb: Math.round(a.size / 1_048_576), url: siteDownloadUrl(a.file, m.host) } : null };
+    return { kind, platform, stage, asset: a ? { file: a.file, sha256: a.sha256, sizeMb: Math.round(a.size / 1_048_576), url: siteDownloadUrl(a.file, m.host) } : null };
   });
 }

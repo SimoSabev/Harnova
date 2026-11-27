@@ -20,7 +20,8 @@ import { workerCommand } from "./commands/worker.js";
 import { researchAsk, researchDemo, researchEngine } from "./commands/research.js";
 import { tuiCommand } from "./commands/tui.js";
 import { compareCommand } from "./commands/compare.js";
-import { localCommand } from "./commands/local.js";
+import { LOCAL_DB, localCommand } from "./commands/local.js";
+import { backupCommand, realBackupDeps, restoreCommand } from "./commands/backup.js";
 import { accountsCommand, loginCliOf, loginCommand, logoutCommand } from "./commands/accounts.js";
 import { realDeps } from "./deps.js";
 import type { CliDeps } from "./deps.js";
@@ -356,6 +357,33 @@ export async function runCli(argv: string[], io: Io, depsIn?: CliDeps): Promise<
       const dbPort = Number(o.dbPort);
       if (!Number.isInteger(dbPort) || dbPort < 1024 || dbPort > 65535) throw new MandatError("E_USAGE", "--db-port must be 1024..65535");
       code = await localCommand(io, { home: home(), dbPort });
+    });
+  // D-751: a consistent copy of the local harness (Postgres, the ledger, MANDAT_HOME) and its way back
+  const portOf = (v: string): number => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 1024 || n > 65535) throw new MandatError("E_USAGE", "--db-port must be 1024..65535");
+    return n;
+  };
+  const stampNow = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  program
+    .command("backup")
+    .description("copy the local database, the ledger and MANDAT_HOME into a folder (keys stay sealed)")
+    .option("--out <dir>", "the backup folder (default ./harnova-backup-<time>)")
+    .option("--no-db", "files only, without the database")
+    .option("--container <name>", "the database container", LOCAL_DB.container)
+    .option("--json", "machine output")
+    .action(async (o: { out?: string; db: boolean; container: string; json?: boolean }) => {
+      code = await backupCommand(io, { home: home(), out: o.out ?? `harnova-backup-${stampNow()}`, container: o.container, json: json(o), db: o.db }, depsIn?.backup ?? realBackupDeps(openDb));
+    });
+  program
+    .command("restore <dir>")
+    .description("bring a backup back: checks every hash, keeps the current MANDAT_HOME aside, then verify-log")
+    .option("--force", "MANDAT_HOME is not empty: move it aside (never deleted) and restore")
+    .option("--db-port <port>", "the local Postgres port on 127.0.0.1 (as `mandat local`)", "54329")
+    .option("--container <name>", "the database container", LOCAL_DB.container)
+    .option("--json", "machine output")
+    .action(async (dir: string, o: { force?: boolean; dbPort: string; container: string; json?: boolean }) => {
+      code = await restoreCommand(io, { from: dir, home: home(), container: o.container, dbPort: portOf(o.dbPort), force: Boolean(o.force), json: json(o) }, depsIn?.backup ?? realBackupDeps(openDb));
     });
   // D-306: the start page in the terminal
   program

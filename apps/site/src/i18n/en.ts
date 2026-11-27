@@ -39,6 +39,8 @@ export const en = {
   "download.intro": "The desktop app runs all of Harnova on your computer: the same screens as the web, plus local folders, your editor and a terminal.",
   "download.version": "Version {version}",
   "download.soon": "Coming soon",
+  "download.stage.v1": "v1",
+  "download.stage.preview": "Preview — not yet tested on a real machine",
   "download.soonHint": "There is no published release yet. The files appear here as soon as there is one.",
   "download.file": "File",
   "download.size": "{size} MB",

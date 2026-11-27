@@ -9,6 +9,13 @@ describe("electron-builder config (E9g A5, D-380)", () => {
     expect(config.mac?.identity).toMatch(/^(-|[0-9A-F]{40})$/);
     expect(config.mac?.hardenedRuntime).toBe(false);
   });
+  // D-750: electron-updater installs a macOS update from the zip listed in latest-mac.yml (Squirrel.Mac), not from the
+  // dmg, so the release needs both; the publish entry writes app-update.yml with the GitHub feed (Q-054)
+  it("macOS builds the dmg for people and the zip for updates; the feed is GitHub Releases of SimoSabev/AI-Harness-NOIT", () => {
+    const targets = (config.mac?.target as { target: string; arch: string[] }[]).map((t) => t.target);
+    expect(targets).toEqual(["dmg", "zip"]);
+    expect(config.publish).toEqual([{ provider: "github", owner: "SimoSabev", repo: "AI-Harness-NOIT" }]);
+  });
   it("macOS asks for the microphone (Nova, D-580, D-596) and never for the camera", () => {
     const info = (config.mac as { extendInfo?: Record<string, string> } | undefined)?.extendInfo ?? {};
     expect(info.NSMicrophoneUsageDescription).toMatch(/Nova/);

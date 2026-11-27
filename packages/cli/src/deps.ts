@@ -1,3 +1,4 @@
+import type { BackupDeps } from "./commands/backup.js";
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { realDockerRunner } from "@mandat/sandbox";
@@ -19,6 +20,8 @@ export interface CliDeps {
   bootProxy(port: number, token: string, keys: { anthropic?: string; openai?: string; upstreams?: Record<string, ProxyUpstream>; search?: { exa?: string } }): Promise<boolean>;
   /** tests: a local TSA instead of the network */
   tsaFetcher?: Fetcher;
+  /** tests: fake docker and database for `mandat backup` / `mandat restore` (D-751) */
+  backup?: BackupDeps;
 }
 
 /** D-515: pnpm is pnpm.cmd on Windows and execFile finds it only through the shell; the arguments are fixed, never input. */
