@@ -5,5 +5,5 @@ export { npmAllowlistFromLockfile } from "@mandat/contract";
 export type { NpmAllowlistResult } from "@mandat/contract";
 export { buildDnsResponse, decideDns, parseDnsQuery } from "./dns.js";
 export type { DnsAnswer, DnsQuestion } from "./dns.js";
-export { startGate } from "./server.js";
+export { GATE_LOG_MAX_BYTES, startGate } from "./server.js";
 export type { GateOptions } from "./server.js";

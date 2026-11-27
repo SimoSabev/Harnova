@@ -7,7 +7,7 @@ import net from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { GateRouteSchema, ulid } from "@mandat/contract";
 import type { GatePolicy, GateRoute } from "@mandat/contract";
-import { buildDnsResponse, decideDns, matchPolicy, matchTunnel, npmAllowlistFromLockfile, parseDnsQuery, startGate } from "./index.js";
+import { GATE_LOG_MAX_BYTES, buildDnsResponse, decideDns, matchPolicy, matchTunnel, npmAllowlistFromLockfile, parseDnsQuery, startGate } from "./index.js";
 
 const RUN = "r_" + ulid();
 const LLM: GateRoute[] = [
@@ -178,7 +178,7 @@ async function stub(handler: http.RequestListener): Promise<{ url: string; calls
   return { url: `http://127.0.0.1:${a.port}`, calls: () => n };
 }
 
-async function gate(p: unknown, extra: { llmProxyUrl?: string; npmRegistryUrl?: string } = {}) {
+async function gate(p: unknown, extra: { llmProxyUrl?: string; npmRegistryUrl?: string; maxLogBytes?: number } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "mandat-gate-"));
   const policyDir = path.join(root, "policy");
   mkdirSync(policyDir, { recursive: true });
@@ -454,5 +454,38 @@ describe("MCP routes to the sidecar (E8e, D-354)", () => {
     expect((await post()).status).toBe(429);
     expect(up.calls()).toBe(2);
     await waitFor(() => lines().some((l) => l.kind === "proxy_block" && l.status === 429));
+  });
+
+  it("G5 (D-763): a burst of 100 parallel calls against a budget of 5 — exactly 5 reach the sidecar, the rest are 429", async () => {
+    const up = await stub((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end('{"ok":true}');
+    });
+    const route = { id: "mcp-issues-POST", method: "POST" as const, match: { kind: "exact" as const, path: "/mcp/issues" }, upstream: "mcp" as const, mcp: { target: up.url, per_min: 5 } };
+    const { base } = await gate(pol("agent", [route, ...LLM]));
+    const minute = Math.floor(Date.now() / 60_000);
+    const codes = await Promise.all(Array.from({ length: 100 }, () => req(base, "POST", "/mcp/issues", { "content-type": "application/json" }, "{}").then((r) => r.status)));
+    if (Math.floor(Date.now() / 60_000) !== minute) return; // the burst crossed a minute boundary: two budgets, nothing to assert
+    expect(codes.filter((c) => c === 200)).toHaveLength(5);
+    expect(codes.filter((c) => c === 429)).toHaveLength(95);
+    expect(up.calls()).toBe(5);
+  });
+});
+
+describe("gate log under load (G5, D-763)", () => {
+  it("a request loop cannot fill the host disk: the log stops at maxLogBytes; policy_loaded lines are always written", async () => {
+    const { lines, policyDir, base } = await gate(pol("agent"), { maxLogBytes: 4096 });
+    await waitFor(() => lines().some((l) => l.kind === "policy_loaded"));
+    for (let i = 0; i < 300; i++) expect((await req(base, "GET", `/evil/${i}`)).status).toBe(403);
+    await sleep(100);
+    const size = () => lines().filter((l) => l.kind !== "policy_loaded").map((l) => JSON.stringify(l).length + 1).reduce((a, b) => a + b, 0);
+    expect(size()).toBeLessThanOrEqual(4096);
+    expect(lines().filter((l) => l.kind === "proxy_block").length).toBeGreaterThan(5); // the first refusals stay as evidence
+    writePolicy(policyDir, pol("closed", []));
+    await waitFor(() => lines().filter((l) => l.kind === "policy_loaded").length === 2);
+  });
+
+  it("the default cap is 16 MiB", () => {
+    expect(GATE_LOG_MAX_BYTES).toBe(16 * 1024 * 1024);
   });
 });
