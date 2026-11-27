@@ -28,7 +28,7 @@ import { appMenu, toTemplate, trayMenu, trayState } from "./menu.js";
 import type { MenuAction } from "./menu.js";
 import { QUICK_ENTRY, shortcutsText } from "./shortcuts.js";
 import type { DesktopKey, Lang } from "./i18n.js";
-import { allowPermission, attachGuards, withCsp } from "./window-guard.js";
+import { allowPermission, attachGuards, secureWebPreferences, withCsp } from "./window-guard.js";
 
 // D-303: the desktop window of the harness (no name yet, D-296). It runs `pnpm local` (the same harness, the same sandbox), shows its steps,
 // opens the address it printed (no login, D-368) and keeps the app in the tray. Built only locally.
@@ -47,8 +47,6 @@ const launch: LaunchInput = {
 };
 const layout = harnessLayout(launch);
 const icon = nativeImage.createFromPath(layout.icon);
-// D-371: the preload (dist/preload.cjs, compiled on its own) is the only way from the page to main.
-const SECURE = { contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, preload: path.join(here, "preload.cjs") } as const;
 // E7f: the language is chosen once the app is ready (app.getLocale() needs it): MANDAT_LANG, else the system locale.
 let lang: Lang = "en";
 const t = (key: DesktopKey, params?: Record<string, string | number>) => dt(lang, key, params);
@@ -311,7 +309,7 @@ function setStep(text: string): void {
 /** D-380: the window, tray and menus come first, so a slow keychain never leaves the person with no window at all. */
 function openWindow(): void {
   lang = desktopLang(process.env, app.getLocale());
-  win = new BrowserWindow({ width: 1200, height: 820, title: "", icon, webPreferences: SECURE });
+  win = new BrowserWindow({ width: 1200, height: 820, title: "", icon, webPreferences: secureWebPreferences(path.join(here, "preload.cjs")) });
   lockDown(win);
   win.on("close", (e) => {
     if (child) {

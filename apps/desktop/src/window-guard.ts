@@ -15,6 +15,25 @@ export interface GuardTarget {
 }
 
 /**
+ * D-371 + D-761 (threat D1): the webPreferences of every desktop window. The page runs isolated in Chromium's sandbox
+ * with no Node anywhere (frames, workers), no webview, no mixed content; the preload is its only way to main.
+ */
+export function secureWebPreferences(preload: string) {
+  return {
+    contextIsolation: true,
+    nodeIntegration: false,
+    nodeIntegrationInWorker: false,
+    nodeIntegrationInSubFrames: false,
+    sandbox: true,
+    webSecurity: true,
+    allowRunningInsecureContent: false,
+    webviewTag: false,
+    experimentalFeatures: false,
+    preload,
+  } as const;
+}
+
+/**
  * The policy of the desktop window. Next.js App Router puts its flight data in inline scripts and styles in inline
  * attributes; without a nonce they need 'unsafe-inline' (D-371). No eval, no other origin, no plugins, no frames.
  */
