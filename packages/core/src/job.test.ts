@@ -211,3 +211,48 @@ describe("the titles of the failed hidden tests for a retry (D-711)", () => {
     for (const x of out) expect(x.length).toBeLessThanOrEqual(160);
   });
 });
+
+describe("one writer by default, a split only for a large scope or after the one writer failed (D-720)", () => {
+  it("jobSplit: the order of the signals", async () => {
+    const { jobSplit, SOLO_CRITERIA_MAX } = await import("./job.js");
+    expect(SOLO_CRITERIA_MAX).toBe(15);
+    const small = { criteria: 11, size: "m" as const, migration: false, soloFailed: false };
+    expect(jobSplit(small)).toEqual({ split: false, why: "small" });
+    expect(jobSplit({ ...small, size: null })).toEqual({ split: false, why: "small" });
+    expect(jobSplit({ ...small, size: "unknown" })).toEqual({ split: false, why: "small" });
+    expect(jobSplit({ ...small, size: "s" })).toEqual({ split: false, why: "small" });
+    expect(jobSplit({ ...small, criteria: SOLO_CRITERIA_MAX })).toEqual({ split: false, why: "small" });
+    expect(jobSplit({ ...small, criteria: SOLO_CRITERIA_MAX + 1 })).toEqual({ split: true, why: "many_criteria" });
+    expect(jobSplit({ ...small, size: "l" })).toEqual({ split: true, why: "size_axis" });
+    expect(jobSplit({ ...small, size: "xl" })).toEqual({ split: true, why: "size_axis" });
+    expect(jobSplit({ ...small, migration: true })).toEqual({ split: true, why: "migration" });
+    expect(jobSplit({ ...small, soloFailed: true, migration: true, size: "xl" })).toEqual({ split: true, why: "solo_failed" });
+  });
+
+  it("soloPlan: one unit named after the goal with every criterion of the spec, a plan validatePlan accepts", async () => {
+    const { soloPlan } = await import("./job.js");
+    const plan = soloPlan(spec);
+    expect(plan).toEqual([{ id: "one", title: "g", criteria: ["AC-1", "AC-2", "AC-3"], depends_on: [] }]);
+    expect(validatePlan(spec, plan)).toEqual([]);
+  });
+
+  it("soloFailMove: a failed one writer with two or more criteria goes to the planner; with one criterion it is rescued like any unit", async () => {
+    const { soloFailMove } = await import("./job.js");
+    expect(soloFailMove(["AC-1", "AC-2"])).toBe("split");
+    expect(soloFailMove(["AC-1"])).toBe("rescue");
+    expect(soloFailMove([])).toBe("rescue");
+  });
+
+  it("validatePlan: a unit id already taken by the failed one writer is a duplicate", () => {
+    expect(validatePlan(spec, [u("one", ["AC-1", "AC-2", "AC-3"])], ["one"])).toEqual([{ kind: "duplicate_unit", id: "one" }]);
+    expect(validatePlan(spec, [u("u1", ["AC-1", "AC-2", "AC-3"])], ["one"])).toEqual([]);
+  });
+
+  it("unitsToStart: the one writer's unit set aside by the split is not next and not busy; a failed unit still is (its retry)", () => {
+    const failed = { unit_id: "one", ord: 0, status: "split", task_id: "t0", depends_on: [] };
+    const rest = [{ unit_id: "u1", ord: 1, status: "pending", task_id: null, depends_on: [] }, { unit_id: "u2", ord: 2, status: "pending", task_id: null, depends_on: [] }];
+    expect(unitsToStart([failed, ...rest], "single", 3)).toEqual(["u1"]);
+    expect(unitsToStart([failed, ...rest], "waves", 2)).toEqual(["u1", "u2"]);
+    expect(unitsToStart([{ ...failed, status: "failed" }, ...rest], "single", 3)).toEqual([]);
+  });
+});
