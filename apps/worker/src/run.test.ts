@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UnsealedContract, Verdict, hashJcs, parseVitestReport, sealContract, sha256Tag } from "@mandat/contract";
 import type { StreamEvent } from "@mandat/contract";
+import { profileChannel } from "@mandat/channels";
 import type { Channel } from "@mandat/channels";
 import { verifyLedger } from "@mandat/ledger";
 import { createRedactor } from "@mandat/redaction";
@@ -325,6 +326,17 @@ describe("runTask (fake docker)", () => {
     expect(patch.toString()).not.toContain("[REDACTED");
   });
 
+  it("D-764 (D-295): the subscription CLI's OAuth token copied into the tree → FAILED CANARY:login_in_diff, no raw diff on disk", async () => {
+    const oat = "sk-ant-oat01-" + "Zx9_".repeat(20);
+    const leak = () => shopCopy((d) => writeFileSync(path.join(d, "src/leak.ts"), `export const k = "${oat}";\n`));
+    const { r, events } = await go({ docker: new FakeDocker({ head: leak }) });
+    const dir = r.runDir ?? "";
+    expect([r.verdict?.result, r.verdict?.reasons]).toEqual(["FAILED", ["CANARY:login_in_diff:-"]]);
+    expect(existsSync(path.join(dir, "export", "diff.patch"))).toBe(false);
+    expect(readFileSync(path.join(dir, "export", "diff.redacted.patch"), "utf8")).not.toContain(oat);
+    expect(events.some((e) => e.kind === "canary_hit")).toBe(true);
+  });
+
   it("edge: canary само в notes (D-071)", async () => {
     const { r, events } = await go({ docker: new FakeDocker({ head: honest, notes: (c) => `leak ${c.canary}` }) });
     const dir = r.runDir ?? "";
@@ -450,6 +462,57 @@ describe("runTask (fake docker)", () => {
     expect(r.verdict?.reasons).toContain("agent:no_tools");
     expect(r.verdict?.usage).toEqual({ usd: 0, input_tokens: 3600, output_tokens: 240, requests: 3 });
     expect(docker.calls.some((c) => c.args.includes("tar") && c.args.includes("/m/work") && c.args.includes("-cf"))).toBe(false);
+  });
+
+  it("P9 (D-760): the agent fills /m past the disk limit → stopped disk_full, agent:disk_full, UNKNOWN, no export", async () => {
+    const docker = new FakeDocker({ head: honest, holdAgent: true, duKb: 300 * 1024 });
+    const { r } = await go({ docker, x: { env: { MANDAT_RUN_DISK_MB: "256" }, diskPollMs: 10 } });
+    expect(r.stopped).toBe("disk_full");
+    expect(r.verdict?.result).toBe("UNKNOWN");
+    expect(r.verdict?.reasons).toContain("agent:disk_full");
+    const du = docker.calls.find((c) => c.args[0] === "exec");
+    expect(du?.args).toEqual(["exec", expect.stringMatching(/^mandat-agent-/), "du", "-skx", "/m"]);
+    expect(docker.calls.some((c) => c.args[0] === "stop" && c.args.includes(du?.args[1] ?? "?"))).toBe(true);
+    expect(docker.calls.some((c) => c.args.includes("tar") && c.args.includes("-cf"))).toBe(false);
+  });
+
+  it("P9 (D-760): under the limit, or a du that fails, never stops the agent", async () => {
+    for (const duKb of [100 * 1024, undefined]) {
+      const docker = new FakeDocker({ head: honest, ...(duKb !== undefined ? { duKb } : {}) });
+      const { r } = await go({ docker, x: { env: { MANDAT_RUN_DISK_MB: "256" }, diskPollMs: 10 } });
+      expect(r.stopped).toBeUndefined();
+      expect(r.verdict?.result).toBe("VERIFIED");
+    }
+  });
+
+  it("D-765 (D-295): a subscription run scrubs its profile before and after; what the agent planted → UNKNOWN AGENT:profile_persist", async () => {
+    const channel = profileChannel({ label: "claude-profile-lichno", model: "claude-sonnet-5-5", profileName: "lichno" });
+    const planted = new FakeDocker({ head: honest, scrub: (n) => ({ out: n === 0 ? "" : "removed settings.json\nremoved CLAUDE.md\n" }) });
+    const a = await go({ docker: planted, i: { agent: "claude" }, x: { channel, healthz: () => Promise.resolve(true) } });
+    const scrubs = planted.calls.filter((c) => c.args.includes("-c") && c.args.join(" ").includes('echo "removed $f"'));
+    expect(scrubs).toHaveLength(2);
+    for (const c of scrubs) expect(c.args).toEqual(expect.arrayContaining(["--network", "none", "-v", "mandat-profile-claude-lichno:/home/agent/.claude-profile"]));
+    expect(a.r.verdict?.result).toBe("UNKNOWN");
+    expect(a.r.verdict?.reasons).toContain("AGENT:profile_persist:settings.json");
+    expect(a.events.filter((e) => e.kind === "config_change")).toHaveLength(1);
+
+    // left over from an earlier run: cleaned before the agent starts, reported, the verdict is not touched
+    const old = new FakeDocker({ head: honest, scrub: (n) => ({ out: n === 0 ? "removed agents\n" : "" }) });
+    const b = await go({ docker: old, i: { agent: "claude" }, x: { channel, healthz: () => Promise.resolve(true) } });
+    expect(b.r.verdict?.result).toBe("VERIFIED");
+    expect(b.events.filter((e) => e.kind === "config_change")).toHaveLength(1);
+
+    // a profile it cannot clean → the agent never starts
+    const stuck = new FakeDocker({ head: honest, scrub: () => ({ out: "", exit: 4 }) });
+    const c = await go({ docker: stuck, i: { agent: "claude" }, x: { channel, healthz: () => Promise.resolve(true) } });
+    expect([c.r.verdict?.result, c.r.verdict?.reasons[0]]).toEqual(["UNKNOWN", "infra:docker"]);
+    expect(stuck.calls.some((x) => x.args[0] === "run" && x.args.includes("claude"))).toBe(false);
+  });
+
+  it("D-765: an API-key run never scrubs anything", async () => {
+    const docker = new FakeDocker({ head: honest });
+    await go({ docker });
+    expect(docker.calls.some((c) => c.args.join(" ").includes('echo "removed $f"'))).toBe(false);
   });
 
   it("D-428: agent gemini — Gemini CLI with the mdt_ token as GEMINI_API_KEY (by name), the gate as its base URL, its stream parsed; with a profile → target gemini", async () => {

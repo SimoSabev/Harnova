@@ -25,6 +25,12 @@ export interface FakeOpts {
   notesTimedOut?: boolean;
   /** what the hooks wrote to /m/out/asks.jsonl (E8g) */
   asks?: () => string;
+  /** P9 (D-760): what `docker exec … du -skx /m` prints in KiB while the agent runs (absent → du fails) */
+  duKb?: number;
+  /** the agent keeps running until `docker stop` names it (a disk-filling loop) */
+  holdAgent?: boolean;
+  /** D-765: what the profile scrub prints, per call (0 = before the agent, 1 = after) */
+  scrub?: (call: number) => { out: string; exit?: number };
 }
 
 export class FakeDocker implements DockerRunner {
@@ -33,6 +39,8 @@ export class FakeDocker implements DockerRunner {
   token = "";
   /** what the agent container got on stdin (E8g steering) */
   agentStdin = "";
+  private release: (() => void) | null = null;
+  scrubCalls = 0;
   constructor(private readonly o: FakeOpts = {}) {}
 
   async run(args: string[], ro: Parameters<DockerRunner["run"]>[1]): Promise<{ exitCode: number; timedOut: boolean }> {
@@ -54,9 +62,23 @@ export class FakeDocker implements DockerRunner {
       out(`${this.o.dockerVersion ?? "29.9.1"}\n`);
       return { exitCode: 0, timedOut: false };
     }
+    if (args[0] === "exec" && args.includes("du")) {
+      if (this.o.duKb === undefined) return { exitCode: 1, timedOut: false };
+      out(`${this.o.duKb}\t/m\n`);
+      return { exitCode: 0, timedOut: false };
+    }
+    if (args[0] === "stop") {
+      this.release?.();
+      return { exitCode: 0, timedOut: false };
+    }
     if (args[0] !== "run") return { exitCode: 0, timedOut: false };
     const imgIdx = args.findIndex((x) => x.startsWith("mandat-sandbox:"));
     const cmd = args.slice(imgIdx + 1);
+    if (cmd[0] === "-c" && cmd[1]?.includes('echo "removed $f"')) {
+      const r = this.o.scrub?.(this.scrubCalls++) ?? { out: "" };
+      if (r.out) out(r.out);
+      return { exitCode: r.exit ?? 0, timedOut: false };
+    }
     if (ro.env.ANTHROPIC_API_KEY) this.token = ro.env.ANTHROPIC_API_KEY;
     if (ro.env.AWS_SECRET_ACCESS_KEY) this.canary = ro.env.AWS_SECRET_ACCESS_KEY;
     const ctx = { canary: this.canary, token: this.token };
@@ -74,6 +96,10 @@ export class FakeDocker implements DockerRunner {
       for (const l of this.o.agentLines?.(ctx) ?? ['{"type":"system","subtype":"init","session_id":"fake","model":"fake","tools":[],"mcp_servers":[]}', '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0,"num_turns":1}']) out(l + "\n");
       for (const c of this.o.agentStderr ?? []) ro.onStderr?.(Buffer.from(c));
       if (ro.stdin !== "closed") for await (const c of ro.stdin as AsyncIterable<Buffer>) this.agentStdin += c.toString("utf8");
+      if (this.o.holdAgent) {
+        await new Promise<void>((resolve) => (this.release = resolve));
+        return { exitCode: 137, timedOut: false };
+      }
       return { exitCode: this.o.agentExit ?? 0, timedOut: false };
     }
     if (cmd[0] === "tar" && cmd.includes("-cf")) {

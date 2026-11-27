@@ -29,7 +29,12 @@ export interface GateOptions {
   dnsPort?: number;
   /** Test hook: mtime polling interval (default 100 ms, D-044). */
   pollMs?: number;
+  /** D-763: the log stops growing here (default GATE_LOG_MAX_BYTES); policy_loaded lines are always written. */
+  maxLogBytes?: number;
 }
+
+/** D-763 (threat G5): a refused-request loop writes ~150 bytes a line to the host; 16 MiB is ~100k lines, far past any honest run. */
+export const GATE_LOG_MAX_BYTES = 16 * 1024 * 1024;
 
 function cleanHeaders(h: http.IncomingHttpHeaders): http.OutgoingHttpHeaders {
   const out: http.OutgoingHttpHeaders = {};
@@ -58,13 +63,23 @@ export async function startGate(o: GateOptions): Promise<{ close(): Promise<void
   let policy: GatePolicy | null = null;
   let lastMtime = -1;
   let logChain: Promise<void> = Promise.resolve();
+  const maxLogBytes = o.maxLogBytes ?? GATE_LOG_MAX_BYTES;
+  // a restarted gate on the same log keeps counting from what is already there
+  let logBytes = existsSync(o.logPath) ? statSync(o.logPath).size : 0;
 
   const log = (line: Omit<GateLogLine, "ts" | "run_id">): void => {
     if (policy === null) return; // D-137: no run_id → no line
     const p = line.path === undefined ? {} : { path: redactor.redactText(line.path).text.slice(0, 200) };
     const q = line.qname === undefined ? {} : { qname: redactor.redactText(line.qname).text.slice(0, 253) };
     const entry = GateLogLine.parse({ ts: new Date().toISOString(), run_id: policy.run_id, ...line, ...p, ...q });
-    logChain = logChain.then(() => appendFile(o.logPath, JSON.stringify(entry) + "\n")).catch(() => undefined);
+    const text = JSON.stringify(entry) + "\n";
+    const n = Buffer.byteLength(text);
+    // D-763: the handshake (policy_loaded) is never dropped; everything else stops at the cap (the first lines stay as evidence)
+    if (entry.kind !== "policy_loaded") {
+      if (logBytes + n > maxLogBytes) return;
+      logBytes += n;
+    }
+    logChain = logChain.then(() => appendFile(o.logPath, text)).catch(() => undefined);
   };
 
   const loadPolicy = (): void => {

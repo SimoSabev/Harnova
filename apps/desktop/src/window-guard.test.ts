@@ -1,5 +1,8 @@
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { DESKTOP_CSP, allowPermission, attachGuards, outsideUrl, withCsp } from "./window-guard.js";
+import { DESKTOP_CSP, allowPermission, attachGuards, outsideUrl, secureWebPreferences, withCsp } from "./window-guard.js";
 import type { GuardEvent } from "./window-guard.js";
 
 const BASE = "http://127.0.0.1:3000";
@@ -111,5 +114,36 @@ describe("desktop window guard (D-303, D-371)", () => {
     expect(allowPermission("media", "https://evil.example/", BASE, ["audio"])).toBe(false);
     expect(allowPermission("media", `${BASE}/`, null, ["audio"])).toBe(false);
     expect(allowPermission("geolocation", `${BASE}/`, BASE, ["audio"])).toBe(false);
+  });
+});
+
+// Threat D1 (docs/security/threat-model.md, D-761): remote or injected content in the window never gets Node.
+describe("secureWebPreferences (D1)", () => {
+  it("isolation, no Node, the Chromium sandbox, web security, no webview, no insecure content; only the preload", () => {
+    expect(secureWebPreferences("/app/dist/preload.cjs")).toEqual({
+      contextIsolation: true,
+      nodeIntegration: false,
+      nodeIntegrationInWorker: false,
+      nodeIntegrationInSubFrames: false,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false,
+      experimentalFeatures: false,
+      preload: "/app/dist/preload.cjs",
+    });
+  });
+
+  it("main.ts opens every window with it (no other webPreferences in the desktop source)", () => {
+    const dir = path.dirname(fileURLToPath(import.meta.url));
+    const main = readFileSync(path.join(dir, "main.ts"), "utf8");
+    const windows = main.match(/new BrowserWindow\(/g) ?? [];
+    const secured = main.match(/new BrowserWindow\(\{[^}]*webPreferences: secureWebPreferences\(/g) ?? [];
+    expect(windows.length).toBeGreaterThan(0);
+    expect(secured.length).toBe(windows.length);
+    for (const f of readdirSync(dir).filter((x) => x.endsWith(".ts") && !x.endsWith(".test.ts") && x !== "window-guard.ts")) {
+      const src = readFileSync(path.join(dir, f), "utf8");
+      expect(src, f).not.toMatch(/nodeIntegration\s*:\s*true|contextIsolation\s*:\s*false|sandbox\s*:\s*false|webSecurity\s*:\s*false/);
+    }
   });
 });

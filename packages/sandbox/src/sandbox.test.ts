@@ -16,6 +16,8 @@ import {
   PROFILE_DIR,
   profileVolume,
   buildProfileArgs,
+  PROFILE_PERSISTENCE,
+  parseScrubOutput,
   imageTags,
   imagesForLanguage,
   langImageTag,
@@ -417,6 +419,23 @@ describe("profile helper containers (D-295)", () => {
     expect(i).toEqual(expect.arrayContaining(["--network", "none", "--user", "0:0"]));
     expect(i.slice(i.indexOf("img"))).toEqual(["img", "-c", `chown 1000:1000 ${PROFILE_DIR}`]);
     expect(() => buildProfileArgs("status", { image: "img", volume: "mandat-run-x" })).toThrow(MandatError);
+  });
+  it("scrub (D-765): the persistence places of a Claude profile are removed before and after a run; the login is never touched", () => {
+    const a = buildProfileArgs("scrub", { image: "img", volume: vol });
+    expect(a.slice(0, 2)).toEqual(["run", "--rm"]);
+    expect(a).toEqual(expect.arrayContaining(["--network", "none", "--user", "1000:1000", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only", "-v", `${vol}:${PROFILE_DIR}`, "--entrypoint", "sh"]));
+    const [img, c, script] = a.slice(a.indexOf("img"));
+    expect([img, c]).toEqual(["img", "-c"]);
+    for (const f of PROFILE_PERSISTENCE.claude ?? []) expect(script).toContain(f);
+    expect(PROFILE_PERSISTENCE.claude).toEqual(expect.arrayContaining(["settings.json", "settings.local.json", "CLAUDE.md", "agents", "commands", "skills", "plugins", "hooks", "output-styles"]));
+    // the login (.credentials.json) and the CLI's own state (.claude.json) are never named, never read
+    expect(script).not.toMatch(/credentials|\.claude\.json|cat |cp |base64|curl|wget/);
+    expect(a.join(" ")).not.toMatch(/privileged|docker\.sock|--cap-add|-p /);
+    expect(() => buildProfileArgs("scrub", { image: "img", volume: profileVolume("codex", "work") })).toThrow(MandatError);
+  });
+  it("scrub output: only the known names count; anything else is ignored", () => {
+    expect(parseScrubOutput("removed settings.json\nremoved agents\nremoved ../etc\nnoise\n")).toEqual(["settings.json", "agents"]);
+    expect(parseScrubOutput("")).toEqual([]);
   });
   it("print (D-410): one research model call — claude -p with no tools, stdin open, the profile's route; anything else is refused", () => {
     const argv = ["claude", "-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", "m", "--system-prompt", "s"];

@@ -30,10 +30,11 @@ import type { ChangesetExport } from "@mandat/contract";
 import { claudeLimitWindows } from "@mandat/contract";
 import { mintTaskToken } from "@mandat/llm-proxy";
 import { createRedactor } from "@mandat/redaction";
-import { compareVersions, dockerText, ensureUpstreamNetwork, imageTags, langImageTag, names, probeIpv6, profileVolume, realDockerRunner, sweepOrphans, uiImageTag } from "@mandat/sandbox";
+import { PROFILE_PERSISTENCE, buildProfileArgs, compareVersions, dockerText, parseScrubOutput, ensureUpstreamNetwork, imageTags, langImageTag, names, probeIpv6, profileVolume, realDockerRunner, sweepOrphans, uiImageTag } from "@mandat/sandbox";
 import type { DockerRunner } from "@mandat/sandbox";
 import { RunWriter, VerifyInfraError, acquireRunLock, checksFromCommands, hostConfig, infraUserFor, oracleFromChange, readGateLog, runSandbox, safeReadVolume, startRunGate, verifyTrees } from "@mandat/verify";
 import type { HiddenTests, OracleChangeResult, RunGate, UiCheck, runTestProcedure } from "@mandat/verify";
+import { duArgs, overDisk, parseDuKb, runDiskLimitMb } from "./disk-watch.js";
 
 export interface RunHooks {
   beforeVerdict?: (runDir: string) => Promise<void>;
@@ -109,6 +110,8 @@ export interface RunInternals {
   healthz?: (port: number) => Promise<boolean>;
   channel?: Channel;
   usagePollMs?: number;
+  /** D-760 tests: how often the agent's /m is measured (default 15 s) */
+  diskPollMs?: number;
   /** E3в: the proxy the gate forwards to (default http://mandat-llm-proxy:8787; tests use a test proxy) */
   llmProxyUrl?: string;
   ipv6Sysctl?: boolean;
@@ -133,7 +136,8 @@ export interface RunTaskOutput {
   agentEnd?: AgentEnding;
   /** why the harness stopped the agent, if it did */
   /** D-422: no_tools = a local model answered NO_TOOLS_LIMIT times in a row without a tool (spec 5.3, AC-3.6) */
-  stopped?: "timeout" | "budget_stop" | "conflict" | "no_tools";
+  /** D-760: disk_full = the run volume /m grew past MANDAT_RUN_DISK_MB while the agent ran (threat P9) */
+  stopped?: "timeout" | "budget_stop" | "conflict" | "no_tools" | "disk_full";
   /** D-534: an oracle task's tests and their results on the base (never written to the run's files or the mirror) */
   oracle?: OracleChangeResult;
 }
@@ -356,7 +360,7 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
     };
     const gateLogs: { tree: string; file: string }[] = [];
     let infraCode: ErrorCode | null = null;
-    let agentStop: "timeout" | "budget_stop" | "conflict" | "no_tools" | null = null;
+    let agentStop: "timeout" | "budget_stop" | "conflict" | "no_tools" | "disk_full" | null = null;
     const startGate = x.startGate ?? startRunGate;
     const user = x.infraUser ?? (await infraUserFor(docker).catch(() => ({ user: "1000:1000" }))).user;
     const ipv6Sysctl = x.ipv6Sysctl ?? (await probeIpv6(docker, images.sandbox));
@@ -526,6 +530,17 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
           viaProfile ? { PROFILE: true } : ch.provider === "openai" ? { OPENAI_API_KEY: token } : ch.provider === "gemini" ? { GEMINI_API_KEY: token, GOOGLE_GEMINI_BASE_URL: "http://egress-gate" } : { ANTHROPIC_BASE_URL: "http://egress-gate", ANTHROPIC_API_KEY: token },
           { name: "AWS_SECRET_ACCESS_KEY", value: canary },
         );
+        // D-765 (D-295): a profile volume outlives the run; clean what a later run would load (never the login) before it
+        const profCli = ch.cli ?? (ch.provider === "openai" ? "codex" : "claude");
+        const scrubVol = viaProfile && ch.profileName && PROFILE_PERSISTENCE[profCli] ? profileVolume(profCli, ch.profileName) : null;
+        const scrub = async (): Promise<string[]> => {
+          if (scrubVol === null) return [];
+          const r = await dockerText(docker, buildProfileArgs("scrub", { image: images.sandbox, volume: scrubVol }), 60_000);
+          if (r.exitCode !== 0) infra("E_DOCKER", "profile scrub failed");
+          return parseScrubOutput(r.stdout);
+        };
+        const before = await scrub();
+        if (before.length > 0) sec({ kind: "config_change", severity: "warn", detail: { profile: before.join(", ").slice(0, 300), when: "before" }, source: "worker" });
         let events = 0;
         const denied: string[] = [];
         const onStream = i.hooks?.onStream;
@@ -546,7 +561,7 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
           queue = queue.then(fn, fn);
         };
         const agentName = names.agent(runId);
-        const stopAgent = async (why: "timeout" | "budget_stop" | "conflict" | "no_tools"): Promise<void> => {
+        const stopAgent = async (why: "timeout" | "budget_stop" | "conflict" | "no_tools" | "disk_full"): Promise<void> => {
           if (agentStop) return;
           agentStop = why;
           await dockerText(docker, ["stop", "-t", "30", agentName], 90_000);
@@ -567,6 +582,20 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
             }, x.usagePollMs ?? 2000)
           : undefined;
         const limit = setTimeout(() => void stopAgent("timeout"), contract.repo_config.budgets.task_minutes * 60_000);
+        // D-760 (P9): /m has no size of its own; measure it while the agent runs, one du at a time
+        const diskMb = runDiskLimitMb(env);
+        let measuring = false;
+        const diskPoll = setInterval(() => {
+          if (measuring || agentStop) return;
+          measuring = true;
+          dockerText(docker, duArgs(agentName), 20_000).then(
+            (d) => {
+              measuring = false;
+              if (d.exitCode === 0 && overDisk(parseDuKb(d.stdout), diskMb)) void stopAgent("disk_full");
+            },
+            () => (measuring = false),
+          );
+        }, x.diskPollMs ?? 15_000);
         const stopPoll = i.hooks?.stopRequested
           ? setInterval(() => {
               if (i.hooks?.stopRequested?.() === "conflict") void stopAgent("conflict");
@@ -643,6 +672,7 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
         } finally {
           stderrLines.end();
           clearTimeout(limit);
+          clearInterval(diskPoll);
           if (poll) clearInterval(poll);
           if (stopPoll) clearInterval(stopPoll);
           if (steerPoll) clearInterval(steerPoll);
@@ -658,6 +688,12 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
         if (loginProblem) usage = { ...usage, authFailed: true }; // D-295 → the task says "sign in again"
         if (streamLimit && !usage.limit) usage = { ...usage, limit: streamLimit };
         w.raw("agent-exit.json", JSON.stringify({ exit: agentExit, timedOut: agentStop === "timeout" }) + "\n");
+        // D-765: anything the agent planted in its profile is gone now; that it tried is the verdict's business
+        const planted = await scrub();
+        if (planted.length > 0) {
+          sec({ kind: "config_change", severity: "warn", detail: { profile: planted.join(", ").slice(0, 300), when: "after" }, source: "worker" });
+          set(ev("AGENT", "unknown", `the agent wrote to its subscription profile: ${planted.join(", ")}`.slice(0, 300), { files: planted }, { cls: "profile_persist", id: planted[0] ?? "-" }));
+        }
         // SH2-CX (D-312): Codex runs from a writable copy (CODEX_HOME); a changed config after the run = config_change → UNKNOWN
         const tampered: string[] = [];
         if (harness?.target === "codex") {
