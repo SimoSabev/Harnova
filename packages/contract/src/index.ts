@@ -27,6 +27,7 @@ export * from "./ui.js";
 export * from "./local-control.js";
 export * from "./desktop.js";
 export * from "./backup.js";
+export * from "./diagnostics.js";
 export * from "./site.js";
 export * from "./connections.js";
 export * from "./memory.js";
