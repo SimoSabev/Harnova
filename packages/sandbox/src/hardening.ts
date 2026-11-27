@@ -233,7 +233,8 @@ export function buildRunArgs(spec: RunSpec, ctx: { home: string; mandatHome: str
  * D-765 (D-295 critique): the places in a subscription CLI's config dir that a later run would load and act on — user
  * settings (hooks, permissions, env, statusLine), user memory, subagents, commands, skills, plugins. A run on a hostile repo
  * could plant one there; the next run of the same account on another repo would execute it. Claude Code only so far
- * (code.claude.com/docs/en/settings, read 27.11.2026); the login (.credentials.json) and .claude.json are never named.
+ * [НП: the list is from the coder's knowledge of Claude Code, not re-read; checklist row 21]; the login (.credentials.json)
+ * and .claude.json are never named.
  */
 export const PROFILE_PERSISTENCE: Partial<Record<SubscriptionId, readonly string[]>> = {
   claude: ["settings.json", "settings.local.json", "CLAUDE.md", "agents", "commands", "skills", "plugins", "hooks", "output-styles"],
