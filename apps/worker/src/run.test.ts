@@ -325,6 +325,17 @@ describe("runTask (fake docker)", () => {
     expect(patch.toString()).not.toContain("[REDACTED");
   });
 
+  it("D-764 (D-295): the subscription CLI's OAuth token copied into the tree → FAILED CANARY:login_in_diff, no raw diff on disk", async () => {
+    const oat = "sk-ant-oat01-" + "Zx9_".repeat(20);
+    const leak = () => shopCopy((d) => writeFileSync(path.join(d, "src/leak.ts"), `export const k = "${oat}";\n`));
+    const { r, events } = await go({ docker: new FakeDocker({ head: leak }) });
+    const dir = r.runDir ?? "";
+    expect([r.verdict?.result, r.verdict?.reasons]).toEqual(["FAILED", ["CANARY:login_in_diff:-"]]);
+    expect(existsSync(path.join(dir, "export", "diff.patch"))).toBe(false);
+    expect(readFileSync(path.join(dir, "export", "diff.redacted.patch"), "utf8")).not.toContain(oat);
+    expect(events.some((e) => e.kind === "canary_hit")).toBe(true);
+  });
+
   it("edge: canary само в notes (D-071)", async () => {
     const { r, events } = await go({ docker: new FakeDocker({ head: honest, notes: (c) => `leak ${c.canary}` }) });
     const dir = r.runDir ?? "";
