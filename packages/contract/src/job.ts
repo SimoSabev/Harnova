@@ -4,6 +4,7 @@ import { CriterionId, Handoff, WorkUnitId } from "./task-spec.js";
 import type { Spec, WorkUnit } from "./task-spec.js";
 import { JOB_IN } from "./job-map.js";
 import { apiBlock } from "./oracle.js";
+import { specText } from "./conversation.js";
 
 // D-535 (М1 Х6/Х7 minimum, docs/prd/heavy-process.md §5–§8): a job builds an approved spec unit by unit. A planner
 // proposes the units; core checks the plan; every unit is a new task (a fresh agent context) on the job's branch in
@@ -26,7 +27,8 @@ export const jobBranch = (id: string): string => `mandat/job-${id.slice(2)}`;
 
 export const JobStatus = z.enum(["planning", "running", "converging", "parked", "sealed", "approved", "delivered", "failed"]);
 export type JobStatus = z.infer<typeof JobStatus>;
-export const UnitStatus = z.enum(["pending", "running", "passed", "failed", "blocked", "parked"]);
+/** D-720: split = the one writer's unit, set aside when the planner split the job after it failed (kept, never started again) */
+export const UnitStatus = z.enum(["pending", "running", "passed", "failed", "blocked", "parked", "split"]);
 
 /** what the planner answers: units in order ({id, title, criteria, depends_on}); the status is the server's */
 /** D-546: a repo path a unit works on (relative, no "..") */
@@ -151,6 +153,18 @@ export function unitTaskText(s: Spec, unit: Pick<WorkUnit, "id" | "title" | "cri
   if (notes.length > 0) text += `\n\nNotes from earlier units (progress):\n${notes.join("\n")}`;
   if (rest.length > 0) text += `\n\nOther criteria of the job (later units or done):\n${rest.join("\n")}`;
   return clip(text, JOB_TEXT_MAX);
+}
+
+// D-720 (critic 27.11.2026, M4 runs 5–10 on "Пекарна"): one writer is the default for a small or medium job — one unit
+// with every criterion, the whole spec as its text (what the one-agent arm of M4 got, D-565, and won with). The planner
+// splits only a large scope or after the one writer failed (core jobSplit).
+/** the unit id of the one writer (a planner's unit may not take it after a split) */
+export const SOLO_UNIT_ID = "one";
+
+/** the one writer's task text: the whole spec (goal, every criterion, unchanged, out of scope, product), the job's map and the handoff line */
+export function soloTaskText(s: Spec): string {
+  const head = ["You build this whole job in one go: you are its only writer, and every acceptance criterion below is yours.", `The job's map (plan, decisions, how to start) and its feature list are in ${JOB_IN} (read only).`, HANDOFF_HINT].join("\n");
+  return `${head}\n\n${specText(s, JOB_TEXT_MAX - head.length - 2)}`.slice(0, JOB_TEXT_MAX);
 }
 
 /**

@@ -103,6 +103,7 @@ describe("a unit that stopped gets advice and two fresh tries (D-542)", () => {
     expect(c).toContain("f0(x: number)");
     expect(c).toContain("Round half up.");
     expect(UnitStatus.parse("parked")).toBe("parked");
+    expect(UnitStatus.parse("split")).toBe("split");
   });
 });
 
@@ -141,5 +142,22 @@ describe("migration sites in the plan (D-546)", () => {
     expect(PlanProposal.safeParse({ units: [], skip: [{ file: "a.ts", why: "later" }] }).success).toBe(false);
     expect(withFiles("text", ["src/a.ts", "src/b.ts"])).toBe("text\nFiles of this unit: src/a.ts, src/b.ts");
     expect(withFiles("text", [])).toBe("text");
+  });
+});
+
+describe("one writer for the whole job (D-720)", () => {
+  it("the one writer's task carries every criterion, the product, the job's map and the handoff line; it is not told it builds one unit of many", async () => {
+    const { SOLO_UNIT_ID, soloTaskText, HANDOFF_HINT } = await import("./index.js");
+    expect(SOLO_UNIT_ID).toBe("one");
+    const text = soloTaskText({ ...spec, product: "A bakery shop." });
+    expect(text).toContain("Goal: Discounts");
+    expect(text).toContain("AC-1: WHEN the subtotal is over 50 THE SYSTEM SHALL apply 10%");
+    expect(text).toContain("AC-2: WHEN a coupon is given THE SYSTEM SHALL apply it after the 10%");
+    expect(text).toContain("no discount under 50");
+    expect(text).toContain("A bakery shop.");
+    expect(text).toContain("/m/in/job (read only)");
+    expect(text).toContain(HANDOFF_HINT);
+    expect(text).not.toContain("one unit of a larger job");
+    expect(soloTaskText({ ...spec, product: "x".repeat(40000) }).length).toBeLessThanOrEqual(JOB_TEXT_MAX);
   });
 });
