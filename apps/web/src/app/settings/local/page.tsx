@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { DesktopAppPanel } from "../../../components/desktop-app-panel";
 import { LocalAccessPanel } from "../../../components/local-access";
 import { Shell } from "../../../components/shell";
 import { getT } from "../../../i18n/server";
@@ -10,7 +11,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: pageName((await getT())("local.title")) };
 }
 
-// E9g A3 (D-373): Settings → Local access. The list comes from the desktop app over the bridge; in a browser the page
+// E9g A3 (D-373): Settings → Local access; D-750/D-752: the app's update switch and diagnostic report under it. The list comes from the desktop app over the bridge; in a browser the page
 // says it works only in the desktop app.
 export default async function LocalAccessPage() {
   const c = await pageCtx();
@@ -20,6 +21,7 @@ export default async function LocalAccessPage() {
       <h1 className="font-display text-2xl font-semibold tracking-tight">{t("local.title")}</h1>
       <p className="mt-1 max-w-2xl text-sm text-mute">{t("local.intro")}</p>
       <LocalAccessPanel />
+      <DesktopAppPanel />
     </Shell>
   );
 }
