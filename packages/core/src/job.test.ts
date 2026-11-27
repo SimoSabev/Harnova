@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SessionSeal } from "@mandat/contract";
 import type { PlanUnit, Spec } from "@mandat/contract";
-import { failingCriteria, failingTitles, fileTags, sealable, unitLands, jobMode, oracleFilesFor, scopedOracleFiles, pilotSize, pilotUnits, sealFor, siteTable, uncheckedOf, unitWaves, unitsToStart, validatePlan, validateSites } from "./job.js";
+import { failingCriteria, failingTitles, fileTags, sealNeedsFactor, sealPolicy, unitLands, jobMode, oracleFilesFor, scopedOracleFiles, pilotSize, pilotUnits, sealFor, siteTable, uncheckedOf, unitWaves, unitsToStart, validatePlan, validateSites } from "./job.js";
 
 // D-535: the plan check table, the oracle files a unit's tree B gets, failing criteria from D5, and the seal.
 const spec: Spec = {
@@ -70,8 +70,8 @@ describe("failing criteria, unchecked and the seal (D-535)", () => {
   it("the seal names criteria a person proves and checks that did not run", () => {
     const ev = [{ detector: "D5.hidden", status: "pass" as const }, { detector: "D11.oracle", status: "n/a" as const }, { detector: "D12.ui", status: "unknown" as const }];
     expect(uncheckedOf(spec, ev)).toEqual(["AC-3: proof by a person", "D11.oracle: not run", "D12.ui: not run"]);
-    const s = sealFor({ spec, specHash: `sha256:${"a".repeat(64)}`, oracleHash: `sha256:${"b".repeat(64)}`, verdict: "VERIFIED", head: "c".repeat(40), evidence: ev, ledgerHead: `sha256:${"d".repeat(64)}` });
-    expect(SessionSeal.parse(s)).toEqual({ spec_hash: `sha256:${"a".repeat(64)}`, oracle_hash: `sha256:${"b".repeat(64)}`, profile: "feature", verdict: "VERIFIED", result_ref: "c".repeat(40), unchecked: ["AC-3: proof by a person", "D11.oracle: not run", "D12.ui: not run"], ledger_head: `sha256:${"d".repeat(64)}` });
+    const s = sealFor({ spec, specHash: `sha256:${"a".repeat(64)}`, oracleHash: `sha256:${"b".repeat(64)}`, verdict: "VERIFIED", policy: "clean", head: "c".repeat(40), evidence: ev, ledgerHead: `sha256:${"d".repeat(64)}` });
+    expect(SessionSeal.parse(s)).toEqual({ spec_hash: `sha256:${"a".repeat(64)}`, oracle_hash: `sha256:${"b".repeat(64)}`, profile: "feature", verdict: "VERIFIED", result_ref: "c".repeat(40), unchecked: ["AC-3: proof by a person", "D11.oracle: not run", "D12.ui: not run"], ledger_head: `sha256:${"d".repeat(64)}`, policy: "clean" });
   });
 });
 
@@ -148,31 +148,70 @@ describe("migration sites (D-546)", () => {
 
 describe("sites for a person in the seal (D-546)", () => {
   it("each site a person must migrate is listed as not checked", () => {
-    const s = sealFor({ spec, specHash: `sha256:${"a".repeat(64)}`, oracleHash: `sha256:${"b".repeat(64)}`, verdict: "VERIFIED", head: "c".repeat(40), evidence: [], ledgerHead: null, sites: [{ file: "src/a.ts", category: "unit" }, { file: "src/money.ts", category: "human" }] });
+    const s = sealFor({ spec, specHash: `sha256:${"a".repeat(64)}`, oracleHash: `sha256:${"b".repeat(64)}`, verdict: "VERIFIED", policy: "clean", head: "c".repeat(40), evidence: [], ledgerHead: null, sites: [{ file: "src/a.ts", category: "unit" }, { file: "src/money.ts", category: "human" }] });
     expect(s.unchecked).toContain("src/money.ts: a migration site for a person");
     expect(s.unchecked.join(" ")).not.toContain("src/a.ts");
   });
 });
 
-describe("a seal for a person when only mutants or timing are open (D-598, Симо 24.11)", () => {
-  it("VERIFIED seals; UNKNOWN seals only when every reason is a surviving mutant, a weak oracle grade or slower tests", () => {
-    expect(sealable("VERIFIED", [])).toBe(true);
-    expect(sealable("UNKNOWN", ["D11:survived:src/giftcards/cards.ts:3", "D11:oracle_too_weak:1/3", "D14:slower:t"])).toBe(true);
-    expect(sealable("UNKNOWN", ["D11:survived:src/a.ts:3", "D12:console_error:/"])).toBe(false);
-    expect(sealable("UNKNOWN", [])).toBe(false);
-    expect(sealable("FAILED", ["D11:survived:src/a.ts:3"])).toBe(false);
+// D-740 (Симо 27.11.2026, replaces D-598): a job whose only open evidence is surviving mutants seals clean — one tap,
+// the mutants as a note on the seal — while its verdict word stays UNKNOWN; a weak oracle or slower tests still ask.
+describe("the seal policy: clean, decide, or no seal (D-740)", () => {
+  const H = { specHash: `sha256:${"a".repeat(64)}` as const, oracleHash: `sha256:${"b".repeat(64)}` as const, head: "c".repeat(40), ledgerHead: null };
+  const mutants = (survived: { path: string; line: number; from: string; to: string }[]) => ({ detector: "D11.mutation", status: "unknown" as const, data: { sites: 3, killed: 3 - survived.length, survived } });
+  it("VERIFIED is clean; UNKNOWN only from surviving mutants is clean; with a weak oracle or slower tests it is for a person to decide", () => {
+    expect(sealPolicy("VERIFIED", [])).toBe("clean");
+    expect(sealPolicy("UNKNOWN", ["D11:survived:src/giftcards/cards.ts:3"])).toBe("clean");
+    expect(sealPolicy("UNKNOWN", ["D11:survived:src/a.ts:3", "D11:survived:src/b.ts:9"])).toBe("clean");
+    expect(sealPolicy("UNKNOWN", ["D11:survived:src/a.ts:3", "D11:oracle_too_weak:1/3"])).toBe("decide");
+    expect(sealPolicy("UNKNOWN", ["D11:survived:src/a.ts:3", "D14:slower:t"])).toBe("decide");
+    expect(sealPolicy("UNKNOWN", ["D14:slower:t"])).toBe("decide");
   });
-  it("the seal names each surviving mutant and the oracle's grade, not 'not run'", () => {
-    const ev = [
-      { detector: "D11.mutation", status: "unknown" as const, data: { sites: 3, killed: 1, survived: [{ path: "src/giftcards/cards.ts", line: 3, from: "0", to: "1" }, { path: "src/giftcards/cards.ts", line: 22, from: "||", to: "&&" }] } },
-      { detector: "D11.oracle", status: "unknown" as const, data: { total: 3, killed: 1, score: 0.333, threshold: 0.6 } },
-    ];
-    expect(uncheckedOf(spec, ev)).toEqual([
-      "AC-3: proof by a person",
-      "D11.mutation: a mutant survived at src/giftcards/cards.ts:3 (0 → 1); a person decides",
-      "D11.mutation: a mutant survived at src/giftcards/cards.ts:22 (|| → &&); a person decides",
-      "D11.oracle: the hidden tests caught 1/3 mutants; a person decides",
-    ]);
+  it("anything else is no seal: another UNKNOWN, an unrun or special-case mutant, no reason, FAILED", () => {
+    expect(sealPolicy("UNKNOWN", ["D11:survived:src/a.ts:3", "D12:console_error:/"])).toBeNull();
+    expect(sealPolicy("UNKNOWN", ["D11:not_run:-"])).toBeNull();
+    expect(sealPolicy("UNKNOWN", ["D11:special_case:src/a.ts:4"])).toBeNull();
+    expect(sealPolicy("UNKNOWN", [])).toBeNull();
+    expect(sealPolicy("FAILED", ["D11:survived:src/a.ts:3"])).toBeNull();
+  });
+  it("a clean D11-only seal keeps the verdict UNKNOWN and carries each surviving mutant as a note, not as a question", () => {
+    const ev = [{ detector: "D5.hidden", status: "pass" as const }, mutants([{ path: "src/giftcards/cards.ts", line: 3, from: "0", to: "1" }])];
+    const s = sealFor({ ...H, spec, verdict: "UNKNOWN", policy: "clean", evidence: ev });
+    expect(SessionSeal.parse(s)).toEqual(s);
+    expect(s).toMatchObject({ verdict: "UNKNOWN", policy: "clean", untested: [{ path: "src/giftcards/cards.ts", line: 3, from: "0", to: "1" }] });
+    expect(s.unchecked).toEqual(["AC-3: proof by a person"]);
+    expect(sealNeedsFactor(s)).toBe(false);
+  });
+  it("a decide seal names the oracle's grade for the person and keeps the mutants in the note", () => {
+    const ev = [mutants([{ path: "src/giftcards/cards.ts", line: 3, from: "0", to: "1" }, { path: "src/giftcards/cards.ts", line: 22, from: "||", to: "&&" }]), { detector: "D11.oracle", status: "unknown" as const, data: { total: 3, killed: 1, score: 0.333, threshold: 0.6 } }];
+    const s = sealFor({ ...H, spec, verdict: "UNKNOWN", policy: "decide", evidence: ev });
+    expect(s.unchecked).toEqual(["AC-3: proof by a person", "D11.oracle: the hidden tests caught 1/3 mutants; a person decides"]);
+    expect(s.untested).toHaveLength(2);
+    expect(sealNeedsFactor(s)).toBe(true);
+  });
+  it("a clean UNKNOWN without a single note to show is not clean: it becomes a decision (nothing open is hidden)", () => {
+    const s = sealFor({ ...H, spec, verdict: "UNKNOWN", policy: "clean", evidence: [{ detector: "D11.mutation", status: "unknown" as const, data: {} }] });
+    expect(s.policy).toBe("decide");
+    expect(s.untested).toBeUndefined();
+    expect(sealNeedsFactor(s)).toBe(true);
+  });
+  it("VERIFIED is clean with no note; an older seal without a policy needs the factor exactly when it is UNKNOWN", () => {
+    const v = sealFor({ ...H, spec, verdict: "VERIFIED", policy: "clean", evidence: [] });
+    expect(v).toMatchObject({ verdict: "VERIFIED", policy: "clean" });
+    expect(v.untested).toBeUndefined();
+    expect(sealNeedsFactor(v)).toBe(false);
+    expect(sealNeedsFactor({ verdict: "VERIFIED" })).toBe(false);
+    expect(sealNeedsFactor({ verdict: "UNKNOWN" })).toBe(true);
+    // a seal that claims clean but has no note, or a FAILED one, never goes through on a tap
+    expect(sealNeedsFactor({ verdict: "UNKNOWN", policy: "clean", untested: [] })).toBe(true);
+    expect(sealNeedsFactor({ verdict: "FAILED", policy: "clean" })).toBe(true);
+  });
+  it("the note keeps at most 20 mutants and cuts long paths and changes, like the unchecked lines", () => {
+    const many = Array.from({ length: 25 }, (_, k) => ({ path: `src/${"x".repeat(300)}${k}.ts`, line: k + 1, from: "y".repeat(60), to: "1" }));
+    const s = sealFor({ ...H, spec, verdict: "UNKNOWN", policy: "clean", evidence: [mutants(many)] });
+    expect(s.untested).toHaveLength(20);
+    expect(s.untested?.[0]?.path.length).toBeLessThanOrEqual(200);
+    expect(s.untested?.[0]?.from.length).toBeLessThanOrEqual(40);
   });
 });
 

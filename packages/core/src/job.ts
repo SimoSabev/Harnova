@@ -1,5 +1,5 @@
 import { SessionSeal, oracleTag } from "@mandat/contract";
-import type { PlanProblem, PlanUnit, Sha256, SiteSkip, Spec, TaskAxes, VerdictResult } from "@mandat/contract";
+import type { PlanProblem, PlanUnit, SealPolicy, Sha256, SiteSkip, Spec, TaskAxes, UntestedLine, VerdictResult } from "@mandat/contract";
 
 /** what the job reads of a verdict's evidence (from the verdict or from its stored rows) */
 export interface JobEvidence { detector: string; status: string; data?: unknown }
@@ -138,42 +138,81 @@ export function failingTitles(evidence: readonly JobEvidence[], scope: readonly 
   return out;
 }
 
-/** what the final check left unchecked: criteria a person must prove, and every check that did not run or decide */
+/** what the final check left unchecked: criteria a person must prove, and every check that did not run or decide.
+ *  D-740: surviving mutants are not here — they are the seal's note (untestedOf) */
 export function uncheckedOf(spec: Pick<Spec, "criteria">, evidence: readonly JobEvidence[], sites: readonly { file: string; category: string }[] = []): string[] {
   const human = spec.criteria.filter((c) => c.proof === "human").map((c) => `${c.id}: proof by a person`);
   // D-546: a migration's sites left for a person are not done by the job
   const bySomeone = sites.filter((x) => x.category === "human").map((x) => `${x.file}: a migration site for a person`);
-  // D-598: a surviving mutant and the oracle's grade are named, so a person sees what they decide on
-  const notRun = evidence.filter((e) => e.status === "unknown" || e.status === "n/a").flatMap((e) => decidedBy(e) ?? [`${e.detector}: not run`]);
+  // D-598: the oracle's mutant grade is named, so a person sees what they decide on
+  const notRun = evidence.filter((e) => (e.status === "unknown" || e.status === "n/a") && !isNote(e)).flatMap((e) => decidedBy(e) ?? [`${e.detector}: not run`]);
   return [...human, ...bySomeone, ...notRun].slice(0, 100);
 }
 
-/** D-598: what an undecided D11 leaves to a person, in words (null: the generic "not run") */
+/** D-598: what an undecided D11.oracle leaves to a person, in words (null: the generic "not run") */
 function decidedBy(e: JobEvidence): string[] | null {
-  const d = (e.data ?? {}) as { survived?: unknown; killed?: unknown; total?: unknown };
-  if (e.detector === "D11.mutation" && e.status === "unknown" && Array.isArray(d.survived) && d.survived.length > 0) {
-    return d.survived.flatMap((m: unknown) => {
-      const x = m as { path?: unknown; line?: unknown; from?: unknown; to?: unknown };
-      return typeof x.path === "string" && typeof x.line === "number" ? [`D11.mutation: a mutant survived at ${x.path.slice(0, 120)}:${x.line} (${String(x.from ?? "").slice(0, 30)} → ${String(x.to ?? "").slice(0, 30)}); a person decides`] : [];
-    });
-  }
+  const d = (e.data ?? {}) as { killed?: unknown; total?: unknown };
   if (e.detector === "D11.oracle" && e.status === "unknown" && typeof d.killed === "number" && typeof d.total === "number") return [`D11.oracle: the hidden tests caught ${d.killed}/${d.total} mutants; a person decides`];
   return null;
 }
 
-/** D-598 (Симо 24.11.2026): a final check seals when VERIFIED, or UNKNOWN only because of surviving mutants, the oracle's
- *  mutant grade or slower tests (an equivalent mutant can never be killed); the seal then names them and a person decides */
-const SEALABLE_UNKNOWN = ["D11:survived:", "D11:oracle_too_weak:", "D14:slower:"];
-export function sealable(result: VerdictResult, reasons: readonly string[]): boolean {
-  if (result === "VERIFIED") return true;
-  return result === "UNKNOWN" && reasons.length > 0 && reasons.every((r) => SEALABLE_UNKNOWN.some((p) => r.startsWith(p)));
+/** D-740: the most mutants a seal's note carries (the contract's cap) */
+export const UNTESTED_MAX = 20;
+
+/** D-740: the changed lines no test checks — the surviving mutants of an undecided D11.mutation, cut to the contract */
+export function untestedOf(evidence: readonly JobEvidence[]): UntestedLine[] {
+  const out: UntestedLine[] = [];
+  for (const e of evidence) {
+    if (e.detector !== "D11.mutation" || e.status !== "unknown") continue;
+    const survived = (e.data as { survived?: unknown } | undefined)?.survived;
+    for (const m of Array.isArray(survived) ? survived : []) {
+      const x = m as { path?: unknown; line?: unknown; from?: unknown; to?: unknown };
+      if (typeof x.path !== "string" || x.path.trim() === "" || typeof x.line !== "number" || !Number.isInteger(x.line) || x.line < 1) continue;
+      out.push({ path: x.path.trim().slice(0, 200), line: x.line, from: String(x.from ?? "").slice(0, 40), to: String(x.to ?? "").slice(0, 40) });
+    }
+  }
+  return out.slice(0, UNTESTED_MAX);
 }
 
-/** the seal of a job (SessionSeal, D-532); result_ref is the job branch head that was checked */
-export function sealFor(o: { spec: Spec; specHash: Sha256; oracleHash: Sha256; verdict: VerdictResult; head: string; evidence: readonly JobEvidence[]; ledgerHead: Sha256 | null; sites?: readonly { file: string; category: string }[]; base?: string | null }): SessionSeal {
+/** an undecided D11.mutation with survivors is the note, not an unchecked line */
+const isNote = (e: JobEvidence): boolean => e.detector === "D11.mutation" && e.status === "unknown" && untestedOf([e]).length > 0;
+
+/**
+ * D-740 (Симо 27.11.2026, replaces D-598): the seal policy of a final check.
+ * - clean: VERIFIED, or UNKNOWN whose every reason is a surviving mutant (`D11:survived:`). An equivalent mutant can never
+ *   be killed, so it must not keep a good job from its seal; the verdict word stays UNKNOWN and the mutants are its note;
+ * - decide: UNKNOWN whose reasons are surviving mutants, the oracle's weak grade (`D11:oracle_too_weak:`) or slower tests
+ *   (`D14:slower:`), at least one of the last two: the whole check is weaker or the product may be slower — a person
+ *   decides with a second factor (D-598 stays for these);
+ * - null: anything else (FAILED, another UNKNOWN, no reason) is not sealed.
+ */
+const CLEAN_UNKNOWN = ["D11:survived:"];
+const DECIDE_UNKNOWN = ["D11:survived:", "D11:oracle_too_weak:", "D14:slower:"];
+const all = (reasons: readonly string[], of: readonly string[]) => reasons.length > 0 && reasons.every((r) => of.some((p) => r.startsWith(p)));
+export function sealPolicy(result: VerdictResult, reasons: readonly string[]): SealPolicy | null {
+  if (result === "VERIFIED") return "clean";
+  if (result !== "UNKNOWN") return null;
+  if (all(reasons, CLEAN_UNKNOWN)) return "clean";
+  return all(reasons, DECIDE_UNKNOWN) ? "decide" : null;
+}
+
+/** D-740: whether approving this seal needs the person's second factor. Only VERIFIED, or a clean UNKNOWN that shows at
+ *  least one note, goes through on a tap; an older seal without a policy needs it exactly when it is UNKNOWN */
+export function sealNeedsFactor(seal: { verdict: VerdictResult; policy?: SealPolicy | undefined; untested?: readonly unknown[] | undefined }): boolean {
+  if (seal.verdict === "VERIFIED") return false;
+  if (seal.verdict === "FAILED") return true;
+  return !(seal.policy === "clean" && (seal.untested?.length ?? 0) > 0);
+}
+
+/** the seal of a job (SessionSeal, D-532); result_ref is the job branch head that was checked; D-740: its policy and note */
+export function sealFor(o: { spec: Spec; specHash: Sha256; oracleHash: Sha256; verdict: VerdictResult; policy: SealPolicy; head: string; evidence: readonly JobEvidence[]; ledgerHead: Sha256 | null; sites?: readonly { file: string; category: string }[]; base?: string | null }): SessionSeal {
+  const untested = untestedOf(o.evidence);
+  // a clean UNKNOWN must show what is open; without a single note it is a decision
+  const policy: SealPolicy = o.verdict === "UNKNOWN" && untested.length === 0 ? "decide" : o.policy;
   return SessionSeal.parse({
     spec_hash: o.specHash, oracle_hash: o.oracleHash, profile: o.spec.profile, verdict: o.verdict, result_ref: o.head,
     unchecked: uncheckedOf(o.spec, o.evidence, o.sites ?? []), ...(o.ledgerHead ? { ledger_head: o.ledgerHead } : {}), ...(o.base ? { base_ref: o.base } : {}),
+    policy, ...(untested.length > 0 ? { untested } : {}),
   });
 }
 
