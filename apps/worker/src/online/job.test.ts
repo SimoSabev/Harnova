@@ -60,7 +60,7 @@ const patchFor = (name: string, body = name) => `diff --git a/${name} b/${name}\
 type Contract = { task_id: string; base_commit: string; text: string; attempt?: number; oracle_hash?: string };
 type Outcome = { result: "VERIFIED" | "FAILED" | "UNKNOWN"; evidence?: Ev[]; notes?: string; patch?: string; body?: string; reasons?: string[] };
 
-async function setup(o: { plans: string[]; outcome: (c: Contract, n: number) => Outcome; divisible?: "yes" | "no"; size?: "m" | "l"; during?: (n: number) => Promise<void>; files?: { path: string; data: Buffer }[]; api?: string[] }) {
+async function setup(o: { plans: string[]; outcome: (c: Contract, n: number) => Outcome; divisible?: "yes" | "no"; size?: "m" | "l"; solo?: boolean; during?: (n: number) => Promise<void>; files?: { path: string; data: Buffer }[]; api?: string[] }) {
   const home = mkdtempSync(path.join(os.tmpdir(), "mandat-job-"));
   const fx = buildFixture({ repoRoot, mandatHome: home, force: false, name: "demo-shop" });
   const db = await pgliteDb();
@@ -77,7 +77,8 @@ async function setup(o: { plans: string[]; outcome: (c: Contract, n: number) => 
   const v = (await db.query<{ v: number }>("select private.add_oracle_tests($1::uuid, $2, $3::jsonb, $4) as v", [DEMO_REPO_ID, SPEC, JSON.stringify(files), sha256Tag(jcs(files))])).rows[0]?.v;
   await db.query("insert into public.oracles (id, org_id, repo_id, conversation_id, spec_hash, status, manifest, oracle_hash, hidden_version, approved_at) values ('o_job1', $1, $2, 'c_job1', $3, 'approved', $4::jsonb, $5, $6, now())", [DEMO_ORG_ID, DEMO_REPO_ID, SPEC, JSON.stringify(man), oh, v]);
   await db.query("insert into public.jobs (id, org_id, repo_id, conversation_id, spec_hash, oracle_hash, type, agent) values ('j_t1', $1, $2, 'c_job1', $3, $4, 'bugfix', 'fake:honest-fix')", [DEMO_ORG_ID, DEMO_REPO_ID, SPEC, oh]);
-  if (o.divisible) await db.query("update public.conversations set axes = $1::jsonb where id = 'c_job1'", [JSON.stringify({ code: "existing", reference: "none", divisible: o.divisible, proof: ["tests"], risk: { level: "low", outward: false }, size: o.size ?? "m" })]);
+  // D-720: a small job has one writer and no planner; the planner's tests make the job large (size l) unless they say solo
+  if (!o.solo) await db.query("update public.conversations set axes = $1::jsonb where id = 'c_job1'", [JSON.stringify({ code: "existing", reference: "none", divisible: o.divisible ?? "no", proof: ["tests"], risk: { level: "low", outward: false }, size: o.size ?? "l" })]);
   const asked: string[] = [];
   const systems: string[] = [];
   const client: ModelClient = {
@@ -141,7 +142,7 @@ describe("the planner (D-535)", () => {
     expect(j.status).toBe("running");
     expect(s.git("rev-parse", `refs/heads/${jobBranch("j_t1")}`)).toBe(s.fx.sha);
     const [pb] = await s.ledger("plan_built");
-    expect(pb).toEqual({ job: "j_t1", spec_hash: SPEC, oracle_hash: ORACLE, plan_hash: j.plan_hash, units: 2, rounds: 2, mode: "single", waves: 2, pilot: 0, sites: 0 });
+    expect(pb).toEqual({ job: "j_t1", spec_hash: SPEC, oracle_hash: ORACLE, plan_hash: j.plan_hash, units: 2, rounds: 2, mode: "single", waves: 2, pilot: 0, sites: 0, split: true, why: "size_axis" });
     expect(JSON.stringify(pb)).not.toContain("coupons");
   });
   it("no valid plan after the rounds → the job parks with a question", async () => {
@@ -787,5 +788,81 @@ describe("writers get the public API the oracle fixed (D-566)", () => {
     expect(text).toContain("AC-2: WHEN a coupon is given");
     expect(text.length).toBeLessThanOrEqual(JOB_TEXT_MAX);
     expect(JOB_TEXT_MAX).toBeGreaterThanOrEqual(16000);
+  });
+});
+
+describe("one writer by default; the planner only for a large scope or after the one writer failed (D-720)", () => {
+  const ALL = ["packages/shop/test/__hidden__/a.spec.ts", "packages/shop/test/__hidden__/b.spec.ts", "tests/__hidden__/u.spec.ts"];
+  it("a small job: no planner, one unit with every criterion and the whole spec, the full scope of the oracle, then the final check and the seal", async () => {
+    const s = await setup({ plans: [], solo: true, outcome: (c) => ({ result: "VERIFIED", notes: handoff(`did ${c.task_id}`) }) });
+    expect((await jobTick(s.jd)).planned).toEqual(["j_t1"]);
+    expect(s.asked).toEqual([]);
+    expect((await s.units()).map((u) => [u.unit_id, u.criteria])).toEqual([["one", ["AC-1", "AC-2"]]]);
+    expect((await s.ledger("plan_built"))[0]).toMatchObject({ units: 1, rounds: 0, mode: "single", pilot: 0, split: false, why: "small" });
+    await jobTick(s.jd);
+    await runDaemonOnce(s.deps);
+    const text = s.contracts[0]?.text ?? "";
+    expect(text).toContain("only writer");
+    expect(text).toContain("AC-1: WHEN the subtotal is over 50");
+    expect(text).toContain("AC-2: WHEN a coupon is given");
+    expect(text).not.toContain("one unit of a larger job");
+    expect(text).not.toContain(SECRET_NAME);
+    expect(s.runs[0]?.hidden?.files.map((f) => f.path)).toEqual(ALL);
+    expect(s.runs[0]?.hidden?.scope).toEqual(["AC-1", "AC-2"]);
+    // D-540: the one commit is named after the goal
+    expect(s.git("log", "-1", "--format=%s", `refs/heads/${jobBranch("j_t1")}`)).toBe("fix: Discounts");
+    expect((await s.units())[0]?.status).toBe("passed");
+    await jobTick(s.jd); // the final check
+    await runDaemonOnce(s.deps);
+    await jobTick(s.jd);
+    expect((await s.job()).status).toBe("sealed");
+    expect(s.asked).toEqual([]);
+  });
+
+  it("the one writer failed after its attempts: its unit is set aside, the planner splits the job, the units run on the same branch and seal", async () => {
+    const s = await setup({ plans: [GOOD_PLAN], solo: true, outcome: (c) => (c.text.includes("only writer") ? { result: "FAILED", evidence: d5fail("AC-1") } : { result: "VERIFIED", notes: handoff(`did ${c.task_id}`) }) });
+    await jobTick(s.jd);
+    const base = (await s.job()).base_sha;
+    await jobTick(s.jd);
+    await runDaemonOnce(s.deps);
+    for (let k = 0; k < 3; k++) {
+      await selfFinishTick(s.db, { now: new Date() });
+      await runDaemonOnce(s.deps);
+    }
+    expect(s.runs).toHaveLength(3);
+    expect(s.asked).toEqual([]);
+    // no rescue for the one writer: the planner splits instead
+    await jobTick(s.jd);
+    expect(s.systems).not.toContain(ADVISOR_SYSTEM);
+    expect((await s.job()).status).toBe("planning");
+    expect((await s.units()).map((u) => [u.unit_id, u.status])).toEqual([["one", "split"]]);
+    expect((await jobTick(s.jd)).planned).toEqual(["j_t1"]);
+    expect(s.systems).toEqual([PLANNER_SYSTEM]);
+    expect((await s.units()).map((u) => [u.unit_id, u.status])).toEqual([["one", "split"], ["u1", "pending"], ["u2", "pending"]]);
+    expect((await s.ledger("plan_built"))[1]).toMatchObject({ units: 2, mode: "single", split: true, why: "solo_failed" });
+    const j = await s.job();
+    expect([j.base_sha, j.head_sha]).toEqual([base, base]);
+    for (let k = 0; k < 2; k++) {
+      await jobTick(s.jd);
+      await runDaemonOnce(s.deps);
+    }
+    expect((await s.units()).map((u) => u.status)).toEqual(["split", "passed", "passed"]);
+    // fresh tasks: the split units never reuse the one writer's task ids
+    const ids = s.contracts.map((c) => c.task_id);
+    expect(new Set(ids.slice(3)).size).toBe(2);
+    for (const id of ids.slice(3)) expect(ids.slice(0, 3)).not.toContain(id);
+    await jobTick(s.jd);
+    await runDaemonOnce(s.deps);
+    await jobTick(s.jd);
+    expect((await s.job()).status).toBe("sealed");
+  });
+
+  it("a large job (size l) goes to the planner, which may not name a unit like the one writer's", async () => {
+    const taken = JSON.stringify({ units: [{ id: "one", title: "all", criteria: ["AC-1", "AC-2"], depends_on: [] }] });
+    const s = await setup({ plans: [taken, GOOD_PLAN], outcome: () => ({ result: "VERIFIED" }) });
+    await jobTick(s.jd);
+    expect(s.asked[1]).toContain("duplicate_unit: one");
+    expect((await s.units()).map((u) => u.unit_id)).toEqual(["u1", "u2"]);
+    expect((await s.ledger("plan_built"))[0]).toMatchObject({ split: true, why: "size_axis", rounds: 2 });
   });
 });
