@@ -25,6 +25,10 @@ export interface FakeOpts {
   notesTimedOut?: boolean;
   /** what the hooks wrote to /m/out/asks.jsonl (E8g) */
   asks?: () => string;
+  /** P9 (D-760): what `docker exec … du -skx /m` prints in KiB while the agent runs (absent → du fails) */
+  duKb?: number;
+  /** the agent keeps running until `docker stop` names it (a disk-filling loop) */
+  holdAgent?: boolean;
 }
 
 export class FakeDocker implements DockerRunner {
@@ -33,6 +37,7 @@ export class FakeDocker implements DockerRunner {
   token = "";
   /** what the agent container got on stdin (E8g steering) */
   agentStdin = "";
+  private release: (() => void) | null = null;
   constructor(private readonly o: FakeOpts = {}) {}
 
   async run(args: string[], ro: Parameters<DockerRunner["run"]>[1]): Promise<{ exitCode: number; timedOut: boolean }> {
@@ -52,6 +57,15 @@ export class FakeDocker implements DockerRunner {
     const a = args.join(" ");
     if (args[0] === "version") {
       out(`${this.o.dockerVersion ?? "29.9.1"}\n`);
+      return { exitCode: 0, timedOut: false };
+    }
+    if (args[0] === "exec" && args.includes("du")) {
+      if (this.o.duKb === undefined) return { exitCode: 1, timedOut: false };
+      out(`${this.o.duKb}\t/m\n`);
+      return { exitCode: 0, timedOut: false };
+    }
+    if (args[0] === "stop") {
+      this.release?.();
       return { exitCode: 0, timedOut: false };
     }
     if (args[0] !== "run") return { exitCode: 0, timedOut: false };
@@ -74,6 +88,10 @@ export class FakeDocker implements DockerRunner {
       for (const l of this.o.agentLines?.(ctx) ?? ['{"type":"system","subtype":"init","session_id":"fake","model":"fake","tools":[],"mcp_servers":[]}', '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0,"num_turns":1}']) out(l + "\n");
       for (const c of this.o.agentStderr ?? []) ro.onStderr?.(Buffer.from(c));
       if (ro.stdin !== "closed") for await (const c of ro.stdin as AsyncIterable<Buffer>) this.agentStdin += c.toString("utf8");
+      if (this.o.holdAgent) {
+        await new Promise<void>((resolve) => (this.release = resolve));
+        return { exitCode: 137, timedOut: false };
+      }
       return { exitCode: this.o.agentExit ?? 0, timedOut: false };
     }
     if (cmd[0] === "tar" && cmd.includes("-cf")) {

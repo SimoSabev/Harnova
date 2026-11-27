@@ -6,6 +6,7 @@ import { API_KEY_ROUTES } from "@mandat/channels";
 import { dockerText, names } from "@mandat/sandbox";
 import { runSandbox, startRunGate } from "@mandat/worker";
 import { cleanupRun, dockerEnv, repoRoot, tempRun } from "./testing.js";
+import { duArgs, overDisk, parseDuKb } from "./disk-watch.js";
 
 let env: Awaited<ReturnType<typeof dockerEnv>>;
 const run = tempRun();
@@ -46,6 +47,24 @@ describe("sandbox (docker)", () => {
     expect(lines[4]).toBe("512");
     expect(lines[5]).toBe("sock=1");
     expect(lines.slice(6)).toEqual(["ok", "ok"]);
+  });
+
+  it("P9 (D-760): /tmp is a capped tmpfs (ENOSPC), /m is not — the worker's du in the running agent container sees it grow", async () => {
+    const name = `${names.agent(run.runId)}-p9`;
+    const p = capture({
+      role: "agent", volume: vol, network: "none", env: { phase: "none" }, name, timeoutMs: 120_000,
+      cmd: ["sh", "-c", "dd if=/dev/zero of=/tmp/fill bs=1M count=600 2>/dev/null; echo tmp=$?; rm -f /tmp/fill; dd if=/dev/zero of=/m/work/fill bs=1M count=300 2>/dev/null; echo work=$?; sleep 60"],
+    });
+    let kb: number | null = null;
+    for (let i = 0; i < 60 && !overDisk(kb, 256); i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const d = await dockerText(env.docker, duArgs(name), 20_000);
+      if (d.exitCode === 0) kb = parseDuKb(d.stdout);
+    }
+    await dockerText(env.docker, ["stop", "-t", "1", name], 30_000);
+    const r = await p;
+    expect(r.out.trim().split("\n").slice(0, 2)).toEqual(["tmp=1", "work=0"]);
+    expect(overDisk(kb, 256)).toBe(true);
   });
 
   it("S3(е): --log-driver=none + -i печата stdout", async () => {

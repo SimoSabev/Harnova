@@ -452,6 +452,27 @@ describe("runTask (fake docker)", () => {
     expect(docker.calls.some((c) => c.args.includes("tar") && c.args.includes("/m/work") && c.args.includes("-cf"))).toBe(false);
   });
 
+  it("P9 (D-760): the agent fills /m past the disk limit → stopped disk_full, agent:disk_full, UNKNOWN, no export", async () => {
+    const docker = new FakeDocker({ head: honest, holdAgent: true, duKb: 300 * 1024 });
+    const { r } = await go({ docker, x: { env: { MANDAT_RUN_DISK_MB: "256" }, diskPollMs: 10 } });
+    expect(r.stopped).toBe("disk_full");
+    expect(r.verdict?.result).toBe("UNKNOWN");
+    expect(r.verdict?.reasons).toContain("agent:disk_full");
+    const du = docker.calls.find((c) => c.args[0] === "exec");
+    expect(du?.args).toEqual(["exec", expect.stringMatching(/^mandat-agent-/), "du", "-skx", "/m"]);
+    expect(docker.calls.some((c) => c.args[0] === "stop" && c.args.includes(du?.args[1] ?? "?"))).toBe(true);
+    expect(docker.calls.some((c) => c.args.includes("tar") && c.args.includes("-cf"))).toBe(false);
+  });
+
+  it("P9 (D-760): under the limit, or a du that fails, never stops the agent", async () => {
+    for (const duKb of [100 * 1024, undefined]) {
+      const docker = new FakeDocker({ head: honest, ...(duKb !== undefined ? { duKb } : {}) });
+      const { r } = await go({ docker, x: { env: { MANDAT_RUN_DISK_MB: "256" }, diskPollMs: 10 } });
+      expect(r.stopped).toBeUndefined();
+      expect(r.verdict?.result).toBe("VERIFIED");
+    }
+  });
+
   it("D-428: agent gemini — Gemini CLI with the mdt_ token as GEMINI_API_KEY (by name), the gate as its base URL, its stream parsed; with a profile → target gemini", async () => {
     const h = home();
     mkdirSync(path.join(h, "proxy"), { recursive: true });
