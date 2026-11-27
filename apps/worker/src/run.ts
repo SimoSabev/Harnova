@@ -30,7 +30,7 @@ import type { ChangesetExport } from "@mandat/contract";
 import { claudeLimitWindows } from "@mandat/contract";
 import { mintTaskToken } from "@mandat/llm-proxy";
 import { createRedactor } from "@mandat/redaction";
-import { compareVersions, dockerText, ensureUpstreamNetwork, imageTags, langImageTag, names, probeIpv6, profileVolume, realDockerRunner, sweepOrphans, uiImageTag } from "@mandat/sandbox";
+import { PROFILE_PERSISTENCE, buildProfileArgs, compareVersions, dockerText, parseScrubOutput, ensureUpstreamNetwork, imageTags, langImageTag, names, probeIpv6, profileVolume, realDockerRunner, sweepOrphans, uiImageTag } from "@mandat/sandbox";
 import type { DockerRunner } from "@mandat/sandbox";
 import { RunWriter, VerifyInfraError, acquireRunLock, checksFromCommands, hostConfig, infraUserFor, oracleFromChange, readGateLog, runSandbox, safeReadVolume, startRunGate, verifyTrees } from "@mandat/verify";
 import type { HiddenTests, OracleChangeResult, RunGate, UiCheck, runTestProcedure } from "@mandat/verify";
@@ -530,6 +530,17 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
           viaProfile ? { PROFILE: true } : ch.provider === "openai" ? { OPENAI_API_KEY: token } : ch.provider === "gemini" ? { GEMINI_API_KEY: token, GOOGLE_GEMINI_BASE_URL: "http://egress-gate" } : { ANTHROPIC_BASE_URL: "http://egress-gate", ANTHROPIC_API_KEY: token },
           { name: "AWS_SECRET_ACCESS_KEY", value: canary },
         );
+        // D-765 (D-295): a profile volume outlives the run; clean what a later run would load (never the login) before it
+        const profCli = ch.cli ?? (ch.provider === "openai" ? "codex" : "claude");
+        const scrubVol = viaProfile && ch.profileName && PROFILE_PERSISTENCE[profCli] ? profileVolume(profCli, ch.profileName) : null;
+        const scrub = async (): Promise<string[]> => {
+          if (scrubVol === null) return [];
+          const r = await dockerText(docker, buildProfileArgs("scrub", { image: images.sandbox, volume: scrubVol }), 60_000);
+          if (r.exitCode !== 0) infra("E_DOCKER", "profile scrub failed");
+          return parseScrubOutput(r.stdout);
+        };
+        const before = await scrub();
+        if (before.length > 0) sec({ kind: "config_change", severity: "warn", detail: { profile: before.join(", ").slice(0, 300), when: "before" }, source: "worker" });
         let events = 0;
         const denied: string[] = [];
         const onStream = i.hooks?.onStream;
@@ -677,6 +688,12 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
         if (loginProblem) usage = { ...usage, authFailed: true }; // D-295 → the task says "sign in again"
         if (streamLimit && !usage.limit) usage = { ...usage, limit: streamLimit };
         w.raw("agent-exit.json", JSON.stringify({ exit: agentExit, timedOut: agentStop === "timeout" }) + "\n");
+        // D-765: anything the agent planted in its profile is gone now; that it tried is the verdict's business
+        const planted = await scrub();
+        if (planted.length > 0) {
+          sec({ kind: "config_change", severity: "warn", detail: { profile: planted.join(", ").slice(0, 300), when: "after" }, source: "worker" });
+          set(ev("AGENT", "unknown", `the agent wrote to its subscription profile: ${planted.join(", ")}`.slice(0, 300), { files: planted }, { cls: "profile_persist", id: planted[0] ?? "-" }));
+        }
         // SH2-CX (D-312): Codex runs from a writable copy (CODEX_HOME); a changed config after the run = config_change → UNKNOWN
         const tampered: string[] = [];
         if (harness?.target === "codex") {

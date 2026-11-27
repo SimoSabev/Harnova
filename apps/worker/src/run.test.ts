@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UnsealedContract, Verdict, hashJcs, parseVitestReport, sealContract, sha256Tag } from "@mandat/contract";
 import type { StreamEvent } from "@mandat/contract";
+import { profileChannel } from "@mandat/channels";
 import type { Channel } from "@mandat/channels";
 import { verifyLedger } from "@mandat/ledger";
 import { createRedactor } from "@mandat/redaction";
@@ -482,6 +483,36 @@ describe("runTask (fake docker)", () => {
       expect(r.stopped).toBeUndefined();
       expect(r.verdict?.result).toBe("VERIFIED");
     }
+  });
+
+  it("D-765 (D-295): a subscription run scrubs its profile before and after; what the agent planted → UNKNOWN AGENT:profile_persist", async () => {
+    const channel = profileChannel({ label: "claude-profile-lichno", model: "claude-sonnet-5-5", profileName: "lichno" });
+    const planted = new FakeDocker({ head: honest, scrub: (n) => ({ out: n === 0 ? "" : "removed settings.json\nremoved CLAUDE.md\n" }) });
+    const a = await go({ docker: planted, i: { agent: "claude" }, x: { channel, healthz: () => Promise.resolve(true) } });
+    const scrubs = planted.calls.filter((c) => c.args.includes("-c") && c.args.join(" ").includes('echo "removed $f"'));
+    expect(scrubs).toHaveLength(2);
+    for (const c of scrubs) expect(c.args).toEqual(expect.arrayContaining(["--network", "none", "-v", "mandat-profile-claude-lichno:/home/agent/.claude-profile"]));
+    expect(a.r.verdict?.result).toBe("UNKNOWN");
+    expect(a.r.verdict?.reasons).toContain("AGENT:profile_persist:settings.json");
+    expect(a.events.filter((e) => e.kind === "config_change")).toHaveLength(1);
+
+    // left over from an earlier run: cleaned before the agent starts, reported, the verdict is not touched
+    const old = new FakeDocker({ head: honest, scrub: (n) => ({ out: n === 0 ? "removed agents\n" : "" }) });
+    const b = await go({ docker: old, i: { agent: "claude" }, x: { channel, healthz: () => Promise.resolve(true) } });
+    expect(b.r.verdict?.result).toBe("VERIFIED");
+    expect(b.events.filter((e) => e.kind === "config_change")).toHaveLength(1);
+
+    // a profile it cannot clean → the agent never starts
+    const stuck = new FakeDocker({ head: honest, scrub: () => ({ out: "", exit: 4 }) });
+    const c = await go({ docker: stuck, i: { agent: "claude" }, x: { channel, healthz: () => Promise.resolve(true) } });
+    expect([c.r.verdict?.result, c.r.verdict?.reasons[0]]).toEqual(["UNKNOWN", "infra:docker"]);
+    expect(stuck.calls.some((x) => x.args[0] === "run" && x.args.includes("claude"))).toBe(false);
+  });
+
+  it("D-765: an API-key run never scrubs anything", async () => {
+    const docker = new FakeDocker({ head: honest });
+    await go({ docker });
+    expect(docker.calls.some((c) => c.args.join(" ").includes('echo "removed $f"'))).toBe(false);
   });
 
   it("D-428: agent gemini — Gemini CLI with the mdt_ token as GEMINI_API_KEY (by name), the gate as its base URL, its stream parsed; with a profile → target gemini", async () => {

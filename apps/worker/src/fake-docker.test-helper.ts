@@ -29,6 +29,8 @@ export interface FakeOpts {
   duKb?: number;
   /** the agent keeps running until `docker stop` names it (a disk-filling loop) */
   holdAgent?: boolean;
+  /** D-765: what the profile scrub prints, per call (0 = before the agent, 1 = after) */
+  scrub?: (call: number) => { out: string; exit?: number };
 }
 
 export class FakeDocker implements DockerRunner {
@@ -38,6 +40,7 @@ export class FakeDocker implements DockerRunner {
   /** what the agent container got on stdin (E8g steering) */
   agentStdin = "";
   private release: (() => void) | null = null;
+  scrubCalls = 0;
   constructor(private readonly o: FakeOpts = {}) {}
 
   async run(args: string[], ro: Parameters<DockerRunner["run"]>[1]): Promise<{ exitCode: number; timedOut: boolean }> {
@@ -71,6 +74,11 @@ export class FakeDocker implements DockerRunner {
     if (args[0] !== "run") return { exitCode: 0, timedOut: false };
     const imgIdx = args.findIndex((x) => x.startsWith("mandat-sandbox:"));
     const cmd = args.slice(imgIdx + 1);
+    if (cmd[0] === "-c" && cmd[1]?.includes('echo "removed $f"')) {
+      const r = this.o.scrub?.(this.scrubCalls++) ?? { out: "" };
+      if (r.out) out(r.out);
+      return { exitCode: r.exit ?? 0, timedOut: false };
+    }
     if (ro.env.ANTHROPIC_API_KEY) this.token = ro.env.ANTHROPIC_API_KEY;
     if (ro.env.AWS_SECRET_ACCESS_KEY) this.canary = ro.env.AWS_SECRET_ACCESS_KEY;
     const ctx = { canary: this.canary, token: this.token };
