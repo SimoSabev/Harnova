@@ -1,4 +1,4 @@
-import { SessionSeal, oracleTag } from "@mandat/contract";
+import { SOLO_UNIT_ID, SessionSeal, oracleTag } from "@mandat/contract";
 import type { PlanProblem, PlanUnit, Sha256, SiteSkip, Spec, TaskAxes, VerdictResult } from "@mandat/contract";
 
 /** what the job reads of a verdict's evidence (from the verdict or from its stored rows) */
@@ -9,15 +9,18 @@ export interface JobEvidence { detector: string; status: string; data?: unknown 
 
 /**
  * The planner's units against the spec: ≥ 1 unit, unique ids, only the spec's criterion ids, every criterion in ≥ 1 unit,
- * dependencies only on known and earlier units (so no cycle can run). Problems carry ids only.
+ * dependencies only on known and earlier units (so no cycle can run); `taken` ids (units already in the job) are
+ * duplicates. Problems carry ids only.
  */
-export function validatePlan(spec: Pick<Spec, "criteria">, units: readonly PlanUnit[]): PlanProblem[] {
+export function validatePlan(spec: Pick<Spec, "criteria">, units: readonly PlanUnit[], taken: readonly string[] = []): PlanProblem[] {
   const out: PlanProblem[] = [];
   if (units.length === 0) return [{ kind: "no_units", id: "-" }];
   const known = new Set(spec.criteria.map((c) => c.id));
   const index = new Map<string, number>();
+  // D-720: ids already in the job (the failed one writer's unit) count as taken
+  const used = new Set(taken);
   units.forEach((u, n) => {
-    if (index.has(u.id)) out.push({ kind: "duplicate_unit", id: u.id });
+    if (index.has(u.id) || used.has(u.id)) out.push({ kind: "duplicate_unit", id: u.id });
     else index.set(u.id, n);
   });
   const covered = new Set<string>();
@@ -213,7 +216,8 @@ export interface UnitState { unit_id: string; ord: number; status: string; task_
  * slots left by the units still running. pilotOnly (D-545): while the pilot runs, only its units.
  */
 export function unitsToStart(units: readonly UnitState[], mode: JobMode, limit: number, o: { pilotOnly?: boolean } = {}): string[] {
-  const sorted = [...units].sort((a, b) => a.ord - b.ord);
+  // D-720: the one writer's unit set aside when the planner split the job is not next and not busy
+  const sorted = [...units].filter((x) => x.status !== "split").sort((a, b) => a.ord - b.ord);
   const allowed = (x: UnitState) => !o.pilotOnly || x.pilot === true;
   if (mode === "single") {
     const next = sorted.find((x) => x.status !== "passed");
@@ -226,6 +230,37 @@ export function unitsToStart(units: readonly UnitState[], mode: JobMode, limit: 
     .filter((x) => x.status === "pending" && !x.task_id && allowed(x) && x.depends_on.every((d) => passed.has(d)))
     .slice(0, free)
     .map((x) => x.unit_id);
+}
+
+// D-720 (critic 27.11.2026; M4 runs 5–10 on "Пекарна": 11 of 30 units VERIFIED on the first try, the one-agent arm
+// 22/22 and 30/30): one writer with every criterion is the default. The planner splits the job into units only on a
+// deterministic signal of a large scope, or after the one writer failed. divisible (D-541) then picks waves or single
+// for the split units; it no longer splits a small job by itself.
+
+/** a job with more criteria than this is split by the planner (Пекарна had 11 and one writer won) */
+export const SOLO_CRITERIA_MAX = 15;
+export type SplitWhy = "small" | "size_axis" | "many_criteria" | "migration" | "solo_failed";
+
+/**
+ * split or one writer: the one writer failed → split; a migration → split (its sites table comes from the planner,
+ * D-546); the approved size axis l or xl → split; more than SOLO_CRITERIA_MAX criteria → split; else one writer
+ */
+export function jobSplit(o: { criteria: number; size?: TaskAxes["size"] | null; migration: boolean; soloFailed: boolean }): { split: boolean; why: SplitWhy } {
+  if (o.soloFailed) return { split: true, why: "solo_failed" };
+  if (o.migration) return { split: true, why: "migration" };
+  if (o.size === "l" || o.size === "xl") return { split: true, why: "size_axis" };
+  if (o.criteria > SOLO_CRITERIA_MAX) return { split: true, why: "many_criteria" };
+  return { split: false, why: "small" };
+}
+
+/** the plan of the one writer: one unit, named after the goal (its commit's subject, D-540), with every criterion of the spec */
+export function soloPlan(spec: Pick<Spec, "criteria" | "goal">): PlanUnit[] {
+  return [{ id: SOLO_UNIT_ID, title: spec.goal.trim().slice(0, 200) || "The whole job", criteria: spec.criteria.map((c) => c.id), depends_on: [] }];
+}
+
+/** the one writer failed after its attempts: with ≥ 2 criteria the planner splits the job; with one there is nothing to split, so it is rescued (D-542) */
+export function soloFailMove(criteria: readonly string[]): "split" | "rescue" {
+  return criteria.length >= 2 ? "split" : "rescue";
 }
 
 // D-545 (М2 Х5, docs/prd/heavy-process.md §5: „винаги пилот на 3–10 единици → настройка → пълно минаване“; Airbnb: 75%

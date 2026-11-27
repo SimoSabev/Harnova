@@ -1,7 +1,7 @@
-import { ADVISOR_SYSTEM, Handoff, JobRoles, PLAYBOOK_SYSTEM, RELAND_MAX, RESCUE_MAX, RESCUE_TRIES, advisorUser, playbookUser, rescueTaskText, unitTaskText, withFiles, withPlaybook } from "@mandat/contract";
+import { ADVISOR_SYSTEM, Handoff, JobRoles, PLAYBOOK_SYSTEM, RELAND_MAX, RESCUE_MAX, RESCUE_TRIES, SOLO_UNIT_ID, advisorUser, playbookUser, rescueTaskText, soloTaskText, unitTaskText, withFiles, withPlaybook } from "@mandat/contract";
 import { roleRoute } from "@mandat/contract";
 import type { JobRole, Spec } from "@mandat/contract";
-import { criteriaMet, laterHome, markOwnApi, scopedApi } from "@mandat/core";
+import { criteriaMet, laterHome, markOwnApi, scopedApi, soloFailMove } from "@mandat/core";
 import type { JobMode } from "@mandat/core";
 import { appendLedgerOnline } from "@mandat/ledger";
 import { inTransaction } from "./db.js";
@@ -52,6 +52,10 @@ export const handoffOf = (raw: unknown): Handoff[] => {
 /** the handoffs of the units that passed before this one (the progress a fresh context gets) */
 export const doneBefore = (units: readonly UnitRow[], ord: number): Handoff[] => units.filter((u) => u.ord < ord && u.status === "passed").flatMap((u) => handoffOf(u.handoff));
 
+/** D-720: a unit's task text — the one writer gets the whole spec, any other unit its own part and the earlier handoffs */
+export const unitText = (spec: Spec, u: Pick<UnitRow, "unit_id" | "title" | "criteria" | "ord">, units: readonly UnitRow[]): string =>
+  u.unit_id === SOLO_UNIT_ID ? soloTaskText(spec) : unitTaskText(spec, { id: u.unit_id, title: u.title, criteria: u.criteria }, doneBefore(units, u.ord));
+
 interface TaskState { id: string; state: string; attempt: number; wait_reason: string | null; last_result: string | null }
 
 async function stoppedTasks(d: JobDeps, ids: readonly string[]): Promise<TaskState[] | null> {
@@ -68,7 +72,7 @@ async function stoppedTasks(d: JobDeps, ids: readonly string[]): Promise<TaskSta
 
 /** the unit as it stands after this tick (the rows in the database are updated to match) */
 export async function settleUnit(d: JobDeps, j: JobRow, spec: Spec, mode: JobMode, u: UnitRow, units: readonly UnitRow[]): Promise<UnitRow> {
-  if (!u.task_id || u.status === "passed" || u.status === "parked") return u;
+  if (!u.task_id || u.status === "passed" || u.status === "parked" || u.status === "split") return u;
   const ids = u.tries.length > 0 ? u.tries : [u.task_id];
   const tasks = await stoppedTasks(d, ids);
   if (!tasks) return u;
@@ -81,6 +85,8 @@ export async function settleUnit(d: JobDeps, j: JobRow, spec: Spec, mode: JobMod
   if (done) return done;
   const moved = await moveToLater(d.db, j, u, units);
   if (moved) return moved;
+  // D-720: the one writer failed after its attempts → the planner splits the job (a single criterion is rescued instead)
+  if (u.unit_id === SOLO_UNIT_ID && u.rescues === 0 && tasks.some((t) => t.last_result === "FAILED") && soloFailMove(u.criteria) === "split") return splitJob(d.db, j, u);
   if (u.rescues < RESCUE_MAX && tasks.some((t) => t.last_result === "FAILED")) {
     const r = await rescue(d, j, spec, u, units);
     if (r) return r;
@@ -139,6 +145,16 @@ async function moveToLater(db: Db, j: JobRow, u: UnitRow, units: readonly UnitRo
     : { ...u, criteria: left, failing: [], status: "pending", task_id: null, tries: [], relands: u.relands + 1 };
 }
 
+/** D-720: the one writer's unit is set aside ('split', kept for the job's history) and the job goes back to the planner,
+ *  whose plan_built row says why (solo_failed) and which criteria still failed; the branch stays (nothing landed) */
+async function splitJob(db: Db, j: JobRow, u: UnitRow): Promise<UnitRow> {
+  await inTransaction(db, async (tx) => {
+    await tx.query("update public.job_units set status = 'split', updated_at = now() where job_id = $1 and unit_id = $2", [j.id, u.unit_id]);
+    await tx.query("update public.jobs set status = 'planning', updated_at = now() where id = $1 and status = 'running'", [j.id]);
+  });
+  return { ...u, status: "split" };
+}
+
 async function reland(db: Db, j: JobRow, u: UnitRow, why: string): Promise<UnitRow> {
   // another unit landed first and this one no longer applies: a fresh task builds it again on the new head
   const relands = u.relands + 1;
@@ -168,7 +184,7 @@ async function rescue(d: JobDeps, j: JobRow, spec: Spec, u: UnitRow, units: read
   const advice = await adviceFor(d, j, spec, u);
   if (!advice) return null;
   const rescues = u.rescues + 1;
-  const text = withFiles(unitTaskText(spec, { id: u.unit_id, title: u.title, criteria: u.criteria }, doneBefore(units, u.ord)), u.files);
+  const text = withFiles(unitText(spec, u, units), u.files);
   const base = u.pilot ? text : withPlaybook(text, j.playbook);
   const ids = Array.from({ length: RESCUE_TRIES }, (_, n) => taskIdOf(j.id, `${u.ord}x${rescues}${String.fromCharCode(97 + n)}`));
   // one attempt each: the tries are the retries now (self-finish does not multiply them)

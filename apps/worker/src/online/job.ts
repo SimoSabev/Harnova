@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { CONVERGE_ROUNDS, JOB_PARALLEL_MAX, JOB_TEXT_MAX, PLAN_ROUNDS, PlanProposal, Spec, TaskAxes, hashJcs, jobBranch, plannerSystem, plannerUser, unitTaskText, withApi, withFiles, withPlaybook, SITES_MAX } from "@mandat/contract";
+import { CONVERGE_ROUNDS, JOB_PARALLEL_MAX, JOB_TEXT_MAX, PLAN_ROUNDS, PlanProposal, SOLO_UNIT_ID, Spec, TaskAxes, hashJcs, jobBranch, plannerSystem, plannerUser, withApi, withFiles, withPlaybook, SITES_MAX } from "@mandat/contract";
 import type { PlanProblem, PlanUnit, Sha256, VerdictResult } from "@mandat/contract";
-import { axesKey, criterionModules, markOwnApi, orderSharedModules, deriveProfile, failingCriteria, savedProfileName, jobMode, pilotSize, pilotUnits, scopedApi, sealable, sealFor, sharedModuleProblems, siteTable, unitWaves, unitsToStart, validatePlan, validateSites } from "@mandat/core";
+import { axesKey, criterionModules, markOwnApi, orderSharedModules, deriveProfile, failingCriteria, savedProfileName, jobMode, jobSplit, soloPlan, pilotSize, pilotUnits, scopedApi, sealable, sealFor, sharedModuleProblems, siteTable, unitWaves, unitsToStart, validatePlan, validateSites } from "@mandat/core";
 import type { JobMode, SiteRow } from "@mandat/core";
 import { appendLedgerOnline } from "@mandat/ledger";
 import type { ChatModelChoice, ChatRoute } from "./conversation-host.js";
@@ -12,7 +12,7 @@ import { mergeLocal } from "./deliver-local.js";
 import { findSites, restackJobBranch, startJobBranch } from "./job-branch.js";
 import { oracleTestsFor } from "./oracle.js";
 import { repoFacts } from "./repo-facts.js";
-import { UNIT_COLS, doneBefore, insertTask, routeOf, settleUnit, taskIdOf, tunePilot } from "./job-unit.js";
+import { UNIT_COLS, insertTask, routeOf, settleUnit, taskIdOf, tunePilot, unitText } from "./job-unit.js";
 import type { JobRow, UnitRow } from "./job-unit.js";
 
 // D-535 (М1 Х6/Х7 minimum): the job's tick. planning → the planner (a model, no sandbox, like the conversation) proposes
@@ -54,17 +54,22 @@ export async function planJob(d: JobDeps, j: JobRow): Promise<"planned" | "parke
     await park(d.db, j, "The approved spec of this job changed or is gone. Approve the spec again and start a new job.", { why: "spec_missing" });
     return "parked";
   }
+  // D-541: the axes the person approved decide whether a team builds it (waves) or one writer (single)
+  const axes = TaskAxes.safeParse((await d.db.query<{ axes: unknown }>("select axes from public.conversations where id = $1", [j.conversation_id])).rows[0]?.axes);
+  // D-546: a migration (the approved spec's profile or the axes) finds its sites in the code
+  const migration = spec.profile === "migration" || (axes.success && deriveProfile(axes.data).id === "migration");
+  // D-720: one writer with every criterion unless the scope is large or the one writer already failed (its unit is 'split')
+  const prior = (await d.db.query<{ unit_id: string; ord: number; status: string; failing: string[] }>("select unit_id, ord, status, failing from public.job_units where job_id = $1 order by ord", [j.id])).rows;
+  const solo = prior.find((u) => u.unit_id === SOLO_UNIT_ID && u.status === "split");
+  const split = jobSplit({ criteria: spec.criteria.length, size: axes.success ? axes.data.size : null, migration, soloFailed: solo !== undefined });
+  if (!split.split) return startPlan(d, j, { plan: soloPlan(spec), rounds: 0, mode: "single", sites: null, ordered: 0, axes: null, split, prior });
   const now = d.now ?? (() => new Date());
   const choice = d.modelFor({ id: j.id, ...routeOf(j, "planner"), budgetUsd: PLAN_BUDGET_USD, expiresAt: Math.floor(now().getTime() / 1000) + 3600 });
   if (!choice.ok) {
     await park(d.db, j, `The planner could not start: ${choice.why}. Pick another agent or model and start again.`, { why: "no_model" });
     return "parked";
   }
-  // D-541: the axes the person approved decide whether a team builds it (waves) or one writer (single)
-  const axes = TaskAxes.safeParse((await d.db.query<{ axes: unknown }>("select axes from public.conversations where id = $1", [j.conversation_id])).rows[0]?.axes);
   const mode = jobMode(axes.success ? axes.data : null);
-  // D-546: a migration (the approved spec's profile or the axes) finds its sites in the code
-  const migration = spec.profile === "migration" || (axes.success && deriveProfile(axes.data).id === "migration");
   // D-594: in waves, units side by side may not need one new module (read from the approved oracle's hidden tests)
   const shared = mode === "waves" ? await sharedModuleCheck(d.db, j) : null;
   let problems: PlanProblem[] = [];
@@ -85,7 +90,8 @@ export async function planJob(d: JobDeps, j: JobRow): Promise<"planned" | "parke
       problems = [{ kind: "bad_schema", id: "units" }];
       continue;
     }
-    problems = validatePlan(spec, proposal.data.units);
+    // D-720: the one writer's id and the units already in the job are taken
+    problems = validatePlan(spec, proposal.data.units, [SOLO_UNIT_ID, ...prior.map((u) => u.unit_id)]);
     // D-603: units that share a new module are put in order (the later waits), not sent back to the planner
     let proposed = proposal.data.units;
     if (problems.length === 0 && shared) {
@@ -111,19 +117,26 @@ export async function planJob(d: JobDeps, j: JobRow): Promise<"planned" | "parke
     await park(d.db, j, `The planner did not make a valid plan in ${rounds} round(s). Problems: ${problems.map((p) => `${p.kind} ${p.id}`).join(", ").slice(0, 1500) || "no answer"}.`, { why: "plan_invalid", rounds, problems: problems.length });
     return "parked";
   }
-  const plan = units;
-  const branch = await startJobBranch({ mirror: mirrorOf(j), ref: jobBranch(j.id) });
+  return startPlan(d, j, { plan: units, rounds, mode, sites, ordered, axes: axes.success ? axes.data : null, split, prior, failing: solo?.failing ?? [] });
+}
+
+/** the plan goes in: its units after any unit already in the job (D-720: the one writer's), the branch (made once), plan_built */
+async function startPlan(d: JobDeps, j: JobRow, o: { plan: PlanUnit[]; rounds: number; mode: JobMode; sites: SiteRow[] | null; ordered: number; axes: TaskAxes | null; split: { split: boolean; why: string }; prior: readonly { ord: number }[]; failing?: readonly string[] }): Promise<"planned"> {
+  const { plan, rounds, mode, sites, ordered } = o;
+  // D-720: after the one writer the branch exists already and nothing landed on it (its unit never passed)
+  const branch = j.base_sha && j.head_sha ? { base: j.base_sha, head: j.head_sha } : await startJobBranch({ mirror: mirrorOf(j), ref: jobBranch(j.id) });
   const planHash = hashJcs(plan);
+  const ord0 = Math.max(-1, ...o.prior.map((u) => u.ord)) + 1;
   // D-545: large work (the profile's plan says pilot) starts with a pilot of its first units
-  const pilot = new Set(axes.success && deriveProfile(axes.data).plan.pilot ? pilotUnits(plan, pilotSize(plan.length)) : []);
+  const pilot = new Set(o.axes && deriveProfile(o.axes).plan.pilot ? pilotUnits(plan, pilotSize(plan.length)) : []);
   await inTransaction(d.db, async (tx) => {
     for (const [n, u] of plan.entries()) {
-      await tx.query("insert into public.job_units (job_id, unit_id, org_id, ord, title, criteria, depends_on, pilot, files) values ($1, $2, $3::uuid, $4, $5, $6::jsonb, $7::jsonb, $8, $9::jsonb)", [j.id, u.id, j.org_id, n, u.title, JSON.stringify(u.criteria), JSON.stringify(u.depends_on), pilot.has(u.id), JSON.stringify(u.files ?? [])]);
+      await tx.query("insert into public.job_units (job_id, unit_id, org_id, ord, title, criteria, depends_on, pilot, files) values ($1, $2, $3::uuid, $4, $5, $6::jsonb, $7::jsonb, $8, $9::jsonb)", [j.id, u.id, j.org_id, ord0 + n, u.title, JSON.stringify(u.criteria), JSON.stringify(u.depends_on), pilot.has(u.id), JSON.stringify(u.files ?? [])]);
     }
     await tx.query("update public.jobs set status = 'running', mode = $6, pilot_state = $7, sites = $8::jsonb, plan_hash = $2, plan_rounds = $3, problems = '[]'::jsonb, base_sha = $4, head_sha = $5, updated_at = now() where id = $1", [j.id, planHash, rounds, branch.base, branch.head, mode, pilot.size > 0 ? "running" : "none", sites ? JSON.stringify(sites) : null]);
-    // hashes and counts only: no criterion text, no titles
+    // hashes and counts only: no criterion text, no titles; D-720: split or one writer, and why (ids only)
     const waves = Math.max(0, ...Object.values(unitWaves(plan))) + 1;
-    await appendLedgerOnline(tx, { org_id: j.org_id, kind: "plan_built", task_id: null, payload: { job: j.id, spec_hash: j.spec_hash, oracle_hash: j.oracle_hash, plan_hash: planHash, units: plan.length, rounds, mode, waves, pilot: pilot.size, sites: sites?.length ?? 0, ...(ordered > 0 ? { ordered } : {}) } });
+    await appendLedgerOnline(tx, { org_id: j.org_id, kind: "plan_built", task_id: null, payload: { job: j.id, spec_hash: j.spec_hash, oracle_hash: j.oracle_hash, plan_hash: planHash, units: plan.length, rounds, mode, waves, pilot: pilot.size, sites: sites?.length ?? 0, split: o.split.split, why: o.split.why, ...(ordered > 0 ? { ordered } : {}), ...(o.failing && o.failing.length > 0 ? { failing: [...o.failing] } : {}) } });
   });
   return "planned";
 }
@@ -139,7 +152,10 @@ export async function advanceJob(d: JobDeps, j: JobRow): Promise<"started" | "wa
   // the units with a task first: still working, built again, rescued, or waiting for a person (job-unit.ts)
   const units: UnitRow[] = [];
   for (const u of rows) units.push(await settleUnit(d, j, spec, mode, u, rows));
-  if (units.every((u) => u.status === "passed")) {
+  // D-720: the one writer failed and its unit was set aside: the job is back with the planner
+  if (units.some((u, k) => u.status === "split" && rows[k]?.status !== "split")) return "waiting";
+  const open = units.filter((u) => u.status !== "split");
+  if (open.every((u) => u.status === "passed")) {
     const id = taskIdOf(j.id, `f${j.converge_round}${j.restacks > 0 ? `m${j.restacks}` : ""}`);
     await insertTask(d.db, j, { id, text: `Final check of job ${j.id}: the whole change against the full oracle.`, unit: null, role: "final" });
     await d.db.query("update public.jobs set status = 'converging', final_task_id = $2, updated_at = now() where id = $1", [j.id, id]);
@@ -158,14 +174,15 @@ export async function advanceJob(d: JobDeps, j: JobRow): Promise<"started" | "wa
     // D-566: the public API the approved oracle fixed, as a requirement (never a test)
     // D-595: only the API its scope's tests call (its criteria and the landed units'), so it builds its unit, not the job
     // D-616: the names its own criteria's checks call are marked to build now (run 9: AC-11 needed AC-6's issueGiftCard)
-    const text = withApi(withFiles(unitTaskText(spec, { id: next.unit_id, title: next.title, criteria: next.criteria }, doneBefore(units, next.ord)), next.files), markOwnApi(scopedApi(api, hidden, unitScope(next, units)), hidden, next.criteria), JOB_TEXT_MAX);
+    // D-720: the one writer gets the whole spec (soloTaskText), a split unit its own unit's text
+    const text = withApi(withFiles(unitText(spec, next, units), next.files), markOwnApi(scopedApi(api, hidden, unitScope(next, units)), hidden, next.criteria), JOB_TEXT_MAX);
     await insertTask(d.db, j, { id, text: next.pilot ? text : withPlaybook(text, j.playbook), unit: next.unit_id, role: "unit" });
     await d.db.query("update public.job_units set status = 'running', task_id = $3, tries = '[]'::jsonb, updated_at = now() where job_id = $1 and unit_id = $2", [j.id, next.unit_id, id]);
   }
   // a rescue started its fresh tries this tick
   if (start.length > 0 || units.some((u, k) => u.rescues > (rows[k]?.rescues ?? 0))) return "started";
   // D-542: the job parks only when nothing works any more and a unit waits for a person
-  const live = units.some((u) => u.task_id !== null && u.status !== "passed" && u.status !== "parked");
+  const live = open.some((u) => u.task_id !== null && u.status !== "passed" && u.status !== "parked");
   const parked = units.filter((u) => u.status === "parked");
   if (live || parked.length === 0) return "waiting";
   await park(d.db, j, parked.map((u) => u.question ?? `Unit ${u.unit_id} waits for you.`).join(" ").slice(0, 2000), { why: "unit_stopped", units: parked.map((u) => u.unit_id) });
