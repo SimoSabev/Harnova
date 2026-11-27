@@ -40,7 +40,7 @@ export type { SelfFinishInput, SelfMove } from "./next-move.js";
 export { twinMayDecide, twinModel, twinOffer, twinPredict, twinScore, wilsonLower } from "./twin.js";
 export type { TwinAct, TwinActInput, TwinClassStats, TwinDecision, TwinGuess, TwinModel, TwinScore, TwinScored } from "./twin.js";
 export { PROFILE_NAMES, PROFILE_UNITS, deriveProfile, unknownAxes } from "./task-profile.js";
-export { classifyRedOnBase, d11Oracle, oracleChange } from "./oracle.js";
+export { classifyRedOnBase, d11Oracle, oracleChange, oracleTitles, unreadableCriteria } from "./oracle.js";
 export type { RedOnBase } from "./oracle.js";
 export { sealNeedsFactor, sealPolicy, untestedOf, UNTESTED_MAX, unitLands, PILOT_MAX, PILOT_MIN, SOLO_CRITERIA_MAX, jobSplit, soloFailMove, soloPlan, failingCriteria, failingTitles, fileTags, jobMode, oracleFilesFor, scopedOracleFiles, pilotSize, pilotUnits, sealFor, siteTable, uncheckedOf, unitWaves, unitsToStart, validatePlan, validateSites } from "./job.js";
 export type { JobEvidence, JobMode, SiteCategory, SiteRow, SplitWhy, UnitState } from "./job.js";

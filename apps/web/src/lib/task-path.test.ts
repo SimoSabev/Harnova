@@ -8,7 +8,7 @@ const conv = (o: Partial<ConversationRow> = {}): ConversationRow => ({
   id: "c", agent: "claude", model: null, phase: "conversation", status: "idle", usd: 0, budget_usd: 1, error: null, task_id: null, repo: "local/x",
   profile: null, unknown_axes: null, spec_hash: null, spec_ready: false, approved_spec_hash: null, purpose: "task", project_approved: false, ...o,
 } as ConversationRow);
-const oracle = (o: Partial<OracleView> = {}): OracleView => ({ id: "o", status: "building", spec_hash: "h", oracle_hash: null, problems: [], red_on_base: [], tests: 0, ...o });
+const oracle = (o: Partial<OracleView> = {}): OracleView => ({ id: "o", status: "building", spec_hash: "h", oracle_hash: null, problems: [], red_on_base: [], tests: 0, titles: [], unreadable: [], review: "none", advice: [], ...o });
 const job = (o: Partial<JobView> = {}): JobView => ({
   id: "j", status: "running", question: null, units: [], current: null, final_task_id: null, seal: null, merged_sha: null,
   strategy: { profile: null, mode: "waves", waves: 2, pilot: null, roles: [], reasons: [] }, gates: [], ...o,

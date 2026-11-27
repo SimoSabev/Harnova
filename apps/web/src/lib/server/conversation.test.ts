@@ -391,6 +391,24 @@ describe("the oracle in the web (D-534)", () => {
     expect((await conversationFeed(db, U.viewer, DEMO_ORG_ID, id, -1))!.oracle?.status).toBe("approved");
     expect((await buildOracle(db, { uid: U.approver, org: DEMO_ORG_ID, id })).body).toEqual({ error: "oracle_approved" });
   });
+  it("D-730/D-731: the person sees each criterion's test titles and the second reader's advice; advice holds approval until they approve over it", async () => {
+    const { id, hash } = await approvedSpec();
+    const b = await buildOracle(db, { uid: U.approver, org: DEMO_ORG_ID, id });
+    const m = OracleManifest.parse({ spec_hash: hash, hidden_tests: [{ path: "tests/__hidden__/cart.spec.ts", sha256: sha256Tag(TEST) }], red_on_base: [{ criterion_id: "AC-1", red: true }], titles: [{ id: "AC-1", title: "rounds half up", masked: false }] });
+    const h = oracleHash(m);
+    const advice = [{ id: "AC-1", kind: "contradicts", text: "The test expects .5 to round down." }];
+    await asService(db, (sql) => sql.query("update public.oracles set status = 'ready', manifest = $2::jsonb, red_on_base = $3::jsonb, oracle_hash = $4, hidden_version = 1, review_status = 'done', advice = $5::jsonb where id = $1", [b.body.id, JSON.stringify(m), JSON.stringify(m.red_on_base), h, JSON.stringify(advice)]));
+    const view = (await conversationFeed(db, U.viewer, DEMO_ORG_ID, id, -1))!.oracle!;
+    expect(view).toMatchObject({ status: "ready", titles: [{ id: "AC-1", title: "rounds half up", masked: false }], review: "done", advice });
+    // never a path or a body of a test
+    expect(JSON.stringify(view)).not.toContain("cart.spec.ts");
+    expect((await approveOracle(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { oracle_hash: h } })).body).toEqual({ error: "oracle_advice" });
+    expect((await approveAndStart(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { oracle_hash: h } })).body).toEqual({ error: "oracle_advice" });
+    expect(await approveOracle(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { oracle_hash: h, over_advice: true } })).toEqual({ status: 200, body: { id, oracle_hash: h } });
+    const mine = (await ledgerRows("oracle_approved")).filter((r) => (JSON.parse(r.payload_jcs) as { conversation: string }).conversation === id);
+    expect(JSON.parse(mine[0]!.payload_jcs)).toMatchObject({ oracle_hash: h, over_advice: 1 });
+    expect(mine[0]!.payload_jcs).not.toContain("round down");
+  });
   it("Start work with the approved oracle makes a job (D-535): both hashes on the job, no task yet; a unit's contract seals both", async () => {
     const { id, hash } = await approvedSpec();
     const h = await approvedOracle(id, hash);

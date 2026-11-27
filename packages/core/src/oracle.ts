@@ -1,5 +1,5 @@
 import { isHiddenPath, oracleTag, unchangedId } from "@mandat/contract";
-import type { Evidence, OracleProblem, ParsedReport, Spec, TestStatus } from "@mandat/contract";
+import type { Evidence, OracleProblem, OracleTitle, ParsedReport, Spec, TestStatus } from "@mandat/contract";
 import type { HiddenResult } from "./d5.js";
 import type { MutantRun, MutationSite } from "./d11.js";
 import { ev } from "./evidence.js";
@@ -73,6 +73,44 @@ export function classifyRedOnBase(o: { spec: Spec; results: readonly HiddenResul
     else if (!st.every((s) => s === "passed")) problems.push({ kind: "not_run", id });
   });
   return { ready: problems.length === 0, red_on_base: redOnBase, problems };
+}
+
+// D-730: a quoted string ("x", `x`, or 'x' opening after a space or bracket) and a number (with its sign, dot, commas)
+const QUOTED = /"[^"]*"|`[^`]*`|(?<![\p{L}\p{N}])'[^']*'/gu;
+const NUMBER = /[-+]?\.?\d[\d.,_]*/g;
+// eslint-disable-next-line no-control-regex -- dropping control characters from an agent's text is the point
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
+const TITLE_MAX = 160;
+const PER_ID = 8;
+
+/**
+ * D-730: what each criterion (and unchanged behavior) is checked by, as a person reads it on the oracle card before
+ * approving: the words of each hidden test after its id (the tagged segment and any below it, joined by " › "), never
+ * the file path or the body. Literal values are masked ("…", "«…»") and the title is marked, so the card shows no
+ * value a writer could later hard-code. Known ids only, in the spec's order, deduplicated, ≤ 8 per id, ≤ 160 chars.
+ */
+export function oracleTitles(spec: Spec, results: readonly HiddenResult[] | null): OracleTitle[] {
+  const order = [...spec.criteria.map((c) => c.id), ...spec.unchanged.map((_, n) => unchangedId(n))];
+  const by = new Map<string, OracleTitle[]>(order.map((id) => [id, []]));
+  for (const res of results ?? []) {
+    const tag = oracleTag(res.id);
+    const list = tag === null ? undefined : by.get(tag);
+    if (!tag || !list || list.length >= PER_ID) continue;
+    const parts = res.id.split(" > ");
+    const at = parts.findIndex((p) => p.startsWith(`${tag}:`));
+    if (at < 0) continue;
+    const raw = [parts[at]!.slice(tag.length + 1), ...parts.slice(at + 1)].map((p) => p.replace(CONTROL, "").trim()).filter((p) => p !== "").join(" › ");
+    const masked = raw.replace(QUOTED, "«…»").replace(NUMBER, "…");
+    const cut = masked.length > TITLE_MAX ? `${masked.slice(0, TITLE_MAX - 1)}…` : masked;
+    if (!list.some((x) => x.title === cut)) list.push({ id: tag, title: cut, masked: masked !== raw });
+  }
+  return order.flatMap((id) => by.get(id) ?? []);
+}
+
+/** D-730: the criteria checked by machine whose hidden tests give a person no words to read (none, or only masks) */
+export function unreadableCriteria(spec: Spec, titles: readonly OracleTitle[]): string[] {
+  const readable = (t: string) => /\p{L}/u.test(t.replace(/«…»|…/g, ""));
+  return spec.criteria.filter((c) => c.proof !== "human" && !titles.some((t) => t.id === c.id && readable(t.title))).map((c) => c.id);
 }
 
 /** killed by the oracle: a hidden test that passed on B does not pass on the mutant (or the run timed out or broke) */

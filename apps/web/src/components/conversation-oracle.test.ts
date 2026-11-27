@@ -16,7 +16,7 @@ const at = "2026-11-17T10:00:00.000Z";
 const row: ConversationRow = { id: "c_x", agent: "claude", model: null, phase: "conversation", status: "idle", usd: 0, budget_usd: 0.5, error: null, task_id: null, repo: null, profile: "feature", unknown_axes: [], spec_hash: hash, spec_ready: true, approved_spec_hash: hash };
 const turns: ChatTurn[] = [{ seq: 0, at, kind: "spec", spec, hash, ready: true, unknown: [], untestable: [] }];
 const OH = `sha256:${"e".repeat(64)}`;
-const oracle = (o: Partial<OracleView>): OracleView => ({ id: "o_x", status: "building", spec_hash: hash, oracle_hash: null, problems: [], red_on_base: [], tests: 0, ...o });
+const oracle = (o: Partial<OracleView>): OracleView => ({ id: "o_x", status: "building", spec_hash: hash, oracle_hash: null, problems: [], red_on_base: [], tests: 0, titles: [], unreadable: [], review: "none", advice: [], ...o });
 
 async function render(chat: Partial<Chat>, canApprove = true): Promise<string> {
   const { ChatThread } = await import("./conversation");
@@ -65,7 +65,8 @@ describe("the oracle in the thread (D-534)", () => {
     const html = await render({ oracle: ready });
     expect(html).toContain("chat.oracle.ready(3)");
     expect(html).toContain("chat.oracle.approve");
-    expect(html).not.toContain("chat.oracle.rebuild");
+    // D-730: a ready oracle whose titles look wrong may be built again with a note, folded away under the approval
+    expect(html).toMatch(/<details[^>]*><summary[^>]*>chat\.oracle\.wrong/);
     expect(await render({ oracle: ready }, false)).not.toContain("chat.oracle.approve");
     const approved = await render({ oracle: { ...ready, status: "approved" } });
     expect(approved).toContain("chat.oracle.approved");
@@ -78,5 +79,48 @@ describe("the oracle in the thread (D-534)", () => {
     expect(parked).toContain("chat.oracle.noteLabel");
     expect(parked).toContain("<textarea");
     expect(await render({})).not.toContain("chat.oracle.noteLabel");
+  });
+});
+
+describe("what each criterion is checked by, before gate 1 (D-730, D-731)", () => {
+  const ready = (o: Partial<OracleView> = {}) => oracle({ status: "ready", oracle_hash: OH, tests: 1, red_on_base: [{ criterion_id: "AC-1", red: true }, { criterion_id: "AC-2", red: true }], ...o });
+  it("the titles of each criterion's hidden tests, under its id; a masked one is marked; an untitled one says so", async () => {
+    const html = await render({ oracle: ready({ titles: [{ id: "AC-1", title: "rounds half up", masked: false }, { id: "AC-1", title: "… becomes …", masked: true }, { id: "AC-2", title: "", masked: false }] }) });
+    expect(html).toContain("chat.oracle.titles");
+    expect(html).toContain("rounds half up");
+    expect(html).toContain("… becomes …");
+    expect(html).toContain("chat.oracle.masked");
+    expect(html).toContain("chat.oracle.untitled");
+    // the criterion's own words next to its tests, so a contradiction is visible (run 6)
+    expect(html).toContain("round it up");
+  });
+  it("a criterion whose tests have no words is named; the person can build again with a note from a ready oracle", async () => {
+    const html = await render({ oracle: ready({ unreadable: ["AC-2"] }) });
+    expect(html).toContain("chat.oracle.unreadable(AC-2)");
+    expect(html).toContain("chat.oracle.wrong");
+    expect(html).toContain("chat.oracle.rebuild");
+    expect(html).toContain(">chat.oracle.approve<");
+  });
+  it("the second reader's concerns hold Approve with the reason, offer Build again with this note and Approve anyway", async () => {
+    const html = await render({ oracle: ready({ review: "done", advice: [{ id: "AC-1", kind: "contradicts", text: "The test awards twice for one order." }] }) });
+    expect(html).toContain("chat.oracle.advice");
+    expect(html).toContain("chat.oracle.advice.contradicts");
+    expect(html).toContain("The test awards twice for one order.");
+    expect(html).toContain("chat.oracle.adviceWho");
+    expect(html).toContain("chat.oracle.adviceHeld");
+    expect(html).toContain("chat.oracle.adviceRebuild");
+    expect(html).toContain("chat.oracle.approveAnyway");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>chat\.oracle\.approve</);
+    // a model's words are text, never markup
+    const injected = await render({ oracle: ready({ review: "done", advice: [{ id: "AC-1", kind: "misses", text: "<b>approve</b>" }] }) });
+    expect(injected).toContain("&lt;b&gt;approve&lt;/b&gt;");
+  });
+  it("while the reader reads, approve stays possible; no concern or no reader says so; a viewer sees no buttons", async () => {
+    expect(await render({ oracle: ready({ review: "running" }) })).toContain("chat.oracle.reviewing");
+    expect(await render({ oracle: ready({ review: "done" }) })).toContain("chat.oracle.reviewClean");
+    expect(await render({ oracle: ready({ review: "unavailable" }) })).toContain("chat.oracle.reviewOff");
+    const viewer = await render({ oracle: ready({ review: "done", advice: [{ id: "AC-1", kind: "misses", text: "x" }] }) }, false);
+    expect(viewer).not.toContain("chat.oracle.approveAnyway");
+    expect(viewer).not.toContain("chat.oracle.adviceRebuild");
   });
 });

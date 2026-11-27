@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CHAT_TEXT_MAX } from "./conversation.js";
-import { HIDDEN_SEGMENT, ORACLE_API_ITEM_MAX, ORACLE_GLOB, OracleApproveBody, OracleBuildBody, personNote, OracleProblemKind, hiddenFileOf, hiddenRootPath, isHiddenPath, oracleTag, oracleTaskText, parseOracleApi, survivedNote, withApi } from "./oracle.js";
+import { HIDDEN_SEGMENT, ORACLE_API_ITEM_MAX, ORACLE_GLOB, OracleAdvice, OracleApproveBody, OracleBuildBody, OracleReviewStatus, OracleTitle, personNote, OracleProblemKind, hiddenFileOf, hiddenRootPath, isHiddenPath, oracleTag, oracleTaskText, parseOracleApi, survivedNote, withApi } from "./oracle.js";
 import { Contract, DetectorId, LedgerKind } from "./schemas.js";
 import type { Spec } from "./task-spec.js";
 
@@ -169,5 +169,38 @@ describe("a person's note on Build oracle again (D-593, live test 24.11)", () =>
     expect(personNote("AC-1: a second call adds nothing")).toMatch(/person who read the last oracle[\s\S]*AC-1: a second call adds nothing/);
     expect(personNote(undefined)).toBe("");
     expect(personNote("   ")).toBe("");
+  });
+});
+
+describe("the person sees what each criterion is checked by (D-730, critic 27.11: run 6 approved blind)", () => {
+  it("the oracle agent is told its titles are read by a person and must carry no literal values", () => {
+    const t = oracleTaskText(spec);
+    expect(t).toMatch(/one plain sentence/);
+    expect(t).toMatch(/no numbers and no quoted strings/);
+    expect(t).toMatch(/a person reads/i);
+    expect(t.length).toBeLessThanOrEqual(CHAT_TEXT_MAX);
+  });
+  it("a title names a known id kind, is short and says whether values were masked", () => {
+    expect(OracleTitle.parse({ id: "AC-1", title: "awards points once per order", masked: false })).toEqual({ id: "AC-1", title: "awards points once per order", masked: false });
+    expect(OracleTitle.safeParse({ id: "U-3", title: "x", masked: true }).success).toBe(true);
+    expect(OracleTitle.safeParse({ id: "X-1", title: "x", masked: false }).success).toBe(false);
+    expect(OracleTitle.safeParse({ id: "AC-1", title: "x".repeat(201), masked: false }).success).toBe(false);
+    expect(OracleTitle.safeParse({ id: "AC-1", title: "x", masked: false, path: "tests/__hidden__/a.spec.ts" }).success).toBe(false);
+  });
+});
+
+describe("the oracle's second reader is an advisor only (D-731)", () => {
+  it("advice names a criterion or unchanged id, a kind and a short text; nothing else", () => {
+    expect(OracleAdvice.parse({ id: "AC-1", kind: "contradicts", text: "the test expects points twice for one order" }).kind).toBe("contradicts");
+    expect(OracleAdvice.safeParse({ id: "AC-1", kind: "misses", text: "x" }).success).toBe(true);
+    expect(OracleAdvice.safeParse({ id: "AC-1", kind: "verdict", text: "x" }).success).toBe(false);
+    expect(OracleAdvice.safeParse({ id: "AC-1", kind: "misses", text: "x".repeat(401) }).success).toBe(false);
+    expect(OracleReviewStatus.options).toEqual(["none", "queued", "running", "done", "unavailable"]);
+  });
+  it("approving over the advice is an explicit choice in the body; the hash stays required", () => {
+    const h = `sha256:${"a".repeat(64)}`;
+    expect(OracleApproveBody.safeParse({ oracle_hash: h, over_advice: true }).success).toBe(true);
+    expect(OracleApproveBody.safeParse({ oracle_hash: h, over_advice: false }).success).toBe(false);
+    expect(OracleApproveBody.safeParse({ over_advice: true }).success).toBe(false);
   });
 });

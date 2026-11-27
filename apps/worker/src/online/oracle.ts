@@ -1,6 +1,6 @@
 import { OracleManifest, Spec, jcs, oracleHash, parseOracleApi, sha256Tag } from "@mandat/contract";
 import type { OracleProblem, Sha256 } from "@mandat/contract";
-import { classifyRedOnBase } from "@mandat/core";
+import { classifyRedOnBase, oracleTitles } from "@mandat/core";
 import { appendLedgerOnline } from "@mandat/ledger";
 import type { SqlClient } from "@mandat/ledger";
 import type { HiddenTests } from "@mandat/verify";
@@ -53,8 +53,10 @@ export async function finishOracle(db: Db, o: { org: string; repo: string; taskI
   else if (apiGaps(r.tests, parseOracleApi(r.api ?? ""), r.baseFiles ?? []).length > 0) outcome = { status: "not_ready", oracle_hash: null, problems: apiGaps(r.tests, parseOracleApi(r.api ?? ""), r.baseFiles ?? []).slice(0, 50).map((id) => ({ kind: "no_api" as const, id: id.slice(0, 300) })) };
   else {
     const c = classifyRedOnBase({ spec: of.spec, results: r.base.timedOut ? null : r.base.results });
+    // D-730: what each criterion is checked by, for the person on the oracle card (masked values, never a path or a body)
+    const titles = oracleTitles(of.spec, r.base.timedOut ? null : r.base.results);
     files = [...r.tests].sort((a, b) => (a.path < b.path ? -1 : 1)).map((f) => ({ path: f.path, data: f.data.toString("base64") }));
-    manifest = OracleManifest.parse({ spec_hash: of.oracle.spec_hash, api: parseOracleApi(r.api ?? ""), hidden_tests: [...r.tests].sort((a, b) => (a.path < b.path ? -1 : 1)).map((f) => ({ path: f.path, sha256: sha256Tag(f.data) })), red_on_base: c.red_on_base });
+    manifest = OracleManifest.parse({ spec_hash: of.oracle.spec_hash, api: parseOracleApi(r.api ?? ""), hidden_tests: [...r.tests].sort((a, b) => (a.path < b.path ? -1 : 1)).map((f) => ({ path: f.path, sha256: sha256Tag(f.data) })), red_on_base: c.red_on_base, ...(titles.length > 0 ? { titles } : {}) });
     outcome = { status: c.ready ? "ready" : "not_ready", oracle_hash: oracleHash(manifest), problems: c.problems };
   }
   await inTransaction(db, async (tx: SqlClient) => {
@@ -63,7 +65,8 @@ export async function finishOracle(db: Db, o: { org: string; repo: string; taskI
       version = (await tx.query<{ v: number }>("select private.add_oracle_tests($1::uuid, $2, $3::jsonb, $4) as v", [o.repo, of.oracle.spec_hash, JSON.stringify(files), sha256Tag(jcs(files))])).rows[0]?.v ?? null;
     }
     await tx.query(
-      "update public.oracles set status = $2, problems = $3::jsonb, red_on_base = $4::jsonb, manifest = $5::jsonb, oracle_hash = $6, hidden_version = $7, updated_at = now() where id = $1",
+      // D-731: a ready oracle waits for its second reader (the conversation's model, an advisor only)
+      "update public.oracles set status = $2, problems = $3::jsonb, red_on_base = $4::jsonb, manifest = $5::jsonb, oracle_hash = $6, hidden_version = $7, review_status = case when $2 = 'ready' then 'queued' else 'none' end, advice = '[]'::jsonb, updated_at = now() where id = $1",
       [of.oracle.id, outcome.status, JSON.stringify(outcome.problems.slice(0, 200)), JSON.stringify(manifest?.red_on_base ?? []), manifest ? JSON.stringify(manifest) : null, outcome.oracle_hash, version],
     );
     // the ledger keeps the hashes and the counts; never a test's name or content

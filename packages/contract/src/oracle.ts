@@ -9,6 +9,7 @@ import { HIDDEN_SEGMENT } from "./hidden-path.js";
 // the test tags it must use, the oracle's states and the approve body.
 
 export { HIDDEN_SEGMENT, hiddenFileOf, hiddenRootPath, isHiddenPath } from "./hidden-path.js";
+export { ORACLE_TITLES_MAX, OracleTitle } from "./task-spec.js";
 
 /** D-536: the oracle agent writes its tests into `__hidden__` folders at any depth; the stored paths are from the repo root */
 export const ORACLE_GLOB = `**/${HIDDEN_SEGMENT}/**`;
@@ -74,6 +75,8 @@ export function oracleTaskText(s: Spec, max: number = CHAT_TEXT_MAX): string {
     "For each unchanged behavior write at least one test whose name starts with its id, e.g. it(\"U-1: ...\").",
     "These tests must PASS on the current code: they pin what must stay as it is.",
     "Every test name starts with exactly one id; import the code under test by relative paths from your test file.",
+    // D-730: the titles are shown to the person under each criterion before they approve the tests
+    "After its id, name each test with one plain sentence of the behavior it checks, with no numbers and no quoted strings: a person reads these titles under each criterion before approving your tests.",
     `Goal: ${s.goal}`,
   ];
   const crit = s.criteria.map((c) => ({ id: c.id, text: `WHEN ${c.when.trim()} THE SYSTEM SHALL ${c.shall.trim()} (proof: ${c.proof})` }));
@@ -116,7 +119,18 @@ export const OracleProblemKind = z.enum(["no_tests", "non_test_change", "untagge
 export const OracleProblem = z.object({ kind: OracleProblemKind, id: z.string().max(300) }).strict();
 export type OracleProblem = z.infer<typeof OracleProblem>;
 
-export const OracleApproveBody = z.object({ oracle_hash: Sha256 }).strict();
+/** D-731: approving over the second reader's advice is the person's explicit choice */
+export const OracleApproveBody = z.object({ oracle_hash: Sha256, over_advice: z.literal(true).optional() }).strict();
+
+/** D-731: the second reader of a ready oracle (a model, an advisor only): none → not asked; queued/running → reading;
+ *  done → its advice is stored; unavailable → no model or no usable answer (nothing blocks) */
+export const OracleReviewStatus = z.enum(["none", "queued", "running", "done", "unavailable"]);
+export type OracleReviewStatus = z.infer<typeof OracleReviewStatus>;
+/** one concern of the second reader: its hidden tests contradict the criterion, or miss what it says. Untrusted text:
+ *  shown to the person as the reader's words, never to the writer, never part of a verdict */
+export const ORACLE_ADVICE_MAX = 20;
+export const OracleAdvice = z.object({ id: z.string().regex(/^(?:AC|U)-[1-9]\d{0,3}$/), kind: z.enum(["contradicts", "misses"]), text: z.string().trim().min(1).max(400) }).strict();
+export type OracleAdvice = z.infer<typeof OracleAdvice>;
 
 /** D-593 (live test 24.11.2026): "Build oracle again" may carry a person's note on what the last oracle got wrong */
 export const ORACLE_NOTE_MAX = 1000;

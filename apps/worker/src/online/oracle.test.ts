@@ -87,8 +87,12 @@ describe("the oracle task (D-534)", () => {
     const o = await oracleRow(s.db);
     expect(o.status).toBe("ready");
     const m = OracleManifest.parse(o.manifest);
-    expect(m).toEqual({ spec_hash: SPEC, api: ["`src/cart.ts`: `discountCents(subtotal: number): number` — the discount in cents"], hidden_tests: [{ path: "src/__hidden__/u.spec.ts", sha256: sha256Tag(TEST_U) }, { path: "tests/__hidden__/cart.spec.ts", sha256: sha256Tag(TEST_A) }], red_on_base: [{ criterion_id: "AC-1", red: true }] });
+    expect(m).toEqual({ spec_hash: SPEC, api: ["`src/cart.ts`: `discountCents(subtotal: number): number` — the discount in cents"], hidden_tests: [{ path: "src/__hidden__/u.spec.ts", sha256: sha256Tag(TEST_U) }, { path: "tests/__hidden__/cart.spec.ts", sha256: sha256Tag(TEST_A) }], red_on_base: [{ criterion_id: "AC-1", red: true }],
+      // D-730: what each id is checked by, as the person reads it (values masked, never a path), under the approved hash
+      titles: [{ id: "AC-1", title: "applies …% over …", masked: true }, { id: "U-1", title: "none under …", masked: true }] });
     expect(o.oracle_hash).toBe(oracleHash(m));
+    // D-731: a ready oracle waits for its second reader; the reader never changes the status or the hash
+    expect((await s.db.query<{ review_status: string; advice: unknown }>("select review_status, advice from public.oracles where id = 'o_or1'")).rows[0]).toEqual({ review_status: "queued", advice: [] });
     const stored = (await s.db.query<{ spec_hash: string; files: { path: string; data: string }[] }>("select spec_hash, files from private.hidden_tests where repo_id = $1 and version = $2", [DEMO_REPO_ID, o.hidden_version])).rows[0];
     expect(stored?.spec_hash).toBe(SPEC);
     expect(stored?.files.map((f) => [f.path, Buffer.from(f.data, "base64").toString("utf8")])).toEqual([["src/__hidden__/u.spec.ts", TEST_U.toString("utf8")], ["tests/__hidden__/cart.spec.ts", TEST_A.toString("utf8")]]);
@@ -108,6 +112,7 @@ describe("the oracle task (D-534)", () => {
     await runDaemonOnce(s.deps);
     const o = await oracleRow(s.db);
     expect(o).toMatchObject({ status: "not_ready", problems: [{ kind: "green_on_base", id: "AC-1" }], hidden_version: null });
+    expect((await s.db.query<{ review_status: string }>("select review_status from public.oracles where id = 'o_or1'")).rows[0]?.review_status).toBe("none");
     expect((await s.db.query("select 1 from private.hidden_tests where spec_hash is not null")).rows).toEqual([]);
   });
   it("a change outside the tests → not ready (non_test_change); no output at all → failed", async () => {
@@ -155,6 +160,8 @@ describe("the writer's task with an approved oracle (D-534)", () => {
     expect(c).toMatchObject({ spec_hash: SPEC, oracle_hash: s.hash });
     // the writer's contract (what its agent reads) has no test of the oracle
     expect(JSON.stringify(c)).not.toContain("applies 10% over 50\", ()");
+    // D-730: nor the titles the person saw on the oracle card
+    expect(JSON.stringify(c)).not.toContain("applies …% over …");
   });
   it("a task without an oracle keeps the repo-wide set, never an oracle's", async () => {
     const s = await approved();
