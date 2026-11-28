@@ -73,6 +73,14 @@ describe("checkKey (D-472)", () => {
     expect(l.seen[0]).toMatchObject({ url: "http://127.0.0.1:11434/v1/models", method: "GET" }); // never loads a model
     expect(Object.keys(l.seen[0]?.headers ?? {}).some((h) => ["authorization", "x-api-key", "api-key", "x-goog-api-key"].includes(h))).toBe(false);
   });
+  it("D-803: a local server is only asked for its models list (a 1-token message would load the model), with its key when it has one; 401 = it wants a key", async () => {
+    const k = fakeFetch({ status: 200 });
+    expect(await checkKey(k.f, { wire: "anthropic", base: "http://127.0.0.1:18434", auth: "bearer", key: KEY, model: "q", local: true })).toBe("ok");
+    expect(k.seen[0]).toMatchObject({ url: "http://127.0.0.1:18434/v1/models", method: "GET", headers: { authorization: `Bearer ${KEY}` } });
+    expect(await checkKey(fakeFetch({ status: 401, body: '{"error":{"message":"Invalid API Key"}}' }).f, { wire: "anthropic", base: "http://127.0.0.1:18434", auth: "bearer", key: KEY, model: "q", local: true })).toBe("bad_key");
+    expect(await checkKey(fakeFetch({ status: 401 }).f, { wire: "anthropic", base: "http://127.0.0.1:18434", auth: "none", key: "", model: "q", local: true })).toBe("bad_key");
+    expect(await checkKey(fakeFetch({ status: 404 }).f, { wire: "anthropic", base: "http://127.0.0.1:8080", auth: "none", key: "", model: "q", local: true })).toBe("ok");
+  });
   it("a network error or timeout is 'did not answer'; the key is never in a URL", async () => {
     const t = fakeFetch("throw");
     expect(await checkKey(t.f, { wire: "anthropic", base: "https://api.anthropic.com", auth: "x-api-key", key: KEY, model: "claude-haiku-5-5" })).toBe("unreachable");

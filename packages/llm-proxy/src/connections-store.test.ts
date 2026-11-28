@@ -108,6 +108,16 @@ describe("ConnectionStore: several keys, the hint and the check (D-471, D-472)",
     expect(s.get("cerebras")?.hasKey).toBe(true);
     expect(s.upstreams()).toEqual({});
   });
+  it("D-803: llama.cpp without a key is a keyless local upstream; with one (a shared llama-server) it sends Bearer", () => {
+    const s = new ConnectionStore(home(), kek);
+    s.put({ id: "llamacpp", provider: "llamacpp", label: "llama.cpp", baseUrl: "http://127.0.0.1:8080", models: ["qwen3.6-35b-a3b"], defaultModel: "qwen3.6-35b-a3b" });
+    s.put({ id: "hermes", provider: "llamacpp", label: "Hermes", baseUrl: "http://127.0.0.1:18434", models: ["Qwen3.6-35B-A3B-UD-Q4_K_M"], defaultModel: "Qwen3.6-35B-A3B-UD-Q4_K_M" }, KEY);
+    const free = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    expect(s.upstreams()).toEqual({
+      llamacpp: { wire: "anthropic", url: "http://host.docker.internal:8080", auth: "none", key: "", models: ["qwen3.6-35b-a3b"], prices: { "qwen3.6-35b-a3b": free }, local: true },
+      hermes: { wire: "anthropic", url: "http://host.docker.internal:18434", auth: "bearer", key: KEY, models: ["Qwen3.6-35B-A3B-UD-Q4_K_M"], prices: { "Qwen3.6-35B-A3B-UD-Q4_K_M": free }, local: true },
+    });
+  });
   it("Azure goes through the proxy with its api-key header", () => {
     const s = new ConnectionStore(home(), kek);
     s.put({ id: "azure", provider: "azure", label: "Azure", baseUrl: "https://acme.openai.azure.com/openai", models: ["gpt-5"], defaultModel: "gpt-5" }, KEY);

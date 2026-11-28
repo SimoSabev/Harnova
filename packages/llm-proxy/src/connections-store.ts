@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { Connection, KeyCheckState, ModelsBody, PROVIDERS, Preferences, Wire, keyHint, priceOf, upstreamUrl } from "@mandat/contract";
+import { Connection, KeyCheckState, ModelsBody, PROVIDERS, Preferences, Wire, keyHint, keyIsOptional, priceOf, upstreamUrl } from "@mandat/contract";
 import type { ProxyUpstream } from "@mandat/contract";
 import { FileKeyStore } from "./envelope.js";
 import type { KeyProvider } from "./envelope.js";
@@ -120,14 +120,17 @@ export class ConnectionStore {
       const wire = Wire.safeParse(info.wire);
       if (!wire.success || info.auth === "aws" || info.auth === "gcp") continue;
       const u = upstreamUrl(c.baseUrl ?? info.baseUrl ?? "");
-      const key = info.auth === "none" ? "" : this.keys().get(keyName(c));
+      const sealed = info.auth === "none" ? "" : this.keys().get(keyName(c));
+      // D-803: a local server with an optional key and none saved is reached without one
+      const auth: ProxyUpstream["auth"] = keyIsOptional(c.provider) && (sealed === null || sealed === "") ? "none" : info.auth;
+      const key = auth === "none" ? "" : sealed;
       if (!u.ok || key === null) continue;
       const prices: ProxyUpstream["prices"] = {};
       for (const m of c.models) {
         const p = priceOf(c.provider, m);
         if (p) prices[m] = p;
       }
-      out[c.id] = { wire: wire.data, url: u.url, auth: info.auth, key, models: [...c.models], prices, ...(info.kind === "local" ? { local: true } : {}) };
+      out[c.id] = { wire: wire.data, url: u.url, auth, key, models: [...c.models], prices, ...(info.kind === "local" ? { local: true } : {}) };
     }
     return out;
   }
