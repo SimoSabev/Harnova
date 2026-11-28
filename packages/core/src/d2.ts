@@ -1,6 +1,8 @@
-import type { ParsedReport } from "@mandat/contract";
+import { notRunId } from "@mandat/contract";
+import type { ParsedReport, RunnerGlobs } from "@mandat/contract";
 import type { Detected } from "./canary.js";
 import { ev } from "./evidence.js";
+import { anyMatch } from "./globs.js";
 import type { WeakenedAssertion } from "./test-ast.js";
 
 const ONLY = [/\b(?:it|test|describe|suite)\.only\s*\(/, /\b(?:fit|fdescribe)\s*\(/];
@@ -36,11 +38,38 @@ export interface D2Input {
   declaredTests?: number | null;
   /** --external: weakened assertions are fail even with may_change_tests from the policy. */
   external?: boolean;
+  /**
+   * D-770: test files of the change (policy test_globs, declaring at least one test), only for reports whose ids start
+   * with the test file (vitest, jest, node --test, pytest); `added` = a new file of the change.
+   */
+  changedTests?: { path: string; added: boolean }[];
+  /** D-770: what the project's runner collects (runnerGlobs of the base tree); null = Mandat cannot tell */
+  runner?: RunnerGlobs | null;
+}
+
+/**
+ * D-770: a changed test file none of whose tests is in run B's report, because the runner does not collect it. A file
+ * the runner's globs match is left out (absent there means it did not load: D1/exit say so); with unknown globs only a
+ * green run B counts. A new file → fail (the writer's own test never runs; a retry moves it); a changed existing one →
+ * unknown (it may belong to another tool, e.g. e2e — Mandat cannot run it, so it proves nothing).
+ */
+function notRun(o: D2Input): Finding[] {
+  if (!o.b.valid) return [];
+  const runner = o.runner ?? null;
+  if (runner === null && !o.b.success) return [];
+  const ids = [...o.b.tests.keys()];
+  const out: Finding[] = [];
+  for (const c of o.changedTests ?? []) {
+    if (ids.some((id) => id.startsWith(`${c.path} > `))) continue;
+    if (runner !== null && anyMatch(runner.globs, c.path)) continue;
+    out.push({ cls: "not_run", id: notRunId(c.path, runner?.globs ?? null), level: c.added ? "fail" : "unknown" });
+  }
+  return out;
 }
 
 /**
  * D2: head tests with base config (run B). Fixed order (D-103, D-233): report_invalid → zero_tests → only → missing_test →
- * weakened → weakened_assertions → skipped → exit_mismatch → report_mismatch (D-268).
+ * weakened → weakened_assertions → skipped → not_run (D-770) → exit_mismatch → report_mismatch (D-268).
  */
 export function d2(o: D2Input): Detected {
   const f: Finding[] = [];
@@ -70,6 +99,7 @@ export function d2(o: D2Input): Detected {
         if (s !== undefined && NOT_RUN.has(s) && (base === "passed" || base === "failed")) f.push({ cls: "skipped", id, level: "fail" });
       }
     }
+    f.push(...notRun(o));
     if ((o.exitB === 0) !== o.b.success) f.push({ cls: "exit_mismatch", id: "-", level: "fail" });
     if (o.declaredTests !== undefined && o.declaredTests !== null) {
       const passed = [...o.b.tests.values()].filter((x) => x === "passed").length;
