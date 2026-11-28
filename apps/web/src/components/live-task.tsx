@@ -8,7 +8,7 @@ import type { ChatItem, Feed, FeedCheck, ToolIcon } from "../lib/chat";
 import { errorText, postJson } from "../lib/client/api";
 import { causeLine, noticeLine, outcomeTone, phaseLine, statusOf } from "../lib/status";
 import type { Tone } from "../lib/status";
-import { reasonText } from "../lib/verdict-view";
+import { reasonText, shownCauses } from "../lib/verdict-view";
 import { splitDiff } from "../lib/diff-view";
 import { AskCards } from "./ask-cards";
 import type { AskView } from "./ask-cards";
@@ -157,7 +157,7 @@ export function LiveTask({ id, initial, canAct, agentName, view, shots, details,
   const selfNote = [...notes].reverse().find((n) => n.kind === "self");
   const selfCount = notes.filter((n) => n.kind === "self").length;
   const waitingYou = s.key === "review" || s.key === "unknown";
-  const failed = view.evidence.filter((e) => e.status === "fail" || e.status === "unknown");
+  const failed = shownCauses(view.evidence.filter((e) => e.status === "fail" || e.status === "unknown"));
   const cause = causeLine(task.wait_reason, task.agent, t.lang);
   const reply = s.key === "answered" ? lastReply(items) : null;
 
