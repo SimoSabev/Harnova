@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ResearchReport, TraceEvent } from "@mandat/contract";
 import { demoEnv } from "@mandat/research";
@@ -158,6 +161,24 @@ describe("mandat research (D-409)", () => {
     expect(await researchEngine(t.io, docker, "status", { health: async () => true })).toBe(0);
     expect(await researchEngine(t.io, docker, "stop")).toBe(0);
     expect(await researchEngine(t.io, docker, "status")).toBe(1);
+  });
+  // live test 28.11.2026: in the installed app the settings are inside /Applications/Harnova.app, which Docker Desktop
+  // does not share, so the container was created and never started. With a home they are copied there and mounted.
+  it("engine: with a home, the settings are copied there and mounted from there", async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "mandat-searxng-"));
+    const calls: string[][] = [];
+    const docker: DockerRunner = {
+      run: async (args, o) => {
+        calls.push(args);
+        if (args[0] === "inspect") o.onStdout?.(Buffer.from(""));
+        return { exitCode: args[0] === "inspect" ? 1 : 0, timedOut: false } as Awaited<ReturnType<DockerRunner["run"]>>;
+      },
+    };
+    expect(await researchEngine(io().io, docker, "start", { health: async () => true, home })).toBe(0);
+    const copied = path.join(home, "searxng", "settings.yml");
+    expect(existsSync(copied)).toBe(true);
+    const run = calls.find((c) => c[0] === "run")!;
+    expect(run).toContain(`${copied}:/etc/searxng/settings.yml:ro`);
   });
 });
 

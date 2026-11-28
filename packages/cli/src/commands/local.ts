@@ -414,7 +414,7 @@ export async function localCommand(io: Io, o: { home: string; dbPort: number; si
   // `pnpm local` builds first (pnpm build); the production server is faster than `next dev` and has no dev overlay.
   const web = spawn(process.execPath, localWebArgs(localWebBin(repoRoot)), { cwd: path.join(repoRoot, "apps/web"), env, stdio: ["ignore", "ignore", "inherit"] });
   // live test 28.11: the research engine in the background; its lines go to stderr (stdout carries the banner)
-  if (startsResearchEngine(io.env)) void researchEngine({ ...io, stdout: (l: string) => io.stderr(`research engine: ${l}`) }, realDeps().docker, "start").catch(() => 3);
+  if (startsResearchEngine(io.env)) void researchEngine({ ...io, stdout: (l: string) => io.stderr(`research engine: ${l}`) }, realDeps().docker, "start", { home: o.home }).catch(() => 3);
   const stop = new AbortController();
   const onSig = () => stop.abort();
   process.once("SIGINT", onSig);

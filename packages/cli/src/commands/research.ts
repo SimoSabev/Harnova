@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { ACCOUNT_NOT_RESPONDING, MandatError, ResearchRequest, TraceEvent, subscriptionLimitError } from "@mandat/contract";
@@ -210,7 +210,7 @@ export async function researchAsk(io: Io, o: { db: Pick<Db, "query">; org: strin
 }
 
 /** `mandat research engine start|stop|status`: Mandat's own metasearch (SearXNG on 127.0.0.1, D-407) */
-export async function researchEngine(io: Io, docker: DockerRunner, action: "start" | "stop" | "status", o: { port?: number; health?: (url: string) => Promise<boolean> } = {}): Promise<number> {
+export async function researchEngine(io: Io, docker: DockerRunner, action: "start" | "stop" | "status", o: { port?: number; health?: (url: string) => Promise<boolean>; /** live test 28.11: the harness home; the settings are mounted from a copy there */ home?: string } = {}): Promise<number> {
   const port = o.port ?? 8888;
   const health = o.health ?? (async (url: string) => fetch(url, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false));
   const state = (await dockerText(docker, ["inspect", "-f", "{{.State.Running}}", SEARXNG_NAME])).stdout.trim();
@@ -230,7 +230,14 @@ export async function researchEngine(io: Io, docker: DockerRunner, action: "star
   }
   if (state !== "") await dockerText(docker, ["rm", "-f", SEARXNG_NAME], 60_000);
   await ensureUpstreamNetwork(docker);
-  const r = await docker.run(buildSearxngArgs({ settings: path.join(repoRoot, "docker", "searxng", "settings.yml"), port }), { env: { SEARXNG_SECRET: randomBytes(24).toString("hex") }, stdin: "closed", timeoutMs: 300_000 });
+  // live test 28.11: Docker Desktop shares /Users but not /Applications, where the installed app keeps the settings
+  const bundled = path.join(repoRoot, "docker", "searxng", "settings.yml");
+  const settings = o.home ? path.join(o.home, "searxng", "settings.yml") : bundled;
+  if (o.home) {
+    mkdirSync(path.dirname(settings), { recursive: true });
+    copyFileSync(bundled, settings);
+  }
+  const r = await docker.run(buildSearxngArgs({ settings, port }), { env: { SEARXNG_SECRET: randomBytes(24).toString("hex") }, stdin: "closed", timeoutMs: 300_000 });
   if (r.exitCode !== 0) {
     io.stderr("cannot start SearXNG (is Docker running? the first start pulls the image)\n");
     return 3;
