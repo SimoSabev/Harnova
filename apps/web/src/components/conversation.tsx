@@ -384,7 +384,7 @@ export function ChatThread({ chat, onRetry, onNew, busy, canApprove = false, onA
   const retryable = chat.row.status === "overloaded" || chat.row.status === "failed" || chat.row.status === "limit";
   return (
     // D-715: on a phone the page scrolls, so the thread is no scroll box there — the seal's decision bar sticks to the screen
-    <div className="relative min-h-0 flex-1 space-y-4 overflow-y-auto py-5 pr-1 max-lg:overflow-y-visible" aria-live="polite" aria-relevant="additions">
+    <div className="relative min-h-0 flex-1 space-y-4 overflow-y-auto pb-16 pt-5 pr-1 max-lg:overflow-y-visible" aria-live="polite" aria-relevant="additions">
       {/* D-599: the path of the task (the strap), above the conversation; not for the interview of a whole project */}
       {chat.row.purpose === "task" && (
         <div className="relative z-10 -mt-5 border-b border-line bg-canvas pb-3 pt-5 lg:sticky lg:-top-5">
