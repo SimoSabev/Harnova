@@ -55,13 +55,13 @@ export function Swarm({ swarm, t }: { swarm: { id: string; tone: Tone; label: st
 
 type P = ProjectSummary<OverviewTask & { reasons?: string[] }>;
 
-function ItemLine({ t: task, tr, stacked = false }: { t: P["items"][number]; tr: T; stacked?: boolean }) {
+function ItemLine({ t: task, tr, stacked = false, name }: { t: P["items"][number]; tr: T; stacked?: boolean; /** D-785: the agent as the box names it */ name?: (id: string) => string }) {
   return (
     <li>
       <Link href={taskHref(task.id)} className={`flex gap-2 rounded-lg border border-line bg-canvas px-3 py-2 transition hover:border-line-strong ${stacked ? "flex-col-reverse items-start" : "items-center gap-3"}`}>
         <span className="min-w-0 w-full flex-1">
           <span className="block truncate text-sm">{task.text}</span>
-          <span className="block text-xs text-mute">{agentLabel(task.agent, tr.lang)} · {ago(task.updated_at, new Date(), tr.lang)}</span>
+          <span className="block text-xs text-mute">{(name ?? ((id: string) => agentLabel(id, tr.lang)))(task.agent)} · {ago(task.updated_at, new Date(), tr.lang)}</span>
         </span>
         <StatusBadge tone={task.status.tone} label={task.status.label} />
       </Link>
@@ -69,7 +69,7 @@ function ItemLine({ t: task, tr, stacked = false }: { t: P["items"][number]; tr:
   );
 }
 
-export function ProjectTiles({ projects, t }: { projects: P[]; t: T }) {
+export function ProjectTiles({ projects, t, name }: { projects: P[]; t: T; /** D-785: the agent as the box names it */ name?: (id: string) => string }) {
   return (
     <ul className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {projects.map((p) => (
@@ -80,7 +80,7 @@ export function ProjectTiles({ projects, t }: { projects: P[]; t: T }) {
             <span className="ml-auto truncate font-mono text-[11px] text-mute">{p.full_name}</span>
           </Link>
           <p className={`font-display text-xl font-semibold ${HEALTH[p.health].text}`}>{p.word}</p>
-          {p.items.length > 0 && <ul className="space-y-1.5">{p.items.slice(0, 2).map((x) => <ItemLine key={x.id} t={x} tr={t} />)}</ul>}
+          {p.items.length > 0 && <ul className="space-y-1.5">{p.items.slice(0, 2).map((x) => <ItemLine key={x.id} t={x} tr={t} {...(name ? { name } : {})} />)}</ul>}
           <p className="mt-auto flex gap-3 font-mono text-[11px] text-mute"><span>{t("tile.active", { n: p.active })}</span><span>{t("tile.waiting", { n: p.waiting })}</span><span>{t("tile.done24h", { n: p.done24h })}</span></p>
         </li>
       ))}
@@ -88,7 +88,7 @@ export function ProjectTiles({ projects, t }: { projects: P[]; t: T }) {
   );
 }
 
-export function ProjectColumns({ projects, t }: { projects: P[]; t: T }) {
+export function ProjectColumns({ projects, t, name }: { projects: P[]; t: T; /** D-785: the agent as the box names it */ name?: (id: string) => string }) {
   return (
     <div className="mt-6 flex snap-x gap-3 overflow-x-auto pb-4">
       {projects.map((p) => (
@@ -98,7 +98,7 @@ export function ProjectColumns({ projects, t }: { projects: P[]; t: T }) {
             <span className="font-display text-sm font-semibold">{p.name}</span>
             <span className={`ml-auto text-xs ${HEALTH[p.health].text}`}>{p.word}</span>
           </h2>
-          {p.items.length === 0 ? <p className="px-1 py-2 text-xs text-mute">{t("tile.nothing", { n: p.done24h })}</p> : <ul className="space-y-1.5">{p.items.map((x) => <ItemLine key={x.id} t={x} tr={t} stacked />)}</ul>}
+          {p.items.length === 0 ? <p className="px-1 py-2 text-xs text-mute">{t("tile.nothing", { n: p.done24h })}</p> : <ul className="space-y-1.5">{p.items.map((x) => <ItemLine key={x.id} t={x} tr={t} stacked {...(name ? { name } : {})} />)}</ul>}
           <Link href="/" className="mt-auto rounded-lg border border-dashed border-line-strong px-3 py-2 text-center text-xs text-mute hover:text-ink">{t("tile.addTask")}</Link>
         </section>
       ))}

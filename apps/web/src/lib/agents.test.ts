@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENTS, AGENT_IDS, agentChoices, agentHint, agentLabel, apiKeyUse, switchTargets, taskAgents } from "./agents";
+import { AGENTS, AGENT_IDS, agentChoices, agentHint, agentLabel, agentName, apiKeyUse, switchTargets, taskAgents } from "./agents";
 import type { Connection } from "@mandat/contract";
 import { CreateTaskBody } from "./server/actions";
 
@@ -130,5 +130,14 @@ describe("switchTargets (D-628)", () => {
     expect(switchTargets(agents, "claude@lichno", now).map((x) => x.id)).toEqual(["claude@lichno-2", "claude@old", "codex"]);
     expect(switchTargets(agents, "claude@lichno-2", now).map((x) => x.id)).toEqual(["claude@old", "codex"]);
     expect(switchTargets([a("claude@lichno")], "claude@lichno", now)).toEqual([]);
+  });
+});
+
+describe("agentName: one name for an agent on every page (live test 27.11.2026, D-785)", () => {
+  it("the name the box shows (the account's email), else the plain name", () => {
+    const agents = taskAgents({ accounts: [{ agent: "claude@lichno-2", loggedIn: true, email: "s@shop.example" }], keys: [], connections: [], demo: false, preferred: null }, "en");
+    expect(agentName("claude@lichno-2", agents, "en")).toBe(agents[0]?.label);
+    expect(agentName("claude@lichno-2", agents, "en")).toContain("s@shop.example");
+    expect(agentName("claude@gone", agents, "en")).toBe(agentLabel("claude@gone", "en"));
   });
 });

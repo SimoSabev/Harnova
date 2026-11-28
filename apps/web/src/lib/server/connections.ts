@@ -1,6 +1,6 @@
 import type { Connection, DetectReply, Preferences } from "@mandat/contract";
 import type { Lang } from "../../i18n/t";
-import { taskAgents } from "../agents";
+import { agentName, taskAgents } from "../agents";
 import type { TaskAgent } from "../agents";
 import { controlKeys } from "./keys";
 
@@ -26,6 +26,12 @@ export async function agentsView(lang: Lang, env: Record<string, string | undefi
   const taken = new Set(accounts.map((a) => a.name));
   const accountName = ["lichno", "moy", "main", "work"].find((n) => !taken.has(n)) ?? `acct-${taken.size + 1}`;
   return { local: true, agents, connections, prefs, accountName };
+}
+
+/** D-785: the agent's one name on every page (the account's email, as the box shows it), read once per page */
+export async function agentNamer(lang: Lang, env: Record<string, string | undefined> = process.env): Promise<(id: string) => string> {
+  const v = await agentsView(lang, env).catch(() => null);
+  return (id) => agentName(id, v?.agents ?? [], lang);
 }
 
 export async function detectLocal(env: Record<string, string | undefined> = process.env): Promise<DetectReply | null> {
