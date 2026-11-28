@@ -7031,3 +7031,18 @@ Anthropic web search се включва само ако проксито дър
 Защо: D-741 казва, че само VERIFIED расте доверието. Днес задача с UNKNOWN не може да се одобри (няма клон; това е отделна
 задача), но предпазителят трябва да е на мястото, преди да може.
 Тестове: worker daemon.test.ts (+1). Статус: решено от кодера.
+
+## D-791 Задача, която мина с бележка, се одобрява с едно докосване (D-740 за единична задача, в рамките на D-741; жив тест 28.11.2026, находка 5)
+Решение: UNKNOWN, чиито причини са само оцелели мутанти (`sealPolicy` = clean) и има поне един ред за бележката
+(`untestedOf`), е `notedUnknown` (core). В локален проект такава задача получава клона си в огледалото и `head_sha`
+(`decideDelivery` с `noted` дава `branch_only` на всяко ниво, никога PR, който се слива сам). Задачата чака с
+`wait_reason = 'noted'`, без втори фактор. Уебът показва статус „Passed, with a note“: „N changed line(s) are not
+checked by any test (path:line from → to)“, обяснение и бутони Approve / Reject до Run again. Одобрението минава през
+`approve_changeset` → `approval_check` → `applyApprovedLocal`: сливане в main на копието и затваряне; стълбата получава
+`neutral` (D-790). Текстът на `D11:survived` вече казва, че при еквивалентна промяна тест е невъзможен и човек може да
+одобри. Всяко друго UNKNOWN и GitHub проект остават както преди (hold без клон, само Run again).
+`autoApply` остава само за VERIFIED (D-741).
+Защо: задачата formatWeight(grams) на local/bakery-shop спря на UNKNOWN само заради еквивалентен мутант в
+src/format.ts:11 (`<` → `<=`). Никой тест не може да го убие, а единственият бутон беше Run again — задънена улица.
+Тестове: core gate-level.test.ts (+2), contract explain.test.ts (+1), worker daemon.test.ts (+4), web status.test.ts (+3).
+Статус: решено от кодера.
