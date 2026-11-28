@@ -172,6 +172,13 @@ export function showChat<C extends { conversation: { phase: string }; job?: unkn
   return chat.conversation.phase === "conversation" || chat.job ? chat : null;
 }
 
+/** live test 28.11: the account the task box starts with — an open conversation's own, else the first one that is not
+ * out of its subscription limit (D-612), else the first */
+export function boxAgent(agents: readonly { id: string; limitedUntil?: string | null | undefined }[], chatAgent: string | null | undefined): string {
+  if (chatAgent && agents.some((a) => a.id === chatAgent)) return chatAgent;
+  return (agents.find((a) => !a.limitedUntil) ?? agents[0])?.id ?? "";
+}
+
 /** The project the task box shows: an open conversation's own project (live run 20.11), else the first one. */
 export function boxRepo(projects: readonly { id: string }[], chatRepo: string | null | undefined): string {
   return chatRepo && projects.some((p) => p.id === chatRepo) ? chatRepo : (projects[0]?.id ?? "");

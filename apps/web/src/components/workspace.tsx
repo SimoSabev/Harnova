@@ -13,7 +13,7 @@ import { cleanTitle } from "../lib/task-groups";
 import { AgentNames, whenShort } from "./agent-names";
 import { InterviewStep } from "./interview-step";
 import { openQuestions } from "../lib/interview";
-import { NEW_PROJECT, boxRepo, canStartWork, carryText, listStale, projectChoices, sendsOnEnter, shouldBring, withAdded } from "../lib/chat";
+import { NEW_PROJECT, boxAgent, boxRepo, canStartWork, carryText, listStale, projectChoices, sendsOnEnter, shouldBring, withAdded } from "../lib/chat";
 import { byProject } from "../lib/task-list";
 import { AddProject } from "./local-access";
 import type { AddedProject } from "./add-project-form";
@@ -136,9 +136,9 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
   const router = useRouter();
   const [text, setText] = useState(initialText);
   const chatAgent = initialChat?.conversation.agent;
-  const [agent, setAgent] = useState(chatAgent && agents.some((a) => a.id === chatAgent) ? chatAgent : (agents[0]?.id ?? ""));
+  const [agent, setAgent] = useState(() => boxAgent(agents, chatAgent));
   // D-393: the remembered model of the default agent, else the agent's own default; changed per task here
-  const [model, setModel] = useState<string | null>(initialChat?.conversation.model ?? preferredModel ?? agents[0]?.defaultModel ?? null);
+  const [model, setModel] = useState<string | null>(() => initialChat?.conversation.model ?? (agent === agents[0]?.id ? preferredModel : null) ?? agents.find((a) => a.id === agent)?.defaultModel ?? null);
   const current = agents.find((a) => a.id === agent);
   const pickAgent = (id: string) => {
     setAgent(id);

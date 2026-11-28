@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxRepo, canStartWork, carryText, chatItems, listStale, NEW_PROJECT, projectChoices, withAdded, sendsOnEnter, lastReply, liveStatusOf, showChat, stopOf, toolIcon, usageOf, whyOf } from "./chat";
+import { boxAgent, boxRepo, canStartWork, carryText, chatItems, listStale, NEW_PROJECT, projectChoices, withAdded, sendsOnEnter, lastReply, liveStatusOf, showChat, stopOf, toolIcon, usageOf, whyOf } from "./chat";
 
 const L = (seq: number, kind: string, text: string, at = `2026-10-23T10:00:${String(seq).padStart(2, "0")}Z`) => ({ seq, kind, text, at });
 
@@ -251,5 +251,19 @@ describe("listStale: the left list is read again when a conversation appears or 
     expect(listStale({ id: "c_1", status: "idle" }, { id: "c_1", status: "idle" })).toBe(false);
     // "New conversation" empties the thread: the list stays (a refresh would drop the text carried into the box)
     expect(listStale({ id: "c_1", status: "failed" }, null)).toBe(false);
+  });
+});
+
+// live test 28.11.2026: the default account was out of its week and the new box still chose it first
+describe("boxAgent: the account the task box starts with", () => {
+  const a = (id: string, limitedUntil: string | null = null) => ({ id, limitedUntil });
+  it("an open conversation keeps its own account", () => {
+    expect(boxAgent([a("x", "2099-01-01T00:00:00Z"), a("y")], "x")).toBe("x");
+  });
+  it("the first account that is not out of its limit, else the first", () => {
+    expect(boxAgent([a("x", "2099-01-01T00:00:00Z"), a("y")], null)).toBe("y");
+    expect(boxAgent([a("x"), a("y")], null)).toBe("x");
+    expect(boxAgent([a("x", "2099-01-01T00:00:00Z")], "gone")).toBe("x");
+    expect(boxAgent([], null)).toBe("");
   });
 });
