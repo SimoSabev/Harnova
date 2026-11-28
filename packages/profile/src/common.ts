@@ -1,4 +1,5 @@
-import type { HarnessProfile, ToolRule } from "@mandat/contract";
+import { exampleTestPath } from "@mandat/contract";
+import type { HarnessProfile, RunnerGlobs, ToolRule } from "@mandat/contract";
 import { plainCheck } from "./checks.js";
 
 export interface CompileCtx {
@@ -9,6 +10,8 @@ export interface CompileCtx {
   skills?: Record<string, string>;
   /** D-707/D-713: whose run this is — the oracle's writer gets no "make typecheck pass" (its tests must stay red) */
   role?: "writer" | "oracle";
+  /** D-770: what the project's test runner collects (read from the base tree's test config); null/absent = unknown */
+  testRunner?: RunnerGlobs | null;
 }
 export const HARNESS_DIR = "/m/in/harness";
 export const HOOKS = "/opt/mandat/hooks";
@@ -26,7 +29,7 @@ export function policyJson(p: HarnessProfile, ctx: CompileCtx): string {
 }
 
 /** Layer B (+ the definition of done from G) as plain instructions for any agent. */
-export function instructions(p: HarnessProfile, role: CompileCtx["role"] = "writer"): string {
+export function instructions(p: HarnessProfile, role: CompileCtx["role"] = "writer", runner: RunnerGlobs | null = null): string {
   const b = p.layers.b;
   const out: string[] = ["# Project instructions (from the harness profile; the repo's own instruction files are not read)", ""];
   if (b.summary) out.push(b.summary, "");
@@ -41,8 +44,11 @@ export function instructions(p: HarnessProfile, role: CompileCtx["role"] = "writ
   const writer = role !== "oracle";
   const typecheck = writer && b.commands.typecheck && plainCheck(b.commands.typecheck) && !b.commands.typecheck.includes("{") ? b.commands.typecheck : null;
   const lint = writer && b.commands.lint && plainCheck(b.commands.lint) ? b.commands.lint.replace(/\{[a-z_]+\}/g, "<the files you changed>") : null;
+  // D-770 (live test 27.11.2026): a writer's correct test in src/format.test.ts never ran (vitest ran tests/**/*.spec.ts)
+  const where = runnerLine(runner);
+  if (where && !cmds.length) out.push("## Tests", where, "");
   if (cmds.length) {
-    out.push("## Running the checks", ...(test ? [`- Run \`${test}\` before you finish and make it pass.`] : []));
+    out.push("## Running the checks", ...(test ? [`- Run \`${test}\` before you finish and make it pass.`] : []), ...(where ? [where] : []));
     if (typecheck) out.push(`- Run \`${typecheck}\` before you finish and make it pass.`);
     if (lint) out.push(`- Run \`${lint}\` before you finish and fix what it reports.`);
     if (typecheck || lint) out.push("- Mandat's final check runs these too. A failure that is already there without your change is not yours: leave unrelated files alone.");
@@ -56,6 +62,14 @@ export function instructions(p: HarnessProfile, role: CompileCtx["role"] = "writ
   const dod = Object.entries(p.layers.g.definition_of_done);
   if (dod.length) out.push("## Definition of done", ...dod.flatMap(([t, xs]) => (xs ?? []).map((x) => `- ${t}: ${x}`)), "");
   return out.join("\n");
+}
+
+/** D-770: where new tests go, as the runner's own globs (and one example path when a glob is simple) */
+function runnerLine(r: RunnerGlobs | null): string | null {
+  if (r === null || r.globs.length === 0) return null;
+  const globs = r.globs.slice(0, 6).map((g) => `\`${g.replace(/`/g, "")}\``).join(", ");
+  const ex = exampleTestPath("example", r.globs);
+  return `- New test files go where the project's test runner finds them: ${globs}${ex ? ` (e.g. \`${ex}\`)` : ""}. A test file outside these patterns never runs, and Mandat's check fails the change.`;
 }
 
 export const HARNESS_ALWAYS = [
