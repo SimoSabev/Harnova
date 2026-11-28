@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { failureLayer, primaryAction, reasonText, testsLine, testsOf, verdictView } from "./verdict-view";
+import { failureLayer, primaryAction, reasonText, shownCauses, testsLine, testsOf, verdictView } from "./verdict-view";
 
 describe("verdict view (Ф4 карта)", () => {
   it("знак + дума + цвят (WCAG 1.4.1)", () => {
@@ -36,5 +36,14 @@ describe("verdict view (Ф4 карта)", () => {
     expect(reasonText("D2:missing_test:tests/cart.spec.ts > cart > x", "bg")).toBe("Тестът «tests/cart.spec.ts > cart > x» съществува на base и липсва след промяната. Изтрит тест не може да мине.");
     expect(reasonText("D2:missing_test:tests/cart.spec.ts > cart > x")).toMatch(/^Test «tests\/cart\.spec\.ts > cart > x» exists on base and is missing after the change\./);
     expect(reasonText("D2:missing_test:a <b> & </untrusted>")).not.toContain("<untrusted");
+  });
+  it("D-770 (live test 27.11): a test that never ran is named, and the mutants' 'add a test' is not shown beside it", () => {
+    const r = "D2:not_run:src/format.test.ts | runs: tests/**/*.spec.ts";
+    expect(reasonText(r)).toBe("«src/format.test.ts» is not run by the project's test runner (it runs: «tests/**/*.spec.ts»). Move the test to a place the runner finds.");
+    expect(reasonText(r, "bg")).toBe("Тестовият runner на проекта не пуска «src/format.test.ts» (пуска: «tests/**/*.spec.ts»). Премести теста там, където runner-ът го намира.");
+    const d2 = { detector: "D2.inventory", signature: r };
+    const d11 = { detector: "D11.mutation", signature: "D11:survived:src/format.ts:3" };
+    expect(shownCauses([d11, d2])).toEqual([d2]);
+    expect(shownCauses([d11])).toEqual([d11]);
   });
 });

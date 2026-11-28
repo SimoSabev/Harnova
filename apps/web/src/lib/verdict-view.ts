@@ -65,3 +65,12 @@ export function testsOf(t: { a_passed: number | null; a_total: number | null; in
   const b = t.inv_after !== null && t.inv_before !== null ? { passed: Math.min(t.inv_after, t.inv_before), total: t.inv_before } : null;
   return testsLine({ a, b, inventory: t.inv_before !== null || t.inv_after !== null ? { before: t.inv_before, after: t.inv_after } : null }, lang);
 }
+
+/**
+ * D-770 (live test 27.11.2026): when the change's own test never ran (D2:not_run), the surviving mutants follow from
+ * that, and their sentence ("add a test") names the wrong cause — the test is there, it is just not collected.
+ */
+export function shownCauses<T extends { detector: string; signature?: string | null | undefined }>(list: readonly T[]): T[] {
+  const notRun = list.some((e) => e.signature?.startsWith("D2:not_run:") === true);
+  return notRun ? list.filter((e) => !(e.detector === "D11.mutation" && e.signature?.startsWith("D11:survived:") === true)) : [...list];
+}

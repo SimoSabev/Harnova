@@ -32,7 +32,7 @@ import { mintTaskToken } from "@mandat/llm-proxy";
 import { createRedactor } from "@mandat/redaction";
 import { PROFILE_PERSISTENCE, buildProfileArgs, compareVersions, dockerText, parseScrubOutput, ensureUpstreamNetwork, imageTags, langImageTag, names, probeIpv6, profileVolume, realDockerRunner, sweepOrphans, uiImageTag } from "@mandat/sandbox";
 import type { DockerRunner } from "@mandat/sandbox";
-import { RunWriter, VerifyInfraError, acquireRunLock, checksFromCommands, hostConfig, infraUserFor, oracleFromChange, readGateLog, runSandbox, safeReadVolume, startRunGate, verifyTrees } from "@mandat/verify";
+import { RunWriter, VerifyInfraError, acquireRunLock, checksFromCommands, hostConfig, infraUserFor, oracleFromChange, readGateLog, runSandbox, runnerGlobsOf, safeReadVolume, startRunGate, verifyTrees } from "@mandat/verify";
 import type { HiddenTests, OracleChangeResult, RunGate, UiCheck, runTestProcedure } from "@mandat/verify";
 import { duArgs, overDisk, parseDuKb, runDiskLimitMb } from "./disk-watch.js";
 
@@ -413,9 +413,10 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
           const base = target;
           const granted = i.grantOnce ?? [];
           const prof = granted.length > 0 ? { ...i.profile, layers: { ...i.profile.layers, c: grantOnce(i.profile.layers.c, granted) } } : i.profile;
+          // D-770: the instructions say where new tests go (what the base tree's test config collects)
           // E8e (D-354): skills are materialized only when their text has the hash the profile was approved with
           const sk = skillTexts(prof.layers.e.skills, { ...(i.catalogSkills ?? {}), ...Object.fromEntries(scanSkills(baseDir).filter((k) => k.blocked === null).map((k) => [k.name, k.text])) });
-          const m = compileProfile({ ...prof, profile_hash: granted.length > 0 ? profileHash(prof.layers) : prof.profile_hash }, target, { runId, subjects: [`agent:${base}`, ...(i.subjects ?? [])], skills: sk.texts, role: i.oracle ? "oracle" : "writer" });
+          const m = compileProfile({ ...prof, profile_hash: granted.length > 0 ? profileHash(prof.layers) : prof.profile_hash }, target, { runId, subjects: [`agent:${base}`, ...(i.subjects ?? [])], skills: sk.texts, role: i.oracle ? "oracle" : "writer", testRunner: runnerGlobsOf(baseDir, contract.repo_config.tests.format) });
           harness = { target, argv: m.argv, env: m.env, hash: await seedHarness(sctx, vol, m.files), enforced: m.enforced_by_harness, unsupported: [...m.unsupported, ...sk.dropped], files: m.files, granted };
           if (target === "codex") {
             const cp = await runSandbox(sctx, { role: "seed", volume: vol, network: "none", env: { phase: "none" }, cmd: ["sh", "-c", "mkdir -p /m/codex-home && cp -R /m/in/harness/codex/. /m/codex-home/ && chmod -R u+w /m/codex-home"], timeoutMs: 60_000 });

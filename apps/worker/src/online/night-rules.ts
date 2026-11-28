@@ -1,3 +1,5 @@
+import { exampleTestPath, parseNotRunId } from "@mandat/contract";
+
 // v5 E9а (2.4 / D-320): the rules of the night shift as pure functions. A verdict decides retry, park or done; a parked
 // task gets a question in human words with a deterministic proposal by the class of its reason (never the agent's text
 // as the proposal itself); the shift goes on with the next task.
@@ -22,10 +24,27 @@ const after = (reasons: string[], prefix: string): string | null => {
   const r = reasons.find((x) => x.startsWith(prefix));
   return r === undefined ? null : r.slice(prefix.length);
 };
+/**
+ * D-770: a test file of the change that the project's runner never collects (D2:not_run): where it is, what the runner
+ * runs and one path it would find. The survived mutants then follow from it, so this comes before their "add a test".
+ */
+export function notRunNote(reasons: string[]): string | null {
+  const id = after(reasons, "D2:not_run:");
+  if (id === null) return null;
+  const { file, runs } = parseNotRunId(id);
+  const code = (x: string) => `\`${x.replace(/`/g, "'")}\``;
+  if (runs === null) return `Your test ${code(file)} is not run by the project's test runner. Move it where the runner finds it (see its test config); a test file outside it never runs.`;
+  const globs = runs.split(", ");
+  const ex = exampleTestPath(file, globs);
+  return `Your test ${code(file)} is not run by the project's test runner (it runs: ${globs.map(code).join(", ")}). Move it where the runner finds it${ex ? `, e.g. ${code(ex)}` : ""}; a test file outside these patterns never runs.`;
+}
+
 /** the first class with a rule decides (tests before the contract); the text is fixed per class (the reason's detail in code style) */
 export function proposalFor(reasons: string[]): string {
   const missing = after(reasons, "D2:missing_test:");
   if (missing !== null) return `Restore the test \`${missing}\`, or run the task as a feature that may change tests.`;
+  const notRun = notRunNote(reasons);
+  if (notRun !== null) return notRun;
   const weak = after(reasons, "D2:weakened_assertions:");
   if (weak !== null) return `Keep the assertions of \`${weak}\`; if the expectation really changed, say so in the task.`;
   // after the test classes: a deleted test also leaves the contract (tests/**), and restoring it is the advice

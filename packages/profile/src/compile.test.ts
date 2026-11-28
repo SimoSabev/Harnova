@@ -87,6 +87,14 @@ describe("compile for Claude Code (E8а)", () => {
     const md2 = compileProfile(chained, "claude", { runId: "r_1", subjects: ["agent:claude"] }).files.find((f) => f.path === "instructions.md")?.bytes ?? "";
     expect(md2).not.toContain("echo ok` before you finish");
   });
+  it("D-770: the writer is told where new tests go (what the runner collects), the oracle too; unknown → no line", () => {
+    const runner = { globs: ["tests/**/*.spec.ts"], source: "vitest.config.ts#test.include" };
+    const md = compileProfile(profile(), "claude", { ...ctx, testRunner: runner }).files.find((f) => f.path === "instructions.md")?.bytes ?? "";
+    expect(md).toContain("- New test files go where the project's test runner finds them: `tests/**/*.spec.ts` (e.g. `tests/example.spec.ts`). A test file outside these patterns never runs, and Mandat's check fails the change.");
+    const oracle = compileProfile(profile(), "claude", { ...ctx, role: "oracle", testRunner: runner }).files.find((f) => f.path === "instructions.md")?.bytes ?? "";
+    expect(oracle).toContain("`tests/**/*.spec.ts`");
+    expect(file(m, "instructions.md")?.bytes).not.toContain("New test files go");
+  });
   it("argv and env: settings + strict MCP; subagent limits from layer G", () => {
     expect(m.argv).toEqual(["--settings", "/m/in/harness/claude/settings.json", "--mcp-config", "/m/in/harness/claude/mcp.json", "--strict-mcp-config"]);
     expect(m.env).toEqual({ CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: "2", CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: "1", CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: "3" });

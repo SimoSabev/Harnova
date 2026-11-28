@@ -1,3 +1,4 @@
+import { parseNotRunId } from "./test-discovery.js";
 import { frameUntrusted } from "./verify.js";
 
 // Демо промпт т. 7.2 mandat_explain: deterministic, signature class → sentence; test IDs only inside a frame (T3-5).
@@ -43,8 +44,22 @@ export function explain(o: { result: string; reasons: string[]; lang?: Lang }): 
     const key = `${det}:${cls}`;
     const id = rest.join(":") || "-";
     const framed = frameUntrusted({ author: "-", association: "-", source: /\//.test(id) && !id.includes(" > ") ? "path" : "test_id", text: id });
+    if (key === "D2:not_run") {
+      lines.push(notRunText(id, lang));
+      continue;
+    }
     const f = T[key];
     lines.push(f ? f[lang](framed) : `${frameUntrusted({ author: "-", association: "-", source: "test_id", text: r })}: ${lang === "bg" ? "виж evidence" : "see evidence"}`);
   }
   return lines.join("\n");
+}
+
+/** D-770: a test file the change added that the project's runner never collects — the file and what the runner runs, each framed */
+function notRunText(id: string, lang: Lang): string {
+  const { file, runs } = parseNotRunId(id);
+  const f = frameUntrusted({ author: "-", association: "-", source: "path", text: file });
+  const r = runs === null ? null : frameUntrusted({ author: "-", association: "-", source: "path", text: runs });
+  return lang === "bg"
+    ? `Тестовият runner на проекта не пуска ${f}${r ? ` (пуска: ${r})` : ""}. Премести теста там, където runner-ът го намира.`
+    : `${f} is not run by the project's test runner${r ? ` (it runs: ${r})` : ""}. Move the test to a place the runner finds.`;
 }

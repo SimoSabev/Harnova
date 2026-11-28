@@ -41,6 +41,13 @@ describe("selfFinishTick (D-521)", () => {
     expect((await notes("t_sf_fail"))[0]).toContain("Restore the test `tests/cart.spec.ts > cart > a`");
   });
 
+  it("D-770: a FAILED task whose test never ran → the note names the file and where the runner looks", async () => {
+    await task("t_sf_notrun", { state: "BLOCKED", result: "FAILED", reasons: ["D2:not_run:src/format.test.ts | runs: tests/**/*.spec.ts", "D11:survived:src/format.ts:3"] });
+    await selfFinishTick(db, { now: new Date() });
+    expect((await row("t_sf_notrun"))?.state).toBe("CREATED");
+    expect((await notes("t_sf_notrun"))[0]).toContain("Your test `src/format.test.ts` is not run by the project's test runner (it runs: `tests/**/*.spec.ts`)");
+  });
+
   it("before the backoff it waits; a person's wait, a stop and a night task are left alone", async () => {
     await task("t_sf_soon", { state: "HELD", wait: "no_channel", minsAgo: 1 });
     await task("t_sf_appr", { state: "HELD", wait: "approval", result: "VERIFIED" });
