@@ -13,13 +13,15 @@ export interface LaunchInput {
   resourcesPath: string;
   /** the repo (dev only) */
   repoRoot: string;
-  /** process.execPath: the Electron binary, a Node with ELECTRON_RUN_AS_NODE=1 */
+  /** process.execPath: the Electron binary, a Node with ELECTRON_RUN_AS_NODE=1 (on macOS its helper runs the harness, D-794) */
   execPath: string;
   /** app.getPath("userData"): writable, unlike the app's resources */
   userData: string;
   platform: NodeJS.Platform;
   home: string;
   env: Record<string, string | undefined>;
+  /** D-794: whether a file is there (fs.existsSync in main); without it the harness runs with execPath */
+  exists?: (p: string) => boolean;
 }
 
 export interface HarnessLayout {
@@ -50,6 +52,25 @@ export function harnessLayout(i: LaunchInput): HarnessLayout {
     trayIcon: path.join(root, "apps", "web", "public", i.platform === "darwin" ? "trayTemplate.png" : "icon-192.png"),
     dockIcon: i.platform === "darwin" && !i.packaged ? path.join(root, "apps", "web", "public", "icon-512.png") : null,
   };
+}
+
+/** D-794: Electron's helper next to the app's binary on macOS: Contents/Frameworks/<Name> Helper.app/Contents/MacOS/<Name> Helper. */
+export function macNodeHelper(execPath: string): string {
+  const name = path.posix.basename(execPath);
+  const contents = path.posix.dirname(path.posix.dirname(execPath));
+  return path.posix.join(contents, "Frameworks", `${name} Helper.app`, "Contents", "MacOS", `${name} Helper`);
+}
+
+/**
+ * D-794: the Node that runs the harness (ELECTRON_RUN_AS_NODE=1). On macOS the Electron Helper, not the app's own binary:
+ * Node's process.title (next-server sets it) checks the process into LaunchServices as an app of the bundle that holds
+ * its binary. From Contents/MacOS that is org.mandat.harness itself, a second "Harnova" without an event loop, and
+ * `quit app "Harnova"` or `open` reach it and fail with -600. The helper is its own bundle (….helper, LSUIElement).
+ */
+export function nodeExec(i: LaunchInput): string {
+  if (i.platform !== "darwin") return i.execPath;
+  const helper = macNodeHelper(i.execPath);
+  return i.exists?.(helper) === true ? helper : i.execPath;
 }
 
 export interface SpawnSpec {
@@ -83,11 +104,11 @@ export function withToolPath(current: string | undefined, platform: NodeJS.Platf
 export function harnessSpawn(i: LaunchInput, l: HarnessLayout, base: Record<string, string>): SpawnSpec {
   const fake = i.env.MANDAT_DESKTOP_FAKE_HARNESS;
   if (!i.packaged && fake !== undefined && fake !== "") {
-    return { command: i.execPath, args: [path.resolve(fake)], cwd: i.repoRoot, env: { ...base, ELECTRON_RUN_AS_NODE: "1", MANDAT_HOME: l.mandatHome } };
+    return { command: nodeExec(i), args: [path.resolve(fake)], cwd: i.repoRoot, env: { ...base, ELECTRON_RUN_AS_NODE: "1", MANDAT_HOME: l.mandatHome } };
   }
-  if (!i.packaged) return { command: i.execPath, args: [l.cliMain, "local"], cwd: i.repoRoot, env: { ...base, ELECTRON_RUN_AS_NODE: "1" } };
+  if (!i.packaged) return { command: nodeExec(i), args: [l.cliMain, "local"], cwd: i.repoRoot, env: { ...base, ELECTRON_RUN_AS_NODE: "1" } };
   return {
-    command: i.execPath,
+    command: nodeExec(i),
     args: [l.cliMain, "local"],
     cwd: l.root,
     env: { ...base, ELECTRON_RUN_AS_NODE: "1", MANDAT_HOME: l.mandatHome, PATH: withToolPath(base.PATH, i.platform, i.home) },
@@ -96,9 +117,9 @@ export function harnessSpawn(i: LaunchInput, l: HarnessLayout, base: Record<stri
 
 /** A one-off CLI run (apply): Electron's Node in dev and in the installed app (D-380). */
 export function cliSpawn(i: LaunchInput, l: HarnessLayout, argv: string[], base: Record<string, string>): SpawnSpec {
-  if (!i.packaged) return { command: i.execPath, args: [l.cliMain, ...argv], cwd: l.root, env: { ...base, ELECTRON_RUN_AS_NODE: "1" } };
+  if (!i.packaged) return { command: nodeExec(i), args: [l.cliMain, ...argv], cwd: l.root, env: { ...base, ELECTRON_RUN_AS_NODE: "1" } };
   return {
-    command: i.execPath,
+    command: nodeExec(i),
     args: [l.cliMain, ...argv],
     cwd: l.root,
     env: { ...base, ELECTRON_RUN_AS_NODE: "1", MANDAT_HOME: l.mandatHome, PATH: withToolPath(base.PATH, i.platform, i.home) },
