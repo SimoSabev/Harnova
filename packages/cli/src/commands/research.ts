@@ -11,6 +11,8 @@ import type { DockerRunner } from "@mandat/sandbox";
 import { hostResearchEnv, reapStaleResearch, runResearchOnce } from "@mandat/worker";
 import type { Db, ResearchDeps } from "@mandat/worker";
 import type { Io } from "../output.js";
+import { listAccounts } from "./accounts.js";
+import type { Account } from "./accounts.js";
 import { repoRoot } from "../paths.js";
 
 // E9г (D-409, D-410): research from the terminal and the worker's research loop.
@@ -102,6 +104,11 @@ export async function browserRenderer(docker: DockerRunner, runId: string): Prom
   });
 }
 
+/** live test 28.11: the subscriptions research can use — the signed-in Claude ones (D-295) */
+export function researchAccounts(list: readonly Account[]): string[] {
+  return list.filter((a) => a.cli === "claude" && a.loggedIn).map((a) => a.agent);
+}
+
 /** the worker's research side: the proxy on loopback when it runs, subscriptions through Docker */
 export function researchDeps(o: { db: Db; io: Io; home: string; docker: DockerRunner; inferencePort: number; adminPort: number }): ResearchDeps {
   const secretPath = path.join(o.home, "proxy", "secret");
@@ -113,7 +120,8 @@ export function researchDeps(o: { db: Db; io: Io; home: string; docker: DockerRu
       const health = existsSync(secretPath) ? await fetch(`http://127.0.0.1:${o.adminPort}/healthz`, { signal: AbortSignal.timeout(1500) }).then(async (r) => (r.ok ? ((await r.json()) as { providers?: unknown }) : null), () => null) : null;
       const search = Array.isArray(health?.providers) ? health.providers.filter((p): p is string => typeof p === "string") : [];
       const renderer = await browserRenderer(o.docker, id).catch(() => null);
-      return hostResearchEnv({ db: o.db, env: o.io.env, proxy: health ? { url: `http://127.0.0.1:${o.inferencePort}`, secretPath, search } : null, profileExec: profilePrintExec(o.docker), renderer }, org, req, id);
+      const accounts = researchAccounts(await listAccounts({ docker: o.docker }).catch(() => []));
+      return hostResearchEnv({ db: o.db, env: o.io.env, proxy: health ? { url: `http://127.0.0.1:${o.inferencePort}`, secretPath, search } : null, profileExec: profilePrintExec(o.docker), accounts, renderer }, org, req, id);
     },
   };
 }

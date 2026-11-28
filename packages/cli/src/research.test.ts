@@ -4,7 +4,7 @@ import { demoEnv } from "@mandat/research";
 import type { DockerRunner } from "@mandat/sandbox";
 import { DEMO_ORG_ID, runResearchOnce, seedMinimal } from "@mandat/worker";
 import { pgliteDb } from "../../../apps/worker/src/online/pglite-db.test-helper.js";
-import { profilePrintExec, researchAsk, researchDemo, researchEngine, traceLine } from "./commands/research.js";
+import { profilePrintExec, researchAccounts, researchAsk, researchDemo, researchEngine, traceLine } from "./commands/research.js";
 import type { Io } from "./output.js";
 
 const io = () => {
@@ -158,5 +158,13 @@ describe("mandat research (D-409)", () => {
     expect(await researchEngine(t.io, docker, "status", { health: async () => true })).toBe(0);
     expect(await researchEngine(t.io, docker, "stop")).toBe(0);
     expect(await researchEngine(t.io, docker, "status")).toBe(1);
+  });
+});
+
+// live test 28.11.2026: research never used the signed-in subscriptions — the worker now hands them to it
+describe("researchAccounts", () => {
+  it("the signed-in Claude subscriptions, by their agent ref", () => {
+    const a = (agent: string, cli: "claude" | "codex", loggedIn: boolean) => ({ name: agent.split("@")[1] ?? "", agent, cli, loggedIn, email: null, plan: null });
+    expect(researchAccounts([a("claude@work", "claude", true), a("claude@out", "claude", false), a("codex@x", "codex", true)])).toEqual(["claude@work"]);
   });
 });

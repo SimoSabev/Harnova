@@ -70,7 +70,7 @@ export function sharedWhileRunning<T>(fn: () => Promise<T>): () => Promise<T> {
   }));
 }
 
-export async function listAccounts(deps: CliDeps): Promise<Account[]> {
+export async function listAccounts(deps: Pick<CliDeps, "docker">): Promise<Account[]> {
   const r = await dockerText(deps.docker, ["volume", "ls", "--filter", "label=mandat.profile=1", "--format", "{{.Name}}"]);
   if (r.exitCode !== 0) return [];
   const image = (await imageTags(repoRoot)).sandbox;
