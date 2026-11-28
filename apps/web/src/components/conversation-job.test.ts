@@ -146,18 +146,18 @@ describe("the job in the thread (D-535)", () => {
     expect(html).toContain("seal.noted");
     expect(html).toContain("chat.job.approve<");
     const { approveStep } = await import("./job-card");
-    expect(approveStep({ unknown: clean.seal?.factor ?? true, asking: false, local: false, code: "" })).toMatchObject({ send: "approve", code: undefined });
+    expect(approveStep({ unknown: clean.seal?.factor ?? true, asking: false, local: false, code: "", change: "ok" })).toMatchObject({ send: "approve", code: undefined });
   });
   it("D-710: the approve step — VERIFIED approves at once; UNKNOWN asks once more: presence here, six digits elsewhere", async () => {
     const { approveStep } = await import("./job-card");
-    expect(approveStep({ unknown: false, asking: false, local: false, code: "" })).toMatchObject({ send: "approve", input: false, code: undefined });
+    expect(approveStep({ unknown: false, asking: false, local: false, code: "", change: "ok" })).toMatchObject({ send: "approve", input: false, code: undefined });
     // D-715: on this computer the one button merges and brings the change into the person's folder
-    expect(approveStep({ unknown: false, asking: false, local: true, code: "" })).toMatchObject({ send: "approve", label: "job.bring.approve", hint: "job.bring.hint" });
-    expect(approveStep({ unknown: true, asking: false, local: true, code: "" })).toMatchObject({ send: "ask", label: "job.bring.approve" });
-    expect(approveStep({ unknown: true, asking: true, local: true, code: "" })).toEqual({ hint: "job.code.local", label: "job.code.bring", input: false, ready: true, send: "approve", code: undefined });
-    expect(approveStep({ unknown: false, asking: false, local: false, code: "" })).toMatchObject({ label: "chat.job.approve", hint: "chat.job.approveHint" });
-    expect(approveStep({ unknown: true, asking: true, local: false, code: "123" })).toMatchObject({ input: true, ready: false, code: undefined });
-    expect(approveStep({ unknown: true, asking: true, local: false, code: "123456" })).toMatchObject({ ready: true, code: "123456" });
+    expect(approveStep({ unknown: false, asking: false, local: true, code: "", change: "ok" })).toMatchObject({ send: "approve", label: "job.bring.approve", hint: "job.bring.hint" });
+    expect(approveStep({ unknown: true, asking: false, local: true, code: "", change: "ok" })).toMatchObject({ send: "ask", label: "job.bring.approve" });
+    expect(approveStep({ unknown: true, asking: true, local: true, code: "", change: "ok" })).toEqual({ hint: "job.code.local", label: "job.code.bring", input: false, ready: true, send: "approve", code: undefined });
+    expect(approveStep({ unknown: false, asking: false, local: false, code: "", change: "ok" })).toMatchObject({ label: "chat.job.approve", hint: "chat.job.approveHint" });
+    expect(approveStep({ unknown: true, asking: true, local: false, code: "123", change: "ok" })).toMatchObject({ input: true, ready: false, code: undefined });
+    expect(approveStep({ unknown: true, asking: true, local: false, code: "123456", change: "ok" })).toMatchObject({ ready: true, code: "123456" });
   });
   it("D-710: once the job is decided, the oracle is one quiet line, not red chips above the verdict", async () => {
     const oracle = { id: "o_x", status: "approved" as const, spec_hash: "s", oracle_hash: "h", problems: [], red_on_base: [{ criterion_id: "AC-1", red: true }, { criterion_id: "AC-2", red: true }], tests: 2, titles: [], unreadable: [], review: "none" as const, advice: [] };
@@ -205,5 +205,44 @@ describe("bring into my folder (D-540)", () => {
     const html = await render({ job: job({ status: "planning", units: [] }) });
     expect(html).toContain("job.strategy.planning");
     expect(html).not.toContain("job.strategy.single");
+  });
+});
+
+// live test 28.11: a sealed job's card said no change is stored for the seal, yet offered "Bring into my folder" as the one
+// button — approving merges the seal's commit into main, a change the person never saw. A seal whose change the card
+// cannot show is not merged on a tap; the one thing offered is to check it again, so the change is stored and shown.
+describe("a seal whose change the card cannot show", () => {
+  const t = Object.assign((k: string, p?: Record<string, string | number>) => (p ? `${k}(${Object.values(p).join("|")})` : k), { lang: "en" }) as unknown as T;
+  const hash = `sha256:${"a".repeat(64)}`;
+  it("the step: no change stored, or not the one judged → Check it again, with the reason, whatever the seal or the computer", async () => {
+    const { approveStep } = await import("./job-card");
+    for (const change of ["none", "changed"] as const) {
+      for (const local of [true, false]) {
+        for (const unknown of [true, false]) {
+          for (const asking of [true, false]) expect(approveStep({ unknown, asking, local, code: "123456", change })).toEqual({ hint: "job.recheck.hint", label: "job.recheck", input: false, ready: true, send: "recheck", code: undefined });
+        }
+      }
+    }
+    // while the change loads, or when it could not be loaded, the button waits: nothing is merged unseen
+    expect(approveStep({ unknown: false, asking: false, local: true, code: "", change: "loading" })).toMatchObject({ label: "job.bring.approve", send: "approve", ready: false });
+    expect(approveStep({ unknown: false, asking: false, local: true, code: "", change: "failed" })).toMatchObject({ label: "job.bring.approve", ready: false });
+    expect(approveStep({ unknown: true, asking: true, local: false, code: "123456", change: "loading" })).toMatchObject({ ready: false });
+    // a change too big to show keeps its size on the card (D-708) and is approved as before
+    expect(approveStep({ unknown: false, asking: false, local: true, code: "", change: "omitted" })).toMatchObject({ send: "approve", ready: true });
+  });
+  it("the bar: Check it again in place of Bring into my folder; without the action it cannot be pressed", async () => {
+    const { ApproveSeal } = await import("./job-card");
+    const bar = (change: "none" | "changed" | "loading" | "ok", onRecheck?: (h: string) => void) =>
+      renderToStaticMarkup(createElement(ApproveSeal, { hash, unknown: false, change, t, a: { canApprove: true, busy: false, onApprove: () => undefined, localApproval: true, ...(onRecheck ? { onRecheck } : {}) } }));
+    const html = bar("none", () => undefined);
+    expect(html).toContain("job.recheck.hint");
+    expect(html).toContain(">job.recheck</button>");
+    expect(html).not.toContain("job.bring.approve");
+    expect(html).not.toContain('disabled=""');
+    expect(bar("changed", () => undefined)).toContain(">job.recheck</button>");
+    expect(bar("none")).toMatch(/disabled=""[^>]*>job\.recheck<\/button>/);
+    expect(bar("loading", () => undefined)).toMatch(/disabled=""[^>]*>job\.bring\.approve<\/button>/);
+    expect(bar("ok", () => undefined)).toMatch(/<button[^>]*>job\.bring\.approve<\/button>/);
+    expect(bar("ok", () => undefined)).not.toContain('disabled=""');
   });
 });
