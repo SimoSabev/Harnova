@@ -59,6 +59,20 @@ export function localWebArgs(nextBin: string): string[] {
   return [nextBin, "start", "-p", String(WEB_PORT), "-H", "127.0.0.1"];
 }
 
+/** live test 28.11: the web server stops on SIGTERM, or is killed after the grace time — Next closes gracefully and waits
+ * for open requests, and a page's live stream never ends, so a quit left next-server running as an orphan */
+export const WEB_STOP_GRACE_MS = 5000;
+export async function stopWeb(p: { exitCode: number | null; signalCode: string | null; kill: (s: NodeJS.Signals) => boolean; once: (e: "exit", f: () => void) => unknown }, graceMs: number = WEB_STOP_GRACE_MS): Promise<void> {
+  if (p.exitCode !== null || p.signalCode !== null) return;
+  const exited = new Promise<boolean>((r) => void p.once("exit", () => r(true)));
+  p.kill("SIGTERM");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((r) => (timer = setTimeout(() => r(false), graceMs)));
+  const done = await Promise.race([exited, late]);
+  clearTimeout(timer);
+  if (!done && p.exitCode === null && p.signalCode === null) p.kill("SIGKILL");
+}
+
 /** The `next` executable as apps/web resolves it (pnpm's isolated tree in the repo, a hoisted one in the desktop package). */
 export function localWebBin(root: string): string {
   return createRequire(path.join(root, "apps/web/package.json")).resolve("next/dist/bin/next");
@@ -405,7 +419,7 @@ export async function localCommand(io: Io, o: { home: string; dbPort: number; si
     return await workerCommand({ ...io, env: { ...clean, MANDAT_DB_URL: url } }, { home: o.home, once: false, signal: stop.signal, slots });
   } finally {
     clearInterval(healer);
-    web.kill("SIGTERM");
+    await stopWeb(web);
     await control.close();
     await projectsDb.end();
   }

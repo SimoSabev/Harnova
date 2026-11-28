@@ -3,7 +3,7 @@ import { createServer } from "node:net";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEMO_OWNER_ID } from "@mandat/worker";
-import { LOCAL_DB, dbRunArgs, imageEvent, imagesStep, localBanner, waitForDocker, localDbUrl, localPreflight, localJobEnv, localWebArgs, localWebBin, localWebEnv, pendingMigrations, portFree, retryWithoutApt, webPort } from "./commands/local.js";
+import { LOCAL_DB, dbRunArgs, stopWeb, imageEvent, imagesStep, localBanner, waitForDocker, localDbUrl, localPreflight, localJobEnv, localWebArgs, localWebBin, localWebEnv, pendingMigrations, portFree, retryWithoutApt, webPort } from "./commands/local.js";
 
 describe("the web port (D-393)", () => {
   it("3000 by default; MANDAT_WEB_PORT moves it when 3000 is taken by another project", () => {
@@ -155,5 +155,36 @@ describe("pnpm local in English (D-389)", () => {
     const f = localPreflight({ docker: null, cpus: 1, node: "22.1.0", git: null, freeGb: 1, imagesPresent: false, webPortFree: false }, "en");
     expect(f.lines.join("\n")).not.toMatch(/[а-яА-Я]/);
     expect(f.lines[0]).toContain("Start Docker Desktop");
+  });
+});
+
+// live test 28.11.2026: after the app quit, next-server lived on as an orphan — on SIGTERM Next closes gracefully and
+// waits for open requests, and a page's live stream (SSE) never ends. The web server gets a grace time, then SIGKILL.
+describe("stopWeb", () => {
+  const proc = (exitsOn: "SIGTERM" | "never") => {
+    const sent: string[] = [];
+    let exited = false;
+    const waiters: (() => void)[] = [];
+    const p = {
+      get exitCode() { return exited ? 0 : null; },
+      signalCode: null,
+      kill: (s: string) => {
+        sent.push(s);
+        if (s === "SIGKILL" || s === exitsOn) { exited = true; for (const w of waiters) w(); }
+        return true;
+      },
+      once: (_e: "exit", f: () => void) => { waiters.push(f); },
+    };
+    return { p, sent };
+  };
+  it("a server that stops on SIGTERM gets nothing more", async () => {
+    const { p, sent } = proc("SIGTERM");
+    await stopWeb(p, 50);
+    expect(sent).toEqual(["SIGTERM"]);
+  });
+  it("a server that hangs past the grace time is killed", async () => {
+    const { p, sent } = proc("never");
+    await stopWeb(p, 20);
+    expect(sent).toEqual(["SIGTERM", "SIGKILL"]);
   });
 });
