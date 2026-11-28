@@ -13,6 +13,12 @@ describe("taskTitle (D-540)", () => {
   it("an ordinary task keeps its text", () => {
     expect(taskTitle({ text: "Fix the VAT rounding", internal_role: null }, en)).toBe("Fix the VAT rounding");
   });
+  // live test 28.11: a task started from a brief listed its whole text (Goal, Touches, Do not touch, Done when, the ask)
+  it("a task started from a brief is titled by its goal", () => {
+    const text = "Goal: Add formatItems(n) to src/format.ts\nTouches: src/format.ts\nDo not touch: money\nDone when: formatItems(1) is \"1 item\"\n\nAdd formatItems…";
+    expect(taskTitle({ text, internal_role: null }, en)).toBe("Add formatItems(n) to src/format.ts");
+    expect(taskTitle({ text: "Goal:\nTouches: x", internal_role: null }, en)).toBe("Goal:\nTouches: x");
+  });
   it("the oracle, a unit and the final check get short titles from the spec's goal and the unit", () => {
     expect(taskTitle({ text: "Write hidden acceptance tests for the spec below…", internal_role: "oracle", spec_goal: goal }, en)).toBe(`Oracle · ${goal}`);
     expect(taskTitle({ text: "You build one unit of a larger job…", internal_role: "unit", unit_id: "u2", unit_title: "Vector length and distance", spec_goal: goal }, en)).toBe("Unit u2 · Vector length and distance");

@@ -10,8 +10,14 @@ const SEP = " · ";
 const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
+/** live test 28.11: a task started from a brief (contract briefText: "Goal: …\nTouches: …") is titled by its goal line */
+function briefGoal(text: string): string | null {
+  const m = /^Goal:[ \t]*([^\n]+)\nTouches:/.exec(text);
+  return m?.[1] ? clip(clean(m[1]), TITLE_MAX * 2) : null;
+}
+
 export function taskTitle(x: TitleSource, t: (key: Key, params?: Params) => string): string {
-  if (!x.internal_role) return x.text;
+  if (!x.internal_role) return briefGoal(x.text) ?? x.text;
   const unit = clean(x.unit_id);
   // D-633: the single agent a job is compared with
   if (x.internal_role === "compare") return t("task.title.compare");
