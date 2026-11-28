@@ -101,6 +101,10 @@ const script = (...answers: unknown[]) => {
 const reader = (over: Partial<RepoReader> = {}): RepoReader => ({ ...unavailableReader, ...over });
 
 describe("the interview (D-533)", () => {
+  it("D-770 (live test 27.11): a brief or spec that names a new test file puts it where the runner collects it", () => {
+    expect(CHAT_SYSTEM).toMatch(/new test file, first read the project's test config/);
+    expect(CHAT_SYSTEM).toMatch(/a test file outside those patterns never runs/);
+  });
   it("live test 18.11: criteria are only new behavior; what must keep working goes in unchanged (an oracle needs every criterion red on the current code)", () => {
     expect(CHAT_SYSTEM).toMatch(/criteria are only for NEW behavior/);
     expect(CHAT_SYSTEM).toMatch(/goes in "unchanged", never in the criteria/);
