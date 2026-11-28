@@ -33,14 +33,18 @@ async function render(chat: Partial<Chat>, canApprove = true): Promise<string> {
 
 describe("the job in the thread (D-535)", () => {
   it("D-615: M4's single-agent arm on its own row — its account and model, its hidden tests and a link to its task", async () => {
-    const html = await render({ job: job({ compare: { task: "t_cmp_x", agent: "claude@lichno-2", model: "opus", state: "CLOSED", verdict: "VERIFIED", passed: 12, total: 14 } }) });
+    const html = await render({ job: job({ compare: { task: "t_cmp_x", agent: "claude@lichno-2", model: "opus", state: "CLOSED", wait_reason: null, verdict: "VERIFIED", passed: 12, total: 14 } }) });
     expect(html).toContain("job.strategy.compare");
     expect(html).toContain("lichno-2");
     expect(html).toContain("opus");
     expect(html).toContain("job.compare.verdict.VERIFIED(12|14)");
     expect(html).toContain("/?task=t_cmp_x");
     expect(await render({ job: job({}) })).not.toContain("job.strategy.compare");
-    expect(await render({ job: job({ compare: { task: "t_cmp_x", agent: "claude", model: null, state: "RUNNING", verdict: null, passed: 0, total: 0 } }) })).toContain("job.compare.running");
+    expect(await render({ job: job({ compare: { task: "t_cmp_x", agent: "claude", model: null, state: "RUNNING", wait_reason: null, verdict: null, passed: 0, total: 0 } }) })).toContain("job.compare.running");
+    // D-784: a single-agent arm its limit holds is not "running"
+    const held = await render({ job: job({ compare: { task: "t_cmp_x", agent: "claude", model: null, state: "HELD", wait_reason: "agent_failed:rate_limited", verdict: null, passed: 0, total: 0 } }) });
+    expect(held).not.toContain("job.compare.running");
+    expect(held).toContain("status.agent.label");
   });
   it("the plan: units with criteria, status and verdict; the current unit with its task; failing criteria; no approve button", async () => {
     const html = await render({ job: job({}) });

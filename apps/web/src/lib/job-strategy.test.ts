@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GATES, gateRows, strategyReasons } from "./job-strategy";
+import { GATES, compareWord, gateRows, strategyReasons } from "./job-strategy";
 
 // D-558 (demo 4.12): why the job runs the way it does, in fixed sentences from the axes and the plan (never a model's
 // text), and the gates of the final check with their status.
@@ -20,5 +20,15 @@ describe("the job's strategy (D-558)", () => {
     expect(rows.find((r) => r.id === "D14.perf")?.status).toBe("unknown");
     expect(rows.find((r) => r.id === "D13.cheat")?.status).toBe("pending");
     expect(gateRows(null).every((r) => r.status === "pending")).toBe(true);
+  });
+});
+
+describe("compareWord: the single-agent arm without a verdict says its real state (live test 27.11.2026, D-784)", () => {
+  it("running only while it runs; a task its limit or a failure holds says that, never 'running'", () => {
+    expect(compareWord({ state: "RUNNING", wait_reason: null })).toEqual({ running: true });
+    expect(compareWord({ state: "VERIFY_1", wait_reason: null })).toEqual({ running: true });
+    expect(compareWord({ state: "HELD", wait_reason: "agent_failed:rate_limited" })).toEqual({ running: false, key: "agent" });
+    expect(compareWord({ state: "HELD", wait_reason: "channel_limit" })).toEqual({ running: false, key: "limit" });
+    expect(compareWord({ state: "BLOCKED", wait_reason: "failed" })).toEqual({ running: false, key: "failed" });
   });
 });

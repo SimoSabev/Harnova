@@ -1,5 +1,7 @@
 import type { TaskAxes } from "@mandat/contract";
 import type { Key } from "../i18n/t";
+import { statusOf } from "./status";
+import type { StatusKey } from "./status";
 
 // D-558 (demo 4.12, docs/prd/demo-2026-12-04.md §4–§7): what the page says about a job's strategy — why one writer or
 // waves, why a pilot, what the harness built — as fixed sentences chosen from the axes and the plan, never a model's
@@ -31,4 +33,11 @@ export function gateRows(evidence: readonly { detector: string; status: string }
     const s = STATUSES.find((x) => x === e?.status);
     return { id, status: s ?? "pending" };
   });
+}
+
+/** D-784 (live test 27.11.2026): the single-agent arm of a job before its verdict — "running" only while its task runs or
+ * is checked; otherwise the task's own status (a limit or a failed agent held it since 25.11 while the card said running) */
+export function compareWord(t: { state: string; wait_reason: string | null }): { running: true } | { running: false; key: StatusKey } {
+  const key = statusOf({ state: t.state, last_result: null, wait_reason: t.wait_reason, approval_needed: false, approved_by_human: false }).key;
+  return key === "queued" || key === "running" || key === "checking" ? { running: true } : { running: false, key };
 }
