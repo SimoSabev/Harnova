@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { demoWorld } from "@mandat/research";
-import { liveState } from "./research-view";
+import { liveState, stepTime } from "./research-view";
 
 describe("the live research panel (D-409)", () => {
   it("from the events alone: phase, plan, lanes, sources, claims, counters", async () => {
@@ -25,5 +25,22 @@ describe("the live research panel (D-409)", () => {
     expect(s.lanes.some((l) => l.state === "reading" && l.now !== null)).toBe(true);
     expect(s.finished).toBeNull();
     expect(liveState([]).phase).toBe("plan");
+  });
+});
+
+describe("the step times of the live panel", () => {
+  it("are the viewer's local time, the same for any offset the stored instant is written with", () => {
+    expect(stepTime("2026-11-28T13:08:35.000Z", "Europe/Sofia")).toBe("15:08:35");
+    expect(stepTime("2026-11-28T15:08:35+02:00", "Europe/Sofia")).toBe("15:08:35");
+    expect(stepTime("2026-11-28T13:08:35.000Z", "UTC")).toBe("13:08:35");
+    expect(stepTime("2026-07-01T23:59:59.999Z", "Europe/Sofia")).toBe("02:59:59");
+  });
+  it("without a time zone: the runtime's own (the browser's), never the raw UTC digits", () => {
+    const d = new Date("2026-11-28T13:08:35.000Z");
+    const pad = (n: number) => String(n).padStart(2, "0");
+    expect(stepTime(d.toISOString())).toBe(`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`);
+  });
+  it("an unreadable time is empty, not 'Invalid Date'", () => {
+    expect(stepTime("not a time", "UTC")).toBe("");
   });
 });

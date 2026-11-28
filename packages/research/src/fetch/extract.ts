@@ -57,19 +57,38 @@ function blockText(root: NodeLike): string {
 const WALL = /(just a moment\.\.\.|checking your browser|cf-chl-|challenge-platform|px-captcha|captcha-delivery|datadome|access denied|are you a robot|verify you are human|unusual traffic|enable javascript and cookies to continue)/i;
 const APP_SHELL = /<div[^>]+id=["'](root|app|__next|__nuxt|svelte)["'][^>]*>\s*<\/div>/i;
 
-function firstDate(doc: Doc): string | null {
+const day = (v: string | null | undefined): string | null => (v && !Number.isNaN(Date.parse(v)) ? new Date(Date.parse(v)).toISOString().slice(0, 10) : null);
+const LD = { datePublished: /"datePublished"\s*:\s*"([^"]{6,40})"/, dateModified: /"dateModified"\s*:\s*"([^"]{6,40})"/ };
+function ldDate(doc: Doc, key: keyof typeof LD): string | null {
+  for (const s of Array.from(doc.querySelectorAll('script[type="application/ld+json"]')) as { textContent: string | null }[]) {
+    const d = day(LD[key].exec(s.textContent ?? "")?.[1]);
+    if (d) return d;
+  }
+  return null;
+}
+
+const WIKI_HOST = /(^|\.)(wikipedia|wikimedia|wiktionary|wikibooks|wikinews|wikiquote|wikisource|wikiversity|wikivoyage)\.org$/i;
+/** a MediaWiki page: a Wikimedia host, or (an archive's copy, another wiki) MediaWiki's own generator tag */
+function isWiki(doc: Doc, baseUrl: string): boolean {
+  let host = "";
+  try {
+    host = new URL(baseUrl).hostname;
+  } catch {
+    // no host: the generator tag decides
+  }
+  return WIKI_HOST.test(host) || /^MediaWiki\b/i.test(doc.querySelector('meta[name="generator"]')?.getAttribute("content") ?? "");
+}
+
+function firstDate(doc: Doc, baseUrl: string): string | null {
+  // a wiki article's datePublished is the day the article was created, often years before what it describes
+  // today; its date is the last edit (JSON-LD dateModified), else none at all
+  if (isWiki(doc, baseUrl)) return ldDate(doc, "dateModified");
   const metas = ["article:published_time", "og:published_time", "datePublished", "date", "dc.date", "DC.date.issued", "citation_publication_date", "pubdate", "article:modified_time"];
   for (const m of metas) {
-    const el = doc.querySelector(`meta[property="${m}"],meta[name="${m}"],meta[itemprop="${m}"]`);
-    const v = el?.getAttribute("content");
-    if (v && !Number.isNaN(Date.parse(v))) return new Date(Date.parse(v)).toISOString().slice(0, 10);
+    const d = day(doc.querySelector(`meta[property="${m}"],meta[name="${m}"],meta[itemprop="${m}"]`)?.getAttribute("content"));
+    if (d) return d;
   }
-  for (const s of Array.from(doc.querySelectorAll('script[type="application/ld+json"]')) as { textContent: string | null }[]) {
-    const m = /"datePublished"\s*:\s*"([^"]{6,40})"/.exec(s.textContent ?? "");
-    if (m?.[1] && !Number.isNaN(Date.parse(m[1]))) return new Date(Date.parse(m[1])).toISOString().slice(0, 10);
-  }
-  const t = doc.querySelector("time[datetime]")?.getAttribute("datetime");
-  return t && !Number.isNaN(Date.parse(t)) ? new Date(Date.parse(t)).toISOString().slice(0, 10) : null;
+  return ldDate(doc, "datePublished") ?? day(doc.querySelector("time[datetime]")?.getAttribute("datetime"));
 }
 
 export function extractHtml(html: string, baseUrl: string): Extracted {
@@ -93,7 +112,7 @@ export function extractHtml(html: string, baseUrl: string): Extracted {
     links.push({ url, text: (a.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 200) });
     if (links.length >= 400) break;
   }
-  const published = firstDate(doc);
+  const published = firstDate(doc, baseUrl);
   const canonical = abs(doc.querySelector('link[rel="canonical"]')?.getAttribute("href"));
   const lang = doc.documentElement?.getAttribute("lang") ?? null;
   const headTitle = (doc.querySelector("title")?.textContent ?? "").replace(/\s+/g, " ").trim();
