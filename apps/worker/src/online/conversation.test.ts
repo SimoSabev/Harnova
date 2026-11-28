@@ -210,6 +210,13 @@ describe("a reply that is not one clean JSON object (D-533, live test)", () => {
     expect(parseReply('{"oops": ')).toEqual({ kind: "garbled" });
     expect(parseReply(say({ say: "<invoke name=\"x\"></invoke>Looking.", call: null }))).toEqual({ kind: "reply", reply: { say: "Looking.", call: null } });
   });
+  // D-803 (live test 28.11, Qwen3.6-35B-A3B on llama.cpp): a local model answered the bare call, without the envelope
+  it("a bare call ({tool, …}) or one with its words beside it is the call, not an unreadable answer", () => {
+    expect(parseReply('{"tool": "read_file", "path": "src/format.ts"}')).toEqual({ kind: "reply", reply: { say: "", call: { tool: "read_file", path: "src/format.ts" } } });
+    expect(parseReply('{"say": "Let me look.", "tool": "list_dir", "path": "src"}')).toEqual({ kind: "reply", reply: { say: "Let me look.", call: { tool: "list_dir", path: "src" } } });
+    expect(parseReply('{"tool": "read_file"}')).toMatchObject({ kind: "badcall", tool: "read_file" });
+    expect(parseReply('{"tool": "rm_rf", "path": "/"}')).toEqual({ kind: "garbled" });
+  });
   it("the live reply: the list_dir call runs, the loop goes on, and the thread shows only say and the tool line", async () => {
     const calls: string[] = [];
     const repo = { ...unavailableReader, listDir: async (p: string) => (calls.push(p), { ok: true as const, text: "vec3.test.ts (120 B)", note: "1 entries" }), readFile: async () => ({ ok: true as const, text: "1| export {}", note: "lines 1-1 of 1" }) };
