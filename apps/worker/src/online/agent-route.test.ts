@@ -10,6 +10,7 @@ const conns: Connection[] = [
   { id: "ollama", provider: "ollama", label: "Ollama", baseUrl: "http://127.0.0.1:11434", models: ["qwen3-coder"], defaultModel: "qwen3-coder", hasKey: false },
   { id: "lichno", provider: "claude-sub", label: "Claude", baseUrl: null, models: ["claude-sonnet-5-5", "claude-opus-5-5"], defaultModel: "claude-opus-5-5", hasKey: false },
   { id: "nokey", provider: "kimi", label: "Kimi", baseUrl: null, models: ["k3.1-pro"], defaultModel: "k3.1-pro", hasKey: false },
+  { id: "llamacpp", provider: "llamacpp", label: "llama.cpp", baseUrl: "http://127.0.0.1:8080", models: ["qwen3.6-35b-a3b"], defaultModel: "qwen3.6-35b-a3b", hasKey: false },
 ];
 
 describe("routeOf (D-392)", () => {
@@ -18,6 +19,9 @@ describe("routeOf (D-392)", () => {
     expect(routeOf("claude+deepseek", "deepseek-flash", conns)).toMatchObject({ ref: { model: "deepseek-flash" } });
     expect(routeOf("claude+deepseek", "claude-opus-5-5", conns)).toMatchObject({ ref: { model: "deepseek-v4-pro" } }); // not in its list → default
     expect(routeOf("claude+ollama", null, conns)).toMatchObject({ ref: { label: "conn-ollama", kind: "local", model: "qwen3-coder" }, local: true });
+  });
+  it("D-803: llama.cpp without a key runs (its key is optional) as a local channel: ladder level 1, $0", () => {
+    expect(routeOf("claude+llamacpp", null, conns)).toEqual({ ok: true, run: "claude", ref: { label: "conn-llamacpp", kind: "local", model: "qwen3.6-35b-a3b" }, account: null, local: true });
   });
   it("a connection that is gone, or needs a key it does not have → no_connection (the task waits, nothing runs)", () => {
     expect(routeOf("claude+gone", null, conns)).toEqual({ ok: false, reason: "no_connection" });
