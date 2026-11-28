@@ -3,7 +3,7 @@ import { createServer } from "node:net";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEMO_OWNER_ID } from "@mandat/worker";
-import { LOCAL_DB, dbRunArgs, stopWeb, imageEvent, imagesStep, localBanner, waitForDocker, localDbUrl, localPreflight, localJobEnv, localWebArgs, localWebBin, localWebEnv, pendingMigrations, portFree, retryWithoutApt, webPort } from "./commands/local.js";
+import { LOCAL_DB, dbRunArgs, startsResearchEngine, stopWeb, imageEvent, imagesStep, localBanner, waitForDocker, localDbUrl, localPreflight, localJobEnv, localWebArgs, localWebBin, localWebEnv, pendingMigrations, portFree, retryWithoutApt, webPort } from "./commands/local.js";
 
 describe("the web port (D-393)", () => {
   it("3000 by default; MANDAT_WEB_PORT moves it when 3000 is taken by another project", () => {
@@ -186,5 +186,16 @@ describe("stopWeb", () => {
     const { p, sent } = proc("never");
     await stopWeb(p, 20);
     expect(sent).toEqual(["SIGTERM", "SIGKILL"]);
+  });
+});
+
+// live test 28.11.2026: research searched only Wikipedia — Mandat's own search (SearXNG, D-407) starts only with
+// `mandat research engine start`, which nobody runs in the app. `mandat local` starts it in the background now.
+describe("startsResearchEngine", () => {
+  it("on by default; off when research is off, when the engine is turned off, or when another SearXNG is named", () => {
+    expect(startsResearchEngine({})).toBe(true);
+    expect(startsResearchEngine({ MANDAT_RESEARCH: "0" })).toBe(false);
+    expect(startsResearchEngine({ MANDAT_RESEARCH_ENGINE: "0" })).toBe(false);
+    expect(startsResearchEngine({ MANDAT_SEARXNG_URL: "http://10.0.0.5:8080" })).toBe(false);
   });
 });

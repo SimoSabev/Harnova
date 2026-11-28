@@ -23,6 +23,7 @@ import { findProjects, listFolder } from "./folders.js";
 import { LoginSessions } from "./login-session.js";
 import { SystemJobs } from "./system-jobs.js";
 import type { JobRun } from "./system-jobs.js";
+import { researchEngine } from "./research.js";
 import { slotsFrom, workerCommand } from "./worker.js";
 
 // D-292: `pnpm local` — everything on this machine with one command: Postgres in Docker (shim + migrations, no
@@ -71,6 +72,12 @@ export async function stopWeb(p: { exitCode: number | null; signalCode: string |
   const done = await Promise.race([exited, late]);
   clearTimeout(timer);
   if (!done && p.exitCode === null && p.signalCode === null) p.kill("SIGKILL");
+}
+
+/** live test 28.11: Mandat's own search (SearXNG on 127.0.0.1, D-407) runs with `mandat local` — research had only
+ * Wikipedia without it. Off with MANDAT_RESEARCH=0 or MANDAT_RESEARCH_ENGINE=0, or when MANDAT_SEARXNG_URL names another. */
+export function startsResearchEngine(env: Record<string, string | undefined>): boolean {
+  return env.MANDAT_RESEARCH !== "0" && env.MANDAT_RESEARCH_ENGINE !== "0" && (env.MANDAT_SEARXNG_URL ?? "") === "";
 }
 
 /** The `next` executable as apps/web resolves it (pnpm's isolated tree in the repo, a hoisted one in the desktop package). */
@@ -406,6 +413,8 @@ export async function localCommand(io: Io, o: { home: string; dbPort: number; si
   const env = localWebEnv(clean, { dbUrl: url, control });
   // `pnpm local` builds first (pnpm build); the production server is faster than `next dev` and has no dev overlay.
   const web = spawn(process.execPath, localWebArgs(localWebBin(repoRoot)), { cwd: path.join(repoRoot, "apps/web"), env, stdio: ["ignore", "ignore", "inherit"] });
+  // live test 28.11: the research engine in the background; its lines go to stderr (stdout carries the banner)
+  if (startsResearchEngine(io.env)) void researchEngine({ ...io, stdout: (l: string) => io.stderr(`research engine: ${l}`) }, realDeps().docker, "start").catch(() => 3);
   const stop = new AbortController();
   const onSig = () => stop.abort();
   process.once("SIGINT", onSig);
