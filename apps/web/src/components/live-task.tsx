@@ -6,7 +6,7 @@ import type { T } from "../i18n/t";
 import { chatItems, lastReply, liveStatusOf, toolIcon, usageOf, whyOf } from "../lib/chat";
 import type { ChatItem, Feed, FeedCheck, ToolIcon } from "../lib/chat";
 import { errorText, postJson } from "../lib/client/api";
-import { causeLine, noticeLine, outcomeTone, phaseLine, statusOf } from "../lib/status";
+import { causeLine, noticeLine, notedLine, outcomeTone, phaseLine, statusOf } from "../lib/status";
 import type { Tone } from "../lib/status";
 import { reasonText, shownCauses } from "../lib/verdict-view";
 import { splitDiff } from "../lib/diff-view";
@@ -18,6 +18,7 @@ import { Markdown } from "./markdown";
 import { TaskActions } from "./task-actions";
 import { TwinBox } from "./twin-box";
 import type { TwinView } from "../lib/twin-view";
+import type { UntestedLine } from "@mandat/contract";
 import { StatusBadge, btn } from "./ui";
 
 // The one view of a task (D-386). While the agent works: what you asked and every step of the agent as it happens
@@ -116,6 +117,8 @@ export interface TaskView {
   repoId: string;
   /** D-523: the twin's shadow prediction for this attempt (null: none yet) */
   twin?: TwinView | null;
+  /** D-791: the changed lines no test checks (the surviving mutants), the note of a task that passed with one */
+  untested?: readonly UntestedLine[];
 }
 
 export function LiveTask({ id, initial, canAct, agentName, view, shots, details, switchTo = [] }: { id: string; initial: Feed | null; canAct: boolean; agentName: string; view: TaskView; shots: React.ReactNode; details: React.ReactNode; /** D-628 */ switchTo?: readonly { id: string; label: string }[] }) {
@@ -196,7 +199,8 @@ export function LiveTask({ id, initial, canAct, agentName, view, shots, details,
           <>
             {reply !== null && <Markdown src={reply} className="max-w-[46rem] text-[15px]" />}
             <section aria-label={t("ws.outcome")} className={`rounded-xl px-4 py-3 text-sm ${BOX[outcomeTone(task.last_result, s.tone)]}`}>
-              <p className="font-medium">{s.headline}</p>
+              <p className="font-medium">{s.key === "noted" && (view.untested?.length ?? 0) > 0 ? notedLine(view.untested ?? [], t.lang) : s.headline}</p>
+              {s.key === "noted" && <p className="mt-1">{t("status.noted.hint")}</p>}
               {cause && <p className="mt-1">{cause}</p>}
               {appliedNote && <p className="mt-1 font-mono text-xs">{t("ws.applied", { range: appliedNote.text })}</p>}
               {selfCount > 0 && <p className="mt-1">{t("ws.self_tried", { n: selfCount })}</p>}
@@ -207,7 +211,7 @@ export function LiveTask({ id, initial, canAct, agentName, view, shots, details,
                   ))}
                 </ul>
               )}
-              {s.key !== "review" && (failed.length > 0 || task.reasons.length > 0) && (
+              {s.key !== "review" && s.key !== "noted" && (failed.length > 0 || task.reasons.length > 0) && (
                 <ul className="mt-2 list-disc space-y-1 pl-5">
                   {failed.length > 0 ? failed.map((e, k) => <li key={k}>{e.signature ? reasonText(e.signature, t.lang) : e.summary}</li>) : task.reasons.map((r) => <li key={r}>{reasonText(r, t.lang)}</li>)}
                 </ul>

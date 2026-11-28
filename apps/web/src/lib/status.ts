@@ -1,16 +1,16 @@
 import { agentFailedCause } from "@mandat/contract";
-import type { ProviderNotice, RunPhase } from "@mandat/contract";
+import type { ProviderNotice, RunPhase, UntestedLine } from "@mandat/contract";
 import { LOCALE, translate } from "../i18n/t";
 import type { Key, Lang } from "../i18n/t";
 
 // D-292: what the person sees — one status word + one sentence per task, never the internal state names.
-export type StatusKey = "queued" | "running" | "checking" | "review" | "failed" | "unknown" | "empty" | "agent" | "answered" | "key" | "stopped" | "approved" | "applied" | "closed" | "expired" | "ask" | "base" | "ci" | "limit";
+export type StatusKey = "queued" | "running" | "checking" | "review" | "failed" | "unknown" | "empty" | "agent" | "answered" | "key" | "stopped" | "approved" | "applied" | "closed" | "expired" | "ask" | "base" | "ci" | "limit" | "noted";
 export type Tone = "gray" | "blue" | "green" | "red" | "amber";
 export interface Status { key: StatusKey; label: string; tone: Tone; headline: string }
 
 // D-386: what waits for the person is amber (or red when it failed) — never green like a finished task.
 const TONES: Record<StatusKey, Tone> = {
-  queued: "gray", running: "blue", checking: "blue", review: "amber", failed: "red", unknown: "amber", empty: "amber", agent: "red", answered: "gray", key: "red", stopped: "gray", approved: "green", applied: "green", closed: "gray", expired: "gray", ask: "amber", base: "amber", ci: "red", limit: "blue",
+  queued: "gray", running: "blue", checking: "blue", review: "amber", failed: "red", unknown: "amber", empty: "amber", agent: "red", answered: "gray", key: "red", stopped: "gray", approved: "green", applied: "green", closed: "gray", expired: "gray", ask: "amber", base: "amber", ci: "red", limit: "blue", noted: "amber",
 };
 
 const RUNNING = new Set(["PROVISIONING", "RUNNING", "EXPORTING", "RETRY"]);
@@ -39,13 +39,16 @@ function keyOf(t: StatusInput): StatusKey {
   if (t.state === "CLOSED" && t.wait_reason === "expired") return "expired";
   if (t.state === "CLOSED" && t.wait_reason === "answered") return "answered";
   if (t.last_result === "FAILED" || t.state === "BLOCKED") return "failed";
-  if (t.approved_by_human && t.last_result === "VERIFIED") return "approved";
+  // D-791: an UNKNOWN can be approved only when it passed with a note; once approved it is approved, like a VERIFIED one
+  if (t.approved_by_human && (t.last_result === "VERIFIED" || t.last_result === "UNKNOWN")) return "approved";
   if (t.state === "HELD" && t.wait_reason === "tool_approval") return "ask";
   if (t.state === "HELD" && t.wait_reason === "base_moved") return "base";
   if (t.state === "HELD" && t.wait_reason === "ci_failed") return "ci";
   if (t.state === "HELD" && t.wait_reason === "key_rejected") return "key";
   if (t.state === "HELD" && t.wait_reason === "empty_change") return "empty";
   if (t.state === "HELD" && t.wait_reason?.startsWith("agent_failed:")) return "agent";
+  // D-791: only surviving mutants are open (the worker's wait reason "noted") — approvable with one tap
+  if (t.state === "HELD" && t.wait_reason === "noted" && t.last_result === "UNKNOWN") return "noted";
   if (t.last_result === "UNKNOWN" && (t.state === "HELD" || t.state === "GATED")) return "unknown";
   if (t.state === "HELD" || (t.state === "GATED" && t.approval_needed)) return "review";
   if (t.state === "GATED") return "checking";
@@ -60,11 +63,17 @@ export function outcomeTone(result: string | null, status: Tone): Tone {
   return result === "VERIFIED" ? "green" : result === "FAILED" ? "red" : result === "UNKNOWN" ? "amber" : status;
 }
 
-/** D-386: what the person can do in each status. `note` = a note to the agent that starts a new attempt with it. */
+/** D-791: the note of a task that passed with one — how many changed lines no test checks, each as path:line from → to */
+export function notedLine(untested: readonly UntestedLine[], lang: Lang = "en"): string {
+  return translate(lang, "status.noted.lines", { n: untested.length, lines: untested.map((m) => `${m.path}:${m.line} ${m.from} → ${m.to}`).join("; ") });
+}
+
+/** D-386: what the person can do in each status. `note` = a note to the agent that starts a new attempt with it.
+ *  D-791: a task that passed with a note is decided (approve/reject) or run again. */
 export interface Actions { decide: boolean; again: boolean; note: boolean; fixCi: boolean; stop: boolean; /** D-628 */ switchAccount: boolean }
 export function actionsOf(k: StatusKey): Actions {
-  const again = k === "failed" || k === "unknown" || k === "empty" || k === "agent" || k === "key" || k === "base";
-  return { decide: k === "review", again, note: k === "review" || k === "ci" || (again && k !== "key"), fixCi: k === "ci", stop: k === "queued" || k === "running" || k === "checking", switchAccount: k === "limit" };
+  const again = k === "failed" || k === "unknown" || k === "empty" || k === "agent" || k === "key" || k === "base" || k === "noted";
+  return { decide: k === "review" || k === "noted", again, note: k === "review" || k === "ci" || (again && k !== "key"), fixCi: k === "ci", stop: k === "queued" || k === "running" || k === "checking", switchAccount: k === "limit" };
 }
 
 export type Group = "waiting" | "active" | "done";
@@ -72,7 +81,7 @@ export function groupTitle(g: Group, lang: Lang = "en"): string {
   return translate(lang, `group.${g}`);
 }
 export function groupOf(k: StatusKey): Group {
-  if (k === "review" || k === "failed" || k === "unknown" || k === "empty" || k === "agent" || k === "key" || k === "ask" || k === "base" || k === "ci") return "waiting";
+  if (k === "review" || k === "noted" || k === "failed" || k === "unknown" || k === "empty" || k === "agent" || k === "key" || k === "ask" || k === "base" || k === "ci") return "waiting";
   if (k === "queued" || k === "running" || k === "checking" || k === "limit") return "active";
   return "done";
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHECK_LABEL, causeLine, noticeLine, phaseLine, actionsOf, ago, checkLabel, groupOf, groupTitle, outcomeTone, statusOf } from "./status";
+import { CHECK_LABEL, causeLine, noticeLine, notedLine, phaseLine, actionsOf, ago, checkLabel, groupOf, groupTitle, outcomeTone, statusOf } from "./status";
 
 const t = (o: Partial<Parameters<typeof statusOf>[0]>) => ({ state: "CREATED", last_result: null, wait_reason: null, approval_needed: false, approved_by_human: false, ...o });
 
@@ -19,7 +19,7 @@ describe("status (D-292)", () => {
     expect(statusOf(t({ state: "CLOSED", last_result: "VERIFIED" })).key).toBe("closed");
     expect(statusOf(t({ state: "GATED", last_result: "VERIFIED", approved_by_human: true })).key).toBe("approved");
     expect(statusOf(t({ state: "HELD", last_result: "VERIFIED", wait_reason: "key_rejected" }))).toMatchObject({ key: "key", label: "Key rejected", tone: "red" });
-    for (const s of ["queued", "running", "checking", "review", "failed", "unknown", "empty", "agent", "answered", "key", "stopped", "approved", "applied", "closed", "expired", "ask", "base", "ci", "limit"] as const) for (const lang of ["en", "bg"] as const) expect(statusOf(t(stateFor(s)), lang).headline.length).toBeGreaterThan(10);
+    for (const s of ["queued", "running", "checking", "review", "failed", "unknown", "empty", "agent", "answered", "key", "stopped", "approved", "applied", "closed", "expired", "ask", "base", "ci", "limit", "noted"] as const) for (const lang of ["en", "bg"] as const) expect(statusOf(t(stateFor(s)), lang).headline.length).toBeGreaterThan(10);
   });
   it("D-367: a change that went into main by itself → applied (green, done); approved by a person stays approved", () => {
     const st = statusOf(t({ state: "CLOSED", last_result: "VERIFIED", delivered: "merge" }));
@@ -86,6 +86,7 @@ function stateFor(k: string): Partial<Parameters<typeof statusOf>[0]> {
     base: { state: "HELD", last_result: "VERIFIED", wait_reason: "base_moved" },
     ci: { state: "HELD", last_result: "VERIFIED", wait_reason: "ci_failed" },
     limit: { state: "HELD", wait_reason: "channel_limit" },
+    noted: { state: "HELD", last_result: "UNKNOWN", wait_reason: "noted", approval_needed: true },
   };
   return m[k] ?? {};
 }
@@ -116,7 +117,7 @@ describe("waiting for the subscription limit (D-627)", () => {
 // D-386: a task that waits for the person is amber in every list; the box under it takes the colour of the verdict.
 describe("waiting on you, the verdict box, the actions (D-386)", () => {
   it("every status that waits for the person is amber or red, never green", () => {
-    for (const k of ["review", "unknown", "empty", "ask", "base"] as const) expect(statusOf(t(stateFor(k))).tone, k).toBe("amber");
+    for (const k of ["review", "unknown", "empty", "ask", "base", "noted"] as const) expect(statusOf(t(stateFor(k))).tone, k).toBe("amber");
     for (const k of ["failed", "key", "ci"] as const) expect(statusOf(t(stateFor(k))).tone, k).toBe("red");
   });
   it("the verdict box is green for VERIFIED, red for FAILED, amber for UNKNOWN; without a verdict the status tone", () => {
@@ -173,5 +174,29 @@ describe("an honest ending (D-448)", () => {
     expect([st.key, st.tone, groupOf(st.key)]).toEqual(["answered", "gray", "done"]);
     expect(st.headline).not.toMatch(/fail|error|did not|could not/i);
     expect(actionsOf("answered")).toEqual({ decide: false, again: false, note: false, fixCi: false, stop: false, switchAccount: false });
+  });
+});
+
+// D-791 (live test 28.11, finding 5): a single task whose only open question is surviving mutants passed with a note —
+// the person approves it with one tap or runs it again; every other UNKNOWN keeps "Could not be checked" and Run again
+describe("passed, with a note (D-791)", () => {
+  it("its own status, waiting for the person, amber; any other UNKNOWN stays unknown", () => {
+    const st = statusOf(t({ state: "HELD", last_result: "UNKNOWN", wait_reason: "noted", approval_needed: true }));
+    expect([st.key, st.tone, st.label]).toEqual(["noted", "amber", "Passed, with a note"]);
+    expect(statusOf(t({ state: "HELD", last_result: "UNKNOWN", wait_reason: "noted" }), "bg").label).toBe("Мина, с бележка");
+    expect(groupOf(st.key)).toBe("waiting");
+    expect(statusOf(t({ state: "HELD", last_result: "UNKNOWN", wait_reason: "unknown" })).key).toBe("unknown");
+  });
+  it("approve, reject, or run again with an optional note; once approved it is approved, not unknown", () => {
+    expect(actionsOf("noted")).toEqual({ decide: true, again: true, note: true, fixCi: false, stop: false, switchAccount: false });
+    expect(statusOf(t({ state: "GATED", last_result: "UNKNOWN", approved_by_human: true })).key).toBe("approved");
+    expect(statusOf(t({ state: "CLOSED", last_result: "UNKNOWN", approved_by_human: true, delivered: "merge" })).key).toBe("approved");
+    expect(statusOf(t({ state: "CLOSED", last_result: "UNKNOWN", wait_reason: "rejected" })).key).toBe("closed");
+  });
+  it("the note names how many changed lines no test checks and each one as path:line from → to", () => {
+    const one = [{ path: "src/format.ts", line: 11, from: "<", to: "<=" }];
+    expect(notedLine(one, "en")).toBe("Passed, with a note: 1 changed line(s) are not checked by any test (src/format.ts:11 < → <=).");
+    expect(notedLine([...one, { path: "src/a.ts", line: 3, from: "+", to: "-" }], "en")).toBe("Passed, with a note: 2 changed line(s) are not checked by any test (src/format.ts:11 < → <=; src/a.ts:3 + → -).");
+    expect(notedLine(one, "bg")).toBe("Мина, с бележка: 1 променени реда не се проверяват от нито един тест (src/format.ts:11 < → <=).");
   });
 });
