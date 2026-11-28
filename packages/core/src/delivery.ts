@@ -1,4 +1,6 @@
 import type { VerdictResult, VerifyMode } from "@mandat/contract";
+import { sealPolicy, untestedOf } from "./job.js";
+import type { JobEvidence } from "./job.js";
 
 // Демо промпт т. 6.3 / спец. т. 8: what the gate does with a verdict at a given effective level. Pure.
 export type WaitReason = "unknown" | "risk_cap" | "level_up" | "ruleset_missing" | "d7_missing" | "merge_blocked";
@@ -9,11 +11,21 @@ export type DeliveryAction =
   | { kind: "pr_then_auto_merge"; notify: boolean }
   | { kind: "hold"; wait_reason: WaitReason };
 
-export function decideDelivery(i: { result: VerdictResult; effectiveLevel: 0 | 1 | 2 | 3; mode: VerifyMode; origin: "mandat" | "external_pr" }): DeliveryAction {
+/**
+ * D-791 (D-740 for a single task, within D-741): an UNKNOWN whose every reason is a surviving mutant (the seal policy
+ * "clean") and that has at least one changed line to show as its note. An equivalent mutant can never be killed, so a
+ * person may approve it with one tap; it never goes into main by itself (autoApply stays VERIFIED-only).
+ */
+export function notedUnknown(v: { result: VerdictResult; reasons: readonly string[]; evidence: readonly JobEvidence[] }): boolean {
+  return v.result === "UNKNOWN" && sealPolicy(v.result, v.reasons) === "clean" && untestedOf(v.evidence).length > 0;
+}
+
+/** noted (D-791): the UNKNOWN is a notedUnknown — it gets a branch for a person, never a PR that merges by itself */
+export function decideDelivery(i: { result: VerdictResult; effectiveLevel: 0 | 1 | 2 | 3; mode: VerifyMode; origin: "mandat" | "external_pr"; noted?: boolean }): DeliveryAction {
   // An external PR already exists: Mandat only posts its check run, never a branch/PR/ready/merge.
   if (i.origin === "external_pr" || i.mode === "external") return { kind: "none" };
   if (i.result === "FAILED") return { kind: "none" };
-  if (i.result === "UNKNOWN") return { kind: "hold", wait_reason: "unknown" };
+  if (i.result === "UNKNOWN") return i.noted === true ? { kind: "branch_only" } : { kind: "hold", wait_reason: "unknown" };
   switch (i.effectiveLevel) {
     case 0:
       return { kind: "branch_only" };

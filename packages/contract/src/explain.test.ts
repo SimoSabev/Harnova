@@ -24,4 +24,12 @@ describe("explain (т. 7.2; карта Ф4)", () => {
     expect(plain.replace(/<untrusted[^>]*>|<\/untrusted>/g, "")).toBe("src/a.test.ts is not run by the project's test runner. Move the test to a place the runner finds.");
     expect(en).not.toMatch(/add a test/i);
   });
+  // D-791 (live test 28.11, finding 5): a surviving mutant can be equivalent (the same meaning) — no test can catch it
+  it("D11:survived says a test may be impossible when the change means the same, and that the person can approve (D-791)", () => {
+    const strip = (x: string) => x.replace(/<untrusted[^>]*>|<\/untrusted>/g, "");
+    const en = strip(explain({ result: "UNKNOWN", reasons: ["D11:survived:src/format.ts:11"] }).split("\n")[1] ?? "");
+    expect(en).toBe("Mandat broke the changed line src/format.ts:11 on purpose and the tests still passed. Add a test that catches it — or, if the changed line means the same (an equivalent change), no test can catch it and a person can approve it.");
+    const bg = strip(explain({ result: "UNKNOWN", reasons: ["D11:survived:src/format.ts:11"], lang: "bg" }).split("\n")[1] ?? "");
+    expect(bg).toBe("Мандат развали нарочно променения ред src/format.ts:11 и тестовете пак минаха. Добави тест, който го хваща — или, ако промененият ред значи същото (еквивалентна промяна), никой тест не може да го хване и човек може да го одобри.");
+  });
 });

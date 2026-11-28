@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterVerify2, d7ci, decideDelivery } from "./index.js";
+import { afterVerify2, d7ci, decideDelivery, notedUnknown } from "./index.js";
 
 describe("gate-level (т. 6.3)", () => {
   it("таблица result × level × mode × origin", () => {
@@ -15,6 +15,25 @@ describe("gate-level (т. 6.3)", () => {
           }
     expect(decideDelivery({ result: "VERIFIED", effectiveLevel: 2, mode: "full", origin: "mandat" })).toEqual({ kind: "pr_then_auto_merge", notify: true });
     expect(decideDelivery({ result: "VERIFIED", effectiveLevel: 3, mode: "full", origin: "mandat" })).toEqual({ kind: "pr_then_auto_merge", notify: false });
+  });
+  // D-791: a task whose only open question is surviving mutants (D-740 clean) gets a branch for a person to approve —
+  // never a PR that merges by itself, whatever the level; every other UNKNOWN still holds
+  it("D-791: UNKNOWN с бележка (само оцелели мутанти) → само клон за човек, на всяко ниво; друго UNKNOWN → hold", () => {
+    for (const effectiveLevel of [0, 1, 2, 3] as const) {
+      expect(decideDelivery({ result: "UNKNOWN", effectiveLevel, mode: "full", origin: "mandat", noted: true })).toEqual({ kind: "branch_only" });
+      expect(decideDelivery({ result: "UNKNOWN", effectiveLevel, mode: "full", origin: "mandat", noted: false })).toEqual({ kind: "hold", wait_reason: "unknown" });
+      expect(decideDelivery({ result: "VERIFIED", effectiveLevel, mode: "full", origin: "mandat", noted: true })).toEqual(decideDelivery({ result: "VERIFIED", effectiveLevel, mode: "full", origin: "mandat" }));
+    }
+    expect(decideDelivery({ result: "UNKNOWN", effectiveLevel: 0, mode: "external", origin: "mandat", noted: true })).toEqual({ kind: "none" });
+    expect(decideDelivery({ result: "FAILED", effectiveLevel: 0, mode: "full", origin: "mandat", noted: true })).toEqual({ kind: "none" });
+  });
+  it("D-791: notedUnknown — UNKNOWN, всяка причина е оцелял мутант и поне един ред за бележката", () => {
+    const m = { detector: "D11.mutation", status: "unknown", data: { sites: 2, killed: 1, survived: [{ path: "src/format.ts", line: 11, from: "<", to: "<=" }] } };
+    expect(notedUnknown({ result: "UNKNOWN", reasons: ["D11:survived:src/format.ts:11"], evidence: [m] })).toBe(true);
+    expect(notedUnknown({ result: "UNKNOWN", reasons: ["D11:survived:src/format.ts:11", "D14:slower:t"], evidence: [m] })).toBe(false);
+    expect(notedUnknown({ result: "UNKNOWN", reasons: ["D11:survived:src/format.ts:11"], evidence: [{ ...m, data: {} }] })).toBe(false);
+    expect(notedUnknown({ result: "UNKNOWN", reasons: [], evidence: [m] })).toBe(false);
+    expect(notedUnknown({ result: "VERIFIED", reasons: [], evidence: [m] })).toBe(false);
   });
   it("след VERIFY_2: ниво 2 без D7 pass → hold d7_missing; без strict → ruleset_missing", () => {
     expect(afterVerify2({ level: 2, reasons: [] })).toEqual({ kind: "merge" });

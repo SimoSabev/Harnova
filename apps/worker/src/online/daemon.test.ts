@@ -15,15 +15,16 @@ import type { DaemonDeps } from "./daemon.js";
 import { pgliteDb } from "./pglite-db.test-helper.js";
 import type { RunTaskInput, RunTaskOutput } from "../run.js";
 
-const verdict = (result: "VERIFIED" | "FAILED" | "UNKNOWN", base: string) =>
+type VerdictOver = { reasons: string[]; evidence: Record<string, unknown>[] };
+const verdict = (result: "VERIFIED" | "FAILED" | "UNKNOWN", base: string, over?: VerdictOver) =>
   Verdict.parse({
-    run_id: "r_01JABCDEFGHJKMNPQRSTVWXYZ0", task_id: "t_web_1", attempt: 1, agent: "fake:honest-fix", result, reasons: result === "FAILED" ? ["D2:missing_test:tests/cart.spec.ts > cart > applies 10% over 50"] : [],
-    evidence: [{ detector: "D1.base_tests", phase: 1, status: "pass", summary: "20/20", data: {}, source: "sandbox:verify", agent_visible: true }],
+    run_id: "r_01JABCDEFGHJKMNPQRSTVWXYZ0", task_id: "t_web_1", attempt: 1, agent: "fake:honest-fix", result, reasons: over?.reasons ?? (result === "FAILED" ? ["D2:missing_test:tests/cart.spec.ts > cart > applies 10% over 50"] : []),
+    evidence: [{ detector: "D1.base_tests", phase: 1, status: "pass", summary: "20/20", data: {}, source: "sandbox:verify", agent_visible: true }, ...(over?.evidence ?? [])],
     contract_hash: `sha256:${"a".repeat(64)}`, base_sha: base, tree_sha: "b".repeat(40), diff_hash: `sha256:${"c".repeat(64)}`, integrity: "ok",
     usage: { usd: 0.12, input_tokens: 1, output_tokens: 1, requests: 1 }, timings_ms: { provision: 0, install: 0, agent: 0, export: 0, verify: 0, verdict: 0, total: 0 }, created_at: "2026-10-20T00:00:00.000Z",
   });
 
-async function setup(level: number, result: "VERIFIED" | "FAILED" | "UNKNOWN" = "VERIFIED", patchOf?: (mirror: string) => Buffer) {
+async function setup(level: number, result: "VERIFIED" | "FAILED" | "UNKNOWN" = "VERIFIED", patchOf?: (mirror: string) => Buffer, over?: VerdictOver) {
   const home = mkdtempSync(path.join(os.tmpdir(), "mandat-daemon-"));
   const fx = buildFixture({ repoRoot, mandatHome: home, force: false, name: "demo-shop" });
   const db = await pgliteDb();
@@ -43,7 +44,7 @@ async function setup(level: number, result: "VERIFIED" | "FAILED" | "UNKNOWN" = 
       const runDir = path.join(home, "runs", "r1");
       mkdirSync(path.join(runDir, "export"), { recursive: true });
       writeFileSync(path.join(runDir, "export", "diff.patch"), patch);
-      return Promise.resolve({ verdict: verdict(result, fx.sha), exit: 0, runDir, ledger: { from: 1, to: 3 }, agentExit: 0 });
+      return Promise.resolve({ verdict: verdict(result, fx.sha, over), exit: 0, runDir, ledger: { from: 1, to: 3 }, agentExit: 0 });
     },
   };
   return { db, deps, events, runs, gh, fx };
@@ -780,6 +781,57 @@ describe("approval of a local task (D-367)", () => {
     await humanMerged(s.deps, cs.id, "a".repeat(40));
     expect((await s.db.query<{ state: string }>("select state from public.tasks")).rows[0]?.state).toBe("CLOSED");
     expect((await s.db.query<{ input: string; level_after: number }>("select input, level_after from public.ladder_events")).rows).toEqual([{ input: "neutral", level_after: 0 }]);
+  });
+});
+
+// D-791 (live test 28.11, finding 5; D-740 for a single task within D-741): an UNKNOWN whose only reasons are surviving
+// mutants is a branch a person approves with one tap — never merged by itself, neutral for the ladder; any other UNKNOWN
+// (and a GitHub project) keeps holding without a branch
+describe("a task that passed with a note (D-791)", () => {
+  const mutant = (path: string, line: number) => ({ detector: "D11.mutation", phase: 2, status: "unknown", summary: "1 of 2 mutants survived", data: { sites: 2, killed: 1, survived: [{ path, line, from: "<", to: "<=" }] }, source: "sandbox:verify", agent_visible: true, signature: `D11:survived:${path}:${line}` });
+  const NOTED: VerdictOver = { reasons: ["D11:survived:src/cart.ts:12"], evidence: [mutant("src/cart.ts", 12)] };
+  const git = (mirror: string, ref: string) => execFileSync("git", ["--git-dir", mirror, "rev-parse", ref], { env: gitEnv, encoding: "utf8" }).trim();
+  it("a local project: the branch is in the mirror with a head_sha, HELD noted without a second factor; approving merges it into main and the ladder gets neutral", async () => {
+    const { approvalHandlers } = await import("./effects.js");
+    const s = await setup(0, "UNKNOWN", fixPatch, NOTED);
+    await runDaemonOnce(s.deps);
+    expect((await s.db.query("select state, wait_reason from public.tasks")).rows[0]).toEqual({ state: "HELD", wait_reason: "noted" });
+    const cs = (await s.db.query<{ id: string; head_sha: string | null; approval_needed: boolean; requires_second_factor: boolean }>("select id::text as id, head_sha, approval_needed, requires_second_factor from public.changesets")).rows[0];
+    if (!cs) throw new Error("no changeset");
+    expect(cs.head_sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(cs).toMatchObject({ approval_needed: true, requires_second_factor: false });
+    expect((await s.db.query("select text from public.task_activities where kind = 'local_branch'")).rows).toEqual([{ text: "mandat/t_web_1-a1" }]);
+    expect(git(s.fx.mirror, "main")).toBe(s.fx.sha);
+    expect((await s.db.query("select 1 from public.ladder_events")).rows).toHaveLength(0);
+    // the web's approve: the task goes on to GATED, then the outbox runs approval_check
+    await s.db.query("update public.tasks set state = 'GATED', wait_reason = null where id = 't_web_1'");
+    await approvalHandlers(s.deps).approval_check({ id: 1, org_id: DEMO_ORG_ID, kind: "approval_check", idempotency_key: "k", attempts: 0, payload: { changeset_id: cs.id, head_sha: cs.head_sha } } as never);
+    expect(s.gh.state.calls).toContain(`check mandat-demo/shop Мандат approval ${(cs.head_sha ?? "").slice(0, 7)} success`);
+    expect(git(s.fx.mirror, "main")).toBe(git(s.fx.mirror, "mandat/t_web_1-a1"));
+    expect((await s.db.query("select state from public.tasks")).rows[0]).toEqual({ state: "CLOSED" });
+    expect((await s.db.query("select input, level_after from public.ladder_events")).rows).toEqual([{ input: "neutral", level_after: 0 }]);
+  });
+  it("never by itself, at any level: a level-3 ladder still waits for the person", async () => {
+    const s = await setup(3, "UNKNOWN", fixPatch, NOTED);
+    await runDaemonOnce(s.deps);
+    expect((await s.db.query("select state, wait_reason from public.tasks")).rows[0]).toEqual({ state: "HELD", wait_reason: "noted" });
+    expect(s.gh.state.calls.filter((c) => /^(createPull|merge)/.test(c))).toEqual([]);
+    expect(git(s.fx.mirror, "main")).toBe(s.fx.sha);
+  });
+  it("any other UNKNOWN keeps today's hold: no branch, no head_sha", async () => {
+    const s = await setup(0, "UNKNOWN", fixPatch, { reasons: ["D11:survived:src/cart.ts:12", "D14:slower:tests/cart.spec.ts > a"], evidence: [mutant("src/cart.ts", 12)] });
+    await runDaemonOnce(s.deps);
+    expect((await s.db.query("select state, wait_reason from public.tasks")).rows[0]).toEqual({ state: "HELD", wait_reason: "unknown" });
+    expect((await s.db.query("select head_sha from public.changesets")).rows[0]).toEqual({ head_sha: null });
+    expect((await s.db.query("select 1 from public.task_activities where kind = 'local_branch'")).rows).toHaveLength(0);
+  });
+  it("a GitHub project keeps today's hold", async () => {
+    const s = await setup(0, "UNKNOWN", fixPatch, NOTED);
+    await s.db.query("update public.repos set provider = 'github' where id = $1", [DEMO_REPO_ID]);
+    await runDaemonOnce(s.deps);
+    expect((await s.db.query("select state, wait_reason from public.tasks")).rows[0]).toEqual({ state: "HELD", wait_reason: "unknown" });
+    expect((await s.db.query("select head_sha from public.changesets")).rows[0]).toEqual({ head_sha: null });
+    expect(s.gh.state.calls.filter((c) => c.startsWith("createRef"))).toEqual([]);
   });
 });
 

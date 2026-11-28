@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { untestedOf } from "@mandat/core";
 import { LiveTask } from "../components/live-task";
 import { TaskDetails, TaskShots } from "../components/task-details";
 import { Shell } from "../components/shell";
@@ -87,7 +88,7 @@ export default async function WorkspacePage({ searchParams }: { searchParams: Pr
         <div className="flex min-h-0 min-w-0 flex-1 flex-col md:pl-6">
           {initial && d && sess ? (
             <LiveTask key={selected} id={selected as string} initial={initial} canAct={canAct(c.role)} agentName={agentName(initial.task.agent, agents, t.lang)}
-              view={{ evidence: d.evidence, diff: c.role === "viewer" ? null : d.diff, diffOmitted: c.role === "viewer" ? null : d.diffOmitted, asks: d.asks, repoId: d.task.repo_id, twin }}
+              view={{ evidence: d.evidence, diff: c.role === "viewer" ? null : d.diff, diffOmitted: c.role === "viewer" ? null : d.diffOmitted, asks: d.asks, repoId: d.task.repo_id, twin, untested: untestedOf(d.evidence) }}
               shots={<TaskShots d={d} />} details={<TaskDetails d={d} sess={sess} agentName={agentName(d.task.agent, agents, t.lang)} />} switchTo={switchTo} />
           ) : (
             <NewTask key={chatId ?? "new"} agents={agents} preferredModel={preferredModel} projects={taskProjects(projects, process.env.MANDAT_DEMO_AGENTS === "1")} canAct={canAct(c.role)} initialText={prefill} initialChat={showChat(chat)} home={home} localApproval={authMode() === "local"} />
