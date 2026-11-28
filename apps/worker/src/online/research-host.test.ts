@@ -70,6 +70,28 @@ describe("the host research environment (D-409)", () => {
     await e.clientOf(work).complete({ system: "s", user: "u", maxTokens: 10, json: false });
     expect(seen).toEqual(["work"]);
   });
+  // D-803: a model on this computer saved as a connection (llama.cpp, Ollama, LM Studio) answers research through the proxy
+  it("a saved local connection is a research model through the proxy: its own upstream in the token, $0; none without the proxy", async () => {
+    const seenAuth: string[] = [];
+    const { createServer } = await import("node:http");
+    const s = createServer((rq, rs) => {
+      seenAuth.push(String(rq.headers.authorization));
+      rs.setHeader("content-type", "application/json");
+      rs.end(JSON.stringify({ id: "m", type: "message", role: "assistant", model: "x", content: [{ type: "text", text: "здравей" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }));
+    });
+    await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
+    const port = (s.address() as { port: number }).port;
+    const localConnections = [{ id: "llamacpp", model: "qwen3.6-35b-a3b" }];
+    const e = await hostResearchEnv({ db, env, proxy: { url: `http://127.0.0.1:${port}`, secretPath, search: [] }, profileExec: null, localConnections }, DEMO_ORG_ID, req, "q_local");
+    const ch = e.channels.find((c) => c.label === "conn-llamacpp")!;
+    expect(ch).toMatchObject({ kind: "local", model: "qwen3.6-35b-a3b", enabled: true, health: "ok", cost: 0 });
+    expect((await e.clientOf(ch).complete({ system: "s", user: "u", maxTokens: 10, json: false })).text).toBe("здравей");
+    s.close();
+    const v = verifyTaskToken(Buffer.alloc(32, 7), seenAuth[0]!.replace(/^Bearer /, ""), Math.floor(Date.now() / 1000));
+    expect(v.ok && v.claims).toMatchObject({ t: "q_local", u: "llamacpp" });
+    const off = await hostResearchEnv({ db, env, proxy: null, profileExec: null, localConnections }, DEMO_ORG_ID, req, "q_local2");
+    expect(off.channels.map((c) => c.label)).not.toContain("conn-llamacpp");
+  });
   it("the mdt_ token of an API-key channel is scoped to this run and its budget", async () => {
     const seenAuth: string[] = [];
     const { createServer } = await import("node:http");

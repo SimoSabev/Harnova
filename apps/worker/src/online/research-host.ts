@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { depthBudget } from "@mandat/contract";
+import { connectionLabel, depthBudget } from "@mandat/contract";
 import type { ResearchRequest } from "@mandat/contract";
 import { mintTaskToken } from "@mandat/llm-proxy";
 import type { SqlClient } from "@mandat/ledger";
@@ -25,6 +25,8 @@ export interface HostResearchOptions {
   profileExec: ((profile: string, argv: string[], stdin: string, signal?: AbortSignal) => Promise<string>) | null;
   /** live test 28.11: the signed-in subscriptions of this computer (agent refs, e.g. claude@work) — each is a model too */
   accounts?: readonly string[];
+  /** D-803: the saved connections to a model on this computer (Claude Code's format) — each a research model via the proxy */
+  localConnections?: readonly { id: string; model: string }[];
   renderer?: Renderer | null;
   now?: () => number;
 }
@@ -86,6 +88,17 @@ export async function hostResearchEnv(o: HostResearchOptions, org: string, req: 
     const run = o.profileExec;
     clients.set(ch.id, cliModel({ channel: ch, exec: (argv, stdin, signal) => run(name, argv, stdin, signal) }));
     channels.push(ch);
+  }
+  // D-803: a saved local connection (llama.cpp, Ollama, LM Studio) answers through the proxy with its own upstream ($0)
+  if (o.proxy && secret) {
+    for (const [i, c] of (o.localConnections ?? []).entries()) {
+      const label = connectionLabel(c.id);
+      if (channels.some((x) => x.label === label)) continue;
+      const ch: RouterChannel = { id: `conn:${c.id}`, label, kind: "local", model: c.model, enabled: true, health: "ok", quality: 0.6, cost: 0 };
+      const tok = runToken(secret, { id: questionId, n: states.length + 3 + i, expiresAt: Math.floor(now() / 1000) + (cap.minutes + 5) * 60, usd: cap.usd, provider: "anthropic", upstream: c.id });
+      clients.set(ch.id, proxyModel({ channel: ch, baseUrl: o.proxy.url, token: tok, provider: "anthropic" }));
+      channels.push(ch);
+    }
   }
   const providers: SearchProvider[] = [wikipedia(), arxiv(), github(), stackexchange()];
   if (o.env.MANDAT_RESEARCH_MAILTO) providers.push(crossref({ mailto: o.env.MANDAT_RESEARCH_MAILTO }));
