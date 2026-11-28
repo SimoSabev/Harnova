@@ -9,7 +9,7 @@ import { taskHref } from "../lib/nav";
 import { taskTitle } from "../lib/task-title";
 
 // D-292: one line per task in the list: status, what was asked, who did it, when; the first reason if it failed.
-export function TaskRow({ t, tr }: { t: Row; tr: T }) {
+export function TaskRow({ t, tr, name }: { t: Row; tr: T; /** D-785: the agent as the box names it */ name?: (id: string) => string }) {
   const s = statusOf(t, tr.lang);
   const why = s.key === "failed" && t.reasons[0] ? reasonText(t.reasons[0], tr.lang) : null;
   return (
@@ -18,7 +18,7 @@ export function TaskRow({ t, tr }: { t: Row; tr: T }) {
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium text-ink group-hover:underline">{taskTitle(t, tr)}</p>
           <p className="mt-0.5 text-sm text-mute">
-            {agentLabel(t.agent, tr.lang)} · {ago(t.updated_at, new Date(), tr.lang)}
+            {(name ?? ((id: string) => agentLabel(id, tr.lang)))(t.agent)} · {ago(t.updated_at, new Date(), tr.lang)}
           </p>
           {why && <p className="mt-1 line-clamp-2 text-sm text-bad">{why}</p>}
         </div>

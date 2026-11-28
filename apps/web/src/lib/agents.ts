@@ -34,6 +34,12 @@ export function agentLabel(id: string, lang: Lang = "en", connLabel?: string): s
   return isAgentId(id) ? translate(lang, `agent.${id}.label`) : id;
 }
 
+/** D-785 (live test 27.11.2026): an agent's one name on every page — the one the box shows (the account's email, D-612) —
+ * else its plain name (an account this computer no longer has) */
+export function agentName(id: string, agents: readonly { id: string; label: string }[], lang: Lang = "en"): string {
+  return agents.find((a) => a.id === id)?.label ?? agentLabel(id, lang);
+}
+
 export function agentHint(id: string, lang: Lang = "en"): string {
   return isAgentId(id) ? translate(lang, `agent.${id}.hint`) : "";
 }

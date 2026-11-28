@@ -2,7 +2,7 @@ import type { T } from "../../i18n/t";
 import type { WsSub, WsTask } from "../../components/workspace";
 import { ago, statusOf } from "../status";
 import { taskTitle } from "../task-title";
-import { mergeByTime, openConversationsToList, sessionState, sessionSubs, sessionsOf } from "../task-list";
+import { conversationState, mergeByTime, openConversationsToList, sessionState, sessionSubs, sessionsOf } from "../task-list";
 import { openConversations } from "./conversation";
 import { board, latestJobs, repos } from "./queries";
 import type { Db } from "./sql";
@@ -37,11 +37,10 @@ export async function workspaceList(d: Db, uid: string, org: string, t: T, now: 
     };
   });
   const shown = new Set(sessions.map((s) => s.id));
-  const convRows = openConversationsToList(convs, shown).map((v) => ({
-    id: v.id, href: `/?chat=${v.id}`, text: v.text || t("task.conv.untitled"),
-    tone: v.status === "idle" ? "amber" as const : "blue" as const,
-    label: v.purpose === "project" ? t("task.conv.project") : v.status === "idle" ? t("task.conv.waiting") : t("task.conv.answering"),
-    ago: ago(v.updated_at, now, t.lang), ...project(v.repo), at: v.updated_at,
-  }));
+  // D-784: each conversation says its real state; only one being answered counts as running
+  const convRows = openConversationsToList(convs, shown).map((v) => {
+    const st = conversationState(v.purpose, v.status);
+    return { id: v.id, href: `/?chat=${v.id}`, text: v.text || t("task.conv.untitled"), tone: st.tone, label: t(st.key), ago: ago(v.updated_at, now, t.lang), ...project(v.repo), at: v.updated_at };
+  });
   return mergeByTime(sessions, convRows).slice(0, 100).map(({ at: _at, ...rest }) => rest);
 }

@@ -246,9 +246,12 @@ export function parseScrubOutput(stdout: string): string[] {
   return stdout.split("\n").map((l) => /^removed (\S+)$/.exec(l.trim())?.[1] ?? "").filter((n) => known.has(n));
 }
 
-export function buildProfileArgs(kind: "init" | "login" | "login-web" | "status" | "logout" | "print" | "scrub", o: { image: string; volume: string; argv?: string[] }): string[] {
+/** D-781: the name of one print call's container (so a stalled call can be killed by it) */
+export const PRINT_NAME = /^mandat-print-[a-z0-9]{8,32}$/;
+export function buildProfileArgs(kind: "init" | "login" | "login-web" | "status" | "logout" | "print" | "scrub", o: { image: string; volume: string; argv?: string[]; name?: string }): string[] {
   if (!o.volume.startsWith(PROFILE_PREFIX) || !/^[a-z0-9-]+$/.test(o.volume)) forbid("not a profile volume", { volume: o.volume });
   if (o.image.startsWith("-") || o.image.length === 0) forbid("invalid image");
+  if (o.name !== undefined && (kind !== "print" || !PRINT_NAME.test(o.name))) forbid("invalid container name");
   const base = ["--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m", "--pids-limit=256", "--memory=1g", "--label", "mandat.profile=1"];
   // D-460: the place, the variable and the commands come from the subscription registry (D-392: Codex's
   // `codex login --device-auth`; D-295: Claude's `claude auth login --claudeai`)
@@ -265,7 +268,8 @@ export function buildProfileArgs(kind: "init" | "login" | "login-web" | "status"
     const write = seed ? ` && { [ -e ${dir}/${seed.file} ] || printf '%s' "$MANDAT_SEED" > ${dir}/${seed.file}; } && chown 1000:1000 ${dir}/${seed.file}` : "";
     return ["run", "--rm", "--network", "none", "--user", "0:0", "--security-opt=no-new-privileges", "--read-only", ...(seed ? ["-e", `MANDAT_SEED=${seed.text}`] : []), "-v", `${o.volume}:${dir}`, "--entrypoint", "sh", o.image, "-c", `chown 1000:1000 ${dir}${write}`];
   }
-  const run = (net: string, tty: string[], ro: boolean, bin = cli) => ["run", "--rm", ...tty, "--network", net, "--user", "1000:1000", ...base, ...env, "-v", `${o.volume}:${dir}${ro ? ":ro" : ""}`, "--entrypoint", bin, o.image];
+  const named = o.name === undefined ? [] : ["--name", o.name];
+  const run = (net: string, tty: string[], ro: boolean, bin = cli) => ["run", "--rm", ...named, ...tty, "--network", net, "--user", "1000:1000", ...base, ...env, "-v", `${o.volume}:${dir}${ro ? ":ro" : ""}`, "--entrypoint", bin, o.image];
   // E9г (D-410): one model call of the research engine: `claude -p` with no tools, no MCP and no session on disk; the
   // prompt on stdin; the network is the profile's own route to the provider (like login). Claude profiles only.
   if (kind === "print") {

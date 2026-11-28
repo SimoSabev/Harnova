@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxRepo, canStartWork, chatItems, NEW_PROJECT, projectChoices, withAdded, sendsOnEnter, lastReply, liveStatusOf, showChat, toolIcon, usageOf, whyOf } from "./chat";
+import { boxRepo, canStartWork, carryText, chatItems, listStale, NEW_PROJECT, projectChoices, withAdded, sendsOnEnter, lastReply, liveStatusOf, showChat, stopOf, toolIcon, usageOf, whyOf } from "./chat";
 
 const L = (seq: number, kind: string, text: string, at = `2026-10-23T10:00:${String(seq).padStart(2, "0")}Z`) => ({ seq, kind, text, at });
 
@@ -216,5 +216,40 @@ describe("bring after the merge (D-715)", () => {
     expect(shouldBring("j_a", { id: "j_b", status: "delivered", merged_sha: "c".repeat(40) })).toBe(false);
     expect(shouldBring(null, { id: "j_a", status: "delivered", merged_sha: "c".repeat(40) })).toBe(false);
     expect(shouldBring("j_a", null)).toBe(false);
+  });
+});
+
+describe("stopOf: a stopped conversation says its cause (live test 27.11.2026, D-780)", () => {
+  it("a silent account, a likely limit, a said limit and an unknown cause each have their own words", () => {
+    expect(stopOf("failed", "account_not_responding")).toEqual({ key: "chat.notResponding" });
+    expect(stopOf("limit", "subscription_limit likely resets 2026-11-27T18:00:00.000Z")).toEqual({ key: "chat.limitLikely", at: "2026-11-27T18:00:00.000Z" });
+    expect(stopOf("limit", "subscription_limit resets 2026-11-27T18:00:00.000Z")).toEqual({ key: "chat.limit", at: "2026-11-27T18:00:00.000Z" });
+    expect(stopOf("limit", "subscription_limit")).toEqual({ key: "chat.limitUnknown" });
+    expect(stopOf("failed", "the subscription CLI timed out")).toEqual({ key: "chat.failed" });
+    expect(stopOf("overloaded", null)).toEqual({ key: "chat.overloaded" });
+    expect(stopOf("expired", null)).toEqual({ key: "chat.expired" });
+    expect(stopOf("idle", null)).toBeNull();
+    expect(stopOf("running", null)).toBeNull();
+  });
+});
+
+describe("carryText: a new conversation from an ended one keeps what the person wrote (live test 27.11.2026, D-782)", () => {
+  it("the person's last message, or nothing", () => {
+    expect(carryText([{ kind: "human", text: "first" }, { kind: "assistant", text: "a" }, { kind: "human", text: "  formatPrice please  " }])).toBe("formatPrice please");
+    expect(carryText([{ kind: "assistant", text: "hi" }])).toBe("");
+    expect(carryText([])).toBe("");
+  });
+});
+
+describe("listStale: the left list is read again when a conversation appears or stops answering (live test 27.11.2026, D-783)", () => {
+  it("a new conversation and an answer that ended refresh it; nothing else does", () => {
+    expect(listStale(null, { id: "c_1", status: "queued" })).toBe(true);
+    expect(listStale({ id: "c_1", status: "queued" }, { id: "c_2", status: "queued" })).toBe(true);
+    expect(listStale({ id: "c_1", status: "running" }, { id: "c_1", status: "failed" })).toBe(true);
+    expect(listStale({ id: "c_1", status: "running" }, { id: "c_1", status: "idle" })).toBe(true);
+    expect(listStale({ id: "c_1", status: "queued" }, { id: "c_1", status: "running" })).toBe(false);
+    expect(listStale({ id: "c_1", status: "idle" }, { id: "c_1", status: "idle" })).toBe(false);
+    // "New conversation" empties the thread: the list stays (a refresh would drop the text carried into the box)
+    expect(listStale({ id: "c_1", status: "failed" }, null)).toBe(false);
   });
 });

@@ -116,8 +116,10 @@ export function localModel(o: { channel: RouterChannel; baseUrl: string }): Mode
 /** argv of one model call through the unchanged Claude Code CLI: no tools, no MCP, no session on disk; the prompt on stdin.
  * Flags: `claude --help` of 2.1.198 (26.10.2026, D-404). D-591: stream-json (with --verbose, which it needs) carries the
  * subscription's rate_limit_event, which the plain json result does not (checked live with 2.1.302, 24.11.2026). */
+// D-780 (live test 27.11.2026): --include-partial-messages streams the answer as it is written (stream_event rows), so a
+// silent stream means the account does not answer, not a long answer (2.1.302 has the flag: its binary, read 28.11.2026)
 export function cliArgv(model: string, system: string): string[] {
-  return ["claude", "-p", "--output-format", "stream-json", "--verbose", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", model, "--system-prompt", system];
+  return ["claude", "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", model, "--system-prompt", system];
 }
 
 /** the JSON objects of a stream-json answer, one per line; lines that are not JSON are skipped */
@@ -131,6 +133,23 @@ function streamRows(out: string): Record<string, unknown>[] {
       return [];
     }
   });
+}
+/** D-780: one stdout line of the CLI's stream — a sign of life, the CLI's own retry of a failed API call (it waits; the
+ * model has not answered), or nothing to read. Only the status and a short error token leave, never a message. */
+export type CliStreamRow = { kind: "progress" } | { kind: "retry"; status: number | null; error: string | null } | { kind: "none" };
+export function cliStreamRow(line: string): CliStreamRow {
+  const t = line.trim();
+  if (!t.startsWith("{")) return { kind: "none" };
+  let o: Record<string, unknown>;
+  try {
+    o = obj(JSON.parse(t));
+  } catch {
+    return { kind: "none" };
+  }
+  if (o.type !== "system" || o.subtype !== "api_retry") return { kind: "progress" };
+  const status = typeof o.error_status === "number" && Number.isInteger(o.error_status) ? o.error_status : null;
+  const error = typeof o.error === "string" && /^[a-z_]{1,40}$/.test(o.error) ? o.error : null;
+  return { kind: "retry", status, error };
 }
 /** the worker runs argv in the profile's sandbox and returns stdout */
 export type CliExec = (argv: string[], stdin: string, signal?: AbortSignal) => Promise<string>;

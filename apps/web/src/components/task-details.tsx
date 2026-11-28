@@ -44,7 +44,7 @@ export async function TaskShots({ d }: { d: TaskDetail }) {
 }
 
 /** Every check, the trust, the session inside (only what was recorded) and the log entries. */
-export async function TaskDetails({ d, sess }: { d: TaskDetail; sess: Awaited<ReturnType<typeof sessionOf>> }) {
+export async function TaskDetails({ d, sess, agentName }: { d: TaskDetail; sess: Awaited<ReturnType<typeof sessionOf>>; /** D-785: the agent as the box names it */ agentName?: string }) {
   const tr = await getT();
   const t = d.task;
   const checks = d.evidence.filter((e) => e.status !== "n/a");
@@ -76,7 +76,7 @@ export async function TaskDetails({ d, sess }: { d: TaskDetail; sess: Awaited<Re
               <dd className="mt-1 font-mono text-sm">{t.a_total !== null || t.inv_before !== null ? testsOf(t, tr.lang) : tr("task.noData")}</dd>
             </div>
             <div className="bg-panel p-4">
-              <dt className="text-xs text-mute">{tr("task.ladder", { agent: agentLabel(t.agent, tr.lang), type: t.type })}</dt>
+              <dt className="text-xs text-mute">{tr("task.ladder", { agent: agentName ?? agentLabel(t.agent, tr.lang), type: t.type })}</dt>
               <dd className="mt-1 text-sm">{d.ladder ? ladderHint(d.ladder, tr.lang) : tr("task.ladderNone")}</dd>
               <dd className="mt-1 text-xs text-mute">{tr("task.ladderLegend")}</dd>
             </div>

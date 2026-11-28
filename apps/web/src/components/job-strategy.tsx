@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { Key, T } from "../i18n/t";
 import { useAgentName, whenShort } from "./agent-names";
 import type { JobView } from "../lib/conversation-types";
+import { compareWord } from "../lib/job-strategy";
 import type { GateStatus } from "../lib/job-strategy";
 
 // D-558 (demo 4.12): how the harness planned this job and who does what — the profile, one writer or waves, the pilot,
@@ -43,7 +44,7 @@ export function JobStrategy({ job, t }: { job: JobView; t: T }) {
             <dd className="flex flex-wrap items-baseline gap-x-2">
               <RoleAgent agent={job.compare.agent} model={job.compare.model} t={t} />
               <span className={job.compare.verdict === "VERIFIED" ? "text-ok" : job.compare.verdict === "FAILED" ? "text-bad" : "text-mute"}>
-                {job.compare.verdict ? t(`job.compare.verdict.${job.compare.verdict}`, { n: String(job.compare.passed), of: String(job.compare.total) }) : t("job.compare.running")}
+                {job.compare.verdict ? t(`job.compare.verdict.${job.compare.verdict}`, { n: String(job.compare.passed), of: String(job.compare.total) }) : ((w) => (w.running ? t("job.compare.running") : t(`status.${w.key}.label`)))(compareWord(job.compare))}
               </span>
               <Link href={`/?task=${job.compare.task}`} className="text-accent-text underline-offset-4 hover:underline">{t("job.compare.open")}</Link>
             </dd>

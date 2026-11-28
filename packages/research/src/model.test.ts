@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { RoleModels, cliArgv, cliModel, fakeModel, localModel, parseJsonLoose, proxyModel } from "./model.js";
+import { RoleModels, cliArgv, cliModel, cliStreamRow, fakeModel, localModel, parseJsonLoose, proxyModel } from "./model.js";
 import type { CallRecord } from "./model.js";
 import type { RouterChannel } from "./router.js";
 
@@ -60,13 +60,23 @@ describe("model clients (D-404)", () => {
     await expect(m.complete({ system: "s", user: "u", maxTokens: 10, json: false })).rejects.toThrow(/answered 500$/);
   });
   it("a subscription: the unchanged CLI with no tools; the prompt on stdin; no $ spent", async () => {
-    expect(cliArgv("claude-sonnet-5-5", "sys")).toEqual(["claude", "-p", "--output-format", "stream-json", "--verbose", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", "claude-sonnet-5-5", "--system-prompt", "sys"]);
+    expect(cliArgv("claude-sonnet-5-5", "sys")).toEqual(["claude", "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", "claude-sonnet-5-5", "--system-prompt", "sys"]);
     let stdin = "";
     const m = cliModel({ channel: ch("max", "cli_profile"), exec: async (_argv, s) => ((stdin = s), JSON.stringify({ type: "result", is_error: false, result: "ok", total_cost_usd: 0.3, usage: { input_tokens: 10, output_tokens: 3 } })) });
     expect(await m.complete({ system: "s", user: "the question", maxTokens: 10, json: false })).toEqual({ text: "ok", inputTokens: 10, outputTokens: 3, usd: 0 });
     expect(stdin).toBe("the question");
     const bad = cliModel({ channel: ch("max", "cli_profile"), exec: async () => JSON.stringify({ is_error: true, subtype: "error_max_turns" }) });
     await expect(bad.complete({ system: "s", user: "u", maxTokens: 1, json: false })).rejects.toThrow(/error_max_turns/);
+  });
+  it("live test 27.11 (D-780): a stream row is a sign of life, except the CLI's own api_retry (it waits, the model does not answer)", () => {
+    expect(cliStreamRow(JSON.stringify({ type: "system", subtype: "init" }))).toEqual({ kind: "progress" });
+    expect(cliStreamRow(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta" } }))).toEqual({ kind: "progress" });
+    expect(cliStreamRow(JSON.stringify({ type: "system", subtype: "api_retry", attempt: 2, max_retries: 10, retry_delay_ms: 2000, error_status: 429, error: "rate_limit" }))).toEqual({ kind: "retry", status: 429, error: "rate_limit" });
+    expect(cliStreamRow(JSON.stringify({ type: "system", subtype: "api_retry", attempt: 1, error_status: null, error: "unknown" }))).toEqual({ kind: "retry", status: null, error: "unknown" });
+    // the error word is a short token or nothing (never a message that could quote the prompt, rule 5)
+    expect(cliStreamRow(JSON.stringify({ type: "system", subtype: "api_retry", error_status: 529, error: "a long free text: with words" }))).toEqual({ kind: "retry", status: 529, error: null });
+    expect(cliStreamRow("")).toEqual({ kind: "none" });
+    expect(cliStreamRow("not json")).toEqual({ kind: "none" });
   });
   it("live test 24.11: the stream's last result is the answer; a rejected rate_limit_event is a limit with its reset, not 'exited 1'", async () => {
     const lines = (...o: unknown[]) => o.map((x) => JSON.stringify(x)).join("\n");

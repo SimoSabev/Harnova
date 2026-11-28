@@ -46,6 +46,6 @@ describe("the job's strategy on the page (D-558)", () => {
       await sql.query("insert into public.evidence (org_id, verdict_id, detector, phase, status, summary, data, source) values ($1::uuid, $2::uuid, 'D5.hidden', 2, 'pass', 'hidden', $3::jsonb, 'test')", [DEMO_ORG_ID, v?.id, JSON.stringify({ passed: 12, total: 14 })]);
     });
     const v = await asService(db, (sql) => jobView(sql, "c_strat", null));
-    expect(v?.compare).toEqual({ task: "t_cmp_strat", agent: "claude@lichno-2", model: "opus", state: "CLOSED", verdict: "VERIFIED", passed: 12, total: 14 });
+    expect(v?.compare).toEqual({ task: "t_cmp_strat", agent: "claude@lichno-2", model: "opus", state: "CLOSED", wait_reason: null, verdict: "VERIFIED", passed: 12, total: 14 });
   });
 });

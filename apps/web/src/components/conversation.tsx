@@ -1,10 +1,10 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Brief, ChatTurn } from "@mandat/contract";
-import { ORACLE_NOTE_MAX, limitResetsAt } from "@mandat/contract";
+import { ORACLE_NOTE_MAX } from "@mandat/contract";
 import { useT } from "../i18n/client";
 import { pathOf } from "../lib/task-path";
-import { answeringLine } from "../lib/chat";
+import { answeringLine, stopOf } from "../lib/chat";
 import { cleanTitle } from "../lib/task-groups";
 import { TaskPath } from "./task-path";
 import { OracleGrid, OracleTitles, adviceNote } from "./oracle-grid";
@@ -346,15 +346,11 @@ function Turn({ turn, t, a }: { turn: ChatTurn; t: T; a: SpecActions }) {
   );
 }
 
-const STOP: Partial<Record<ConversationRow["status"], "chat.overloaded" | "chat.failed" | "chat.budget" | "chat.expired" | "chat.limit">> = { overloaded: "chat.overloaded", failed: "chat.failed", budget: "chat.budget", expired: "chat.expired", limit: "chat.limit" };
-
-/** D-591: the stop's words; a spent subscription says when it resets (local time) or that the time is unknown */
+/** D-591, D-780: the stop's words with its cause; a limit says when it resets (local time) or that the time is unknown */
 export function stopText(t: T, status: ConversationRow["status"], error: string | null): string | null {
-  const key = STOP[status];
-  if (!key) return null;
-  if (key !== "chat.limit") return t(key);
-  const at = limitResetsAt(error);
-  return at === null ? t("chat.limitUnknown") : t("chat.limit", { time: new Date(at).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) });
+  const s = stopOf(status, error);
+  if (!s) return null;
+  return s.at === undefined ? t(s.key) : t(s.key, { time: new Date(s.at).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) });
 }
 
 /** the turns, the "thinking" line while the worker answers, and a clear stop with its way out */

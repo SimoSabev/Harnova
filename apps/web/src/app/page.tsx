@@ -9,7 +9,7 @@ import { cookies } from "next/headers";
 import { SIDE_COOKIE, parseSide } from "../lib/side-pane";
 
 import { getT } from "../i18n/server";
-import { agentLabel, switchTargets } from "../lib/agents";
+import { agentName, switchTargets } from "../lib/agents";
 import type { TaskAgent } from "../lib/agents";
 import { pageTitle } from "../lib/inbox";
 import { taskFeed } from "../lib/server/chat-feed";
@@ -60,18 +60,18 @@ export default async function WorkspacePage({ searchParams }: { searchParams: Pr
   const home = { ...homeBrief({ waiting: queue.counts.waiting, running: queue.counts.running, projects: briefs, firstWaiting: queue.waiting[0]?.href ?? null, firstReview: canAct(c.role) ? (tasks.find((x) => x.review)?.href ?? null) : null }), queue };
   const side = parseSide((await cookies()).get(SIDE_COOKIE)?.value);
   // D-393: the remembered default first; nothing can run yet and the first-run page was never finished → open it
-  let agents: TaskAgent[] = [];
   let preferredModel: string | null = null;
+  // D-612: which accounts are out of their subscription limit, so the box and the conversation say it; D-785: the task
+  // page names its agent the same way (the account's email), so it is read for a task too
+  const v = await agentsView(t.lang, process.env, await accountLimits(db(), c.org));
+  const agents: TaskAgent[] = v.agents;
   if (!initial) {
-    // D-612: which accounts are out of their subscription limit, so the box and the conversation say it
-    const v = await agentsView(t.lang, process.env, await accountLimits(db(), c.org));
     if (v.local && v.agents.length === 0 && !v.prefs.onboarded) redirect("/welcome");
-    agents = v.agents;
     preferredModel = v.prefs.defaultAgent === agents[0]?.id ? v.prefs.defaultModel : null;
   }
   // D-628: a task its subscription's limit holds can go on now with an account that is not in its own limit
   const held = initial?.task.state === "HELD" && initial.task.wait_reason === "channel_limit" ? initial.task.agent : null;
-  const switchTo = held ? switchTargets((await agentsView(t.lang, process.env, await accountLimits(db(), c.org))).agents, held).map((a) => ({ id: a.id, label: a.label })) : [];
+  const switchTo = held ? switchTargets(agents, held).map((a) => ({ id: a.id, label: a.label })) : [];
   return (
     <Shell current="tasks" waiting={c.waiting} full>
       {/* D-602: the conversations are a column from tablet width up; on a phone they fold above the work */}
@@ -86,9 +86,9 @@ export default async function WorkspacePage({ searchParams }: { searchParams: Pr
         </SidePane>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col md:pl-6">
           {initial && d && sess ? (
-            <LiveTask key={selected} id={selected as string} initial={initial} canAct={canAct(c.role)} agentName={agentLabel(initial.task.agent, t.lang)}
+            <LiveTask key={selected} id={selected as string} initial={initial} canAct={canAct(c.role)} agentName={agentName(initial.task.agent, agents, t.lang)}
               view={{ evidence: d.evidence, diff: c.role === "viewer" ? null : d.diff, diffOmitted: c.role === "viewer" ? null : d.diffOmitted, asks: d.asks, repoId: d.task.repo_id, twin }}
-              shots={<TaskShots d={d} />} details={<TaskDetails d={d} sess={sess} />} switchTo={switchTo} />
+              shots={<TaskShots d={d} />} details={<TaskDetails d={d} sess={sess} agentName={agentName(d.task.agent, agents, t.lang)} />} switchTo={switchTo} />
           ) : (
             <NewTask key={chatId ?? "new"} agents={agents} preferredModel={preferredModel} projects={taskProjects(projects, process.env.MANDAT_DEMO_AGENTS === "1")} canAct={canAct(c.role)} initialText={prefill} initialChat={showChat(chat)} home={home} localApproval={authMode() === "local"} />
           )}

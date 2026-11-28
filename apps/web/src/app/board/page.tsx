@@ -11,6 +11,7 @@ import { statusOf } from "../../lib/status";
 import { db } from "../../lib/server/db";
 import { pageCtx } from "../../lib/server/page";
 import { board } from "../../lib/server/queries";
+import { agentNamer } from "../../lib/server/connections";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,8 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
   const column = q.column && /^[1-7]$/.test(q.column) ? (Number(q.column) as ColumnNo) : undefined;
   const before = q.before && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(q.before) ? q.before : undefined;
   const raw = await board(db(), c.uid, c.org, { ...(column ? { column } : {}), ...(before ? { before } : {}) });
+  // D-785: the agent named as the box names it (the account's email)
+  const name = await agentNamer(tr.lang);
   // a human-approved change waits in GATED for its delivery; on the board it is already past the decision (col 6), as on its card
   const approved = raw.columns.flatMap((col) => col.items).filter((t) => statusOf(t).key === "approved");
   const b = { ...raw, columns: raw.columns.map((col) => ({ ...col, items: col.n === 6 ? [...approved.filter((t) => t.col !== 6), ...col.items] : col.items.filter((t) => t.col === 6 || statusOf(t).key !== "approved") })) };
@@ -53,7 +56,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
             ) : (
               <ul className="space-y-2">
                 {col.items.map((t) => (
-                  <li key={t.id}><BoardCard t={t} tr={tr} /></li>
+                  <li key={t.id}><BoardCard t={t} tr={tr} name={name} /></li>
                 ))}
               </ul>
             )}

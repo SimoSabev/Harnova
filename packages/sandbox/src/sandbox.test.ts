@@ -450,6 +450,13 @@ describe("profile helper containers (D-295)", () => {
       ["sh", "-c", "id"],
     ]) expect(() => buildProfileArgs("print", { image: "img", volume: vol, argv: bad })).toThrow(MandatError);
   });
+  it("live test 27.11 (D-781): a print call may carry its own container name, so a stalled call is killed, not left running", () => {
+    const argv = ["claude", "-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", "m", "--system-prompt", "s"];
+    const p = buildProfileArgs("print", { image: "img", volume: vol, argv, name: "mandat-print-0a1b2c3d4e5f" });
+    expect(p.slice(0, 5)).toEqual(["run", "--rm", "--name", "mandat-print-0a1b2c3d4e5f", "-i"]);
+    for (const name of ["x", "mandat-print-", "mandat-print-ABC", "mandat-llm-proxy", "--privileged"]) expect(() => buildProfileArgs("print", { image: "img", volume: vol, argv, name })).toThrow(MandatError);
+    expect(() => buildProfileArgs("status", { image: "img", volume: vol, name: "mandat-print-0a1b2c3d" })).toThrow(MandatError);
+  });
 });
 
 describe("the proxy's inference port for research (D-410)", () => {

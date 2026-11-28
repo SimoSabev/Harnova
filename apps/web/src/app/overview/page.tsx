@@ -19,6 +19,7 @@ import { db } from "../../lib/server/db";
 import { pageCtx } from "../../lib/server/page";
 import { board, repos } from "../../lib/server/queries";
 import { homeExtras } from "../../lib/server/workbench";
+import { agentNamer } from "../../lib/server/connections";
 import { Panel } from "../../components/workbench-parts";
 import type { TaskRow as Row } from "../../lib/server/queries";
 import { taskHref } from "../../lib/nav";
@@ -30,7 +31,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: pageTitle(c.waiting, t.lang) };
 }
 
-function Groups({ rows, only, t }: { rows: Row[]; only?: Group[]; t: T }) {
+function Groups({ rows, only, t, name }: { rows: Row[]; only?: Group[]; t: T; name: (id: string) => string }) {
   const groups: Record<Group, Row[]> = { waiting: [], active: [], done: [] };
   for (const t of rows) groups[groupOf(statusOf(t).key)].push(t);
   return (
@@ -42,7 +43,7 @@ function Groups({ rows, only, t }: { rows: Row[]; only?: Group[]; t: T }) {
               {groupTitle(g, t.lang)} <span className="font-mono text-mute">{groups[g].length}</span>
             </h2>
             <ul className={`${card} divide-y divide-line overflow-hidden`}>
-              {groups[g].map((x) => <TaskRow key={x.id} t={x} tr={t} />)}
+              {groups[g].map((x) => <TaskRow key={x.id} t={x} tr={t} name={name} />)}
             </ul>
           </section>
         ),
@@ -64,6 +65,8 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const sel = view === "project" ? (chosen ?? o.projects[0]) : undefined;
   const waiting = all.filter((x) => groupOf(statusOf(x).key) === "waiting").length;
   const ex = await homeExtras(db(), c.uid, c.org);
+  // D-785: the agent named as the box names it (the account's email)
+  const name = await agentNamer(t.lang);
   const decide = all.filter((x) => groupOf(statusOf(x).key) === "waiting").slice(0, 6);
   return (
     <Shell current="overview" waiting={waiting} wide={view !== "list"}>
@@ -85,7 +88,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           <Link href="/" className={`${btn.primary} mt-6`}>{t("shell.newTask")}</Link>
         </div>
       ) : view === "list" ? (
-        <Groups rows={all} t={t} />
+        <Groups rows={all} t={t} name={name} />
       ) : (
         <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0">
@@ -98,11 +101,11 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           </ul>
           {view === "map" && (
             <>
-              <ProjectTiles projects={o.projects} t={t} />
-              <Groups rows={all} only={["waiting"]} t={t} />
+              <ProjectTiles projects={o.projects} t={t} name={name} />
+              <Groups rows={all} only={["waiting"]} t={t} name={name} />
             </>
           )}
-          {view === "columns" && <ProjectColumns projects={o.projects} t={t} />}
+          {view === "columns" && <ProjectColumns projects={o.projects} t={t} name={name} />}
           {view === "project" && sel && (
             <div className="mt-6 flex flex-col gap-6 lg:flex-row">
               <nav aria-label={t("home.projects")} className={`${card} h-fit p-2 lg:w-64 lg:shrink-0`}>
@@ -129,7 +132,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
                     <div key={String(l)} className={`${card} px-4 py-3`}><dt className="text-xs text-mute">{l}</dt><dd className={`font-display text-2xl font-semibold ${cl}`}>{v}</dd></div>
                   ))}
                 </dl>
-                <Groups rows={all.filter((y) => (sel.id === "" ? !r.some((x) => x.id === y.repo_id) : y.repo_id === sel.id))} t={t} />
+                <Groups rows={all.filter((y) => (sel.id === "" ? !r.some((x) => x.id === y.repo_id) : y.repo_id === sel.id))} t={t} name={name} />
                 <Rhythm tasks={all.filter((y) => (sel.id === "" ? !r.some((x) => x.id === y.repo_id) : y.repo_id === sel.id))} t={t} />
               </div>
             </div>

@@ -23,14 +23,23 @@ export const ConversationStatus = z.enum(["idle", "queued", "running", "budget",
 
 /** live test 24.11.2026: a spent subscription stops a conversation with its own status; the error keeps only when it
  * resets (never a word of the answer, rule 5) */
-export function subscriptionLimitError(resetsAt: string | null): string {
-  return resetsAt === null ? "subscription_limit" : `subscription_limit resets ${resetsAt}`;
+// live test 27.11.2026 (D-780): an account whose CLI went silent while its last known window was spent is "likely" the
+// limit — the CLI hung instead of saying so — and says when that window resets
+export function subscriptionLimitError(resetsAt: string | null, o: { likely?: boolean } = {}): string {
+  const likely = o.likely === true ? "likely " : "";
+  return resetsAt === null ? "subscription_limit" : `subscription_limit ${likely}resets ${resetsAt}`;
 }
+const LIMIT_ERROR = /^subscription_limit (likely )?resets (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)$/;
 /** when a limit stop resets, from the conversation's error; null for any other error */
 export function limitResetsAt(error: string | null): string | null {
-  const m = error === null ? null : /^subscription_limit resets (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)$/.exec(error);
-  return m?.[1] ?? null;
+  return (error === null ? null : LIMIT_ERROR.exec(error))?.[2] ?? null;
 }
+/** D-780: the limit was inferred from a silent account and a spent window, not said by the provider */
+export function limitLikely(error: string | null): boolean {
+  return (error === null ? null : LIMIT_ERROR.exec(error))?.[1] !== undefined;
+}
+/** D-780: the subscription CLI gave no sign of life for the stall window: the account is not answering (cause unknown) */
+export const ACCOUNT_NOT_RESPONDING = "account_not_responding";
 export type ConversationStatus = z.infer<typeof ConversationStatus>;
 
 /** a safety limit on one message, not a cap on the interview (D-533 supersedes the cut at 3 of e10a rule 2) */

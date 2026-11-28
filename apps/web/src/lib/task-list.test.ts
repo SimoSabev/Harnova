@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byProject, foldJobs, mergeByTime, openConversationsToList, sessionState, sessionSubs, sessionsOf } from "./task-list";
+import { byProject, conversationState, foldJobs, mergeByTime, openConversationsToList, sessionState, sessionSubs, sessionsOf } from "./task-list";
 import type { OpenConversation } from "./task-list";
 
 // D-554 (screens 19.11.2026): a job's internal tasks (oracle, units, final check) crowded the task list, one row each;
@@ -110,5 +110,24 @@ describe("a session's state comes from its latest job (D-709)", () => {
     const rows = [r("t_jabc_5", "amber"), r("t_jabc_4", "gray"), r("t_jold_2", "amber"), r("t_cmp_abc", "red", "compare"), r("t_or", "amber", "oracle"), r("t_plain", "amber", null)];
     expect(sessionSubs(rows, { id: "j_abc", status: "parked" }).map((x) => x.id)).toEqual(["t_jabc_5", "t_or", "t_plain"]);
     expect(sessionSubs(rows, null).map((x) => x.id)).toEqual(["t_jabc_5", "t_jold_2", "t_or", "t_plain"]);
+  });
+});
+
+describe("conversationState: a conversation's row says its real state (live test 27.11.2026, D-784)", () => {
+  it("only a conversation being answered is running; a failed or limited one waits for the person; an ended one is done", () => {
+    expect(conversationState("task", "queued")).toEqual({ tone: "blue", key: "task.conv.answering" });
+    expect(conversationState("task", "running")).toEqual({ tone: "blue", key: "task.conv.answering" });
+    expect(conversationState("task", "idle")).toEqual({ tone: "amber", key: "task.conv.waiting" });
+    expect(conversationState("task", "failed")).toEqual({ tone: "red", key: "task.conv.failed" });
+    expect(conversationState("task", "overloaded")).toEqual({ tone: "red", key: "task.conv.failed" });
+    expect(conversationState("task", "limit")).toEqual({ tone: "amber", key: "task.conv.limit" });
+    expect(conversationState("task", "expired")).toEqual({ tone: "gray", key: "task.conv.ended" });
+    expect(conversationState("task", "budget")).toEqual({ tone: "gray", key: "task.conv.ended" });
+  });
+  it("a project interview keeps its name while it is open; stopped, it says how", () => {
+    expect(conversationState("project", "idle")).toEqual({ tone: "amber", key: "task.conv.project" });
+    expect(conversationState("project", "running")).toEqual({ tone: "blue", key: "task.conv.project" });
+    expect(conversationState("project", "expired")).toEqual({ tone: "gray", key: "task.conv.ended" });
+    expect(conversationState("project", "failed")).toEqual({ tone: "red", key: "task.conv.failed" });
   });
 });

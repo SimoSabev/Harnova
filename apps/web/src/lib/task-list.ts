@@ -34,6 +34,19 @@ export function openConversationsToList(convs: readonly OpenConversation[], show
   return convs.filter((c) => c.job_id === null && c.task_id === null && !shown.has(c.id)).sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
 }
 
+/** D-784 (live test 27.11.2026): a conversation's row in the list — only one being answered runs; a failed one (no answer,
+ * an overloaded provider) and one at its account's limit wait for the person; an expired or spent one is done. They used to
+ * say "Harnova is answering" and count in "Running now" for any state but idle. */
+export type ConvKey = "task.conv.answering" | "task.conv.waiting" | "task.conv.project" | "task.conv.failed" | "task.conv.limit" | "task.conv.ended";
+export function conversationState(purpose: string, status: string): { tone: "blue" | "amber" | "red" | "gray"; key: ConvKey } {
+  const project = purpose === "project";
+  if (status === "queued" || status === "running") return { tone: "blue", key: project ? "task.conv.project" : "task.conv.answering" };
+  if (status === "failed" || status === "overloaded") return { tone: "red", key: "task.conv.failed" };
+  if (status === "limit") return { tone: "amber", key: "task.conv.limit" };
+  if (status === "expired" || status === "budget") return { tone: "gray", key: "task.conv.ended" };
+  return { tone: "amber", key: project ? "task.conv.project" : "task.conv.waiting" };
+}
+
 /** two lists by time, newest first */
 export function mergeByTime<T extends { at: string }>(a: readonly T[], b: readonly T[]): T[] {
   return [...a, ...b].sort((x, y) => Date.parse(y.at) - Date.parse(x.at));

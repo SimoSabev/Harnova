@@ -4,7 +4,7 @@ import { FileViewer } from "../../components/file-viewer";
 import { Shell } from "../../components/shell";
 import { Hex, StatusBadge, card, input } from "../../components/ui";
 import { getT } from "../../i18n/server";
-import { agentLabel } from "../../lib/agents";
+import { agentNamer } from "../../lib/server/connections";
 import { pageName } from "../../lib/brand";
 import { ago, statusOf } from "../../lib/status";
 import { db } from "../../lib/server/db";
@@ -79,7 +79,7 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
               <>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-mute">
                   <StatusBadge {...(() => { const s = statusOf(sel, t.lang); return { tone: s.tone, label: s.label }; })()} />
-                  <span>{agentLabel(sel.agent, t.lang)}</span>
+                  <span>{(await agentNamer(t.lang))(sel.agent)}</span>
                   <span className="min-w-0 flex-1 truncate text-ink">{sel.text}</span>
                   <Link href={`/?task=${sel.task_id}`} className="underline hover:text-ink">{t("lib.openTask")}</Link>
                 </div>

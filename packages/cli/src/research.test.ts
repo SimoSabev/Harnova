@@ -54,6 +54,67 @@ describe("mandat research (D-409)", () => {
     const argv = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", "m", "--system-prompt", "s"];
     expect(await profilePrintExec(docker)("lichno", argv, "x")).toBe(stream);
   });
+  // live test 27.11.2026 (D-780, D-781): an account that went silent is stopped early, its container killed by name
+  const stalling = (rows: (string | null)[], gapMs: number) => {
+    const calls: string[][] = [];
+    let release: (() => void) | null = null;
+    const docker: DockerRunner = {
+      run: (args, o) => {
+        calls.push(args);
+        if (args[0] === "rm") {
+          release?.();
+          return Promise.resolve({ exitCode: 0, timedOut: false });
+        }
+        return new Promise((resolve) => {
+          const timers: ReturnType<typeof setTimeout>[] = [];
+          release = () => {
+            for (const x of timers) clearTimeout(x);
+            resolve({ exitCode: 137, timedOut: false });
+          };
+          // null = the stream ends here (the CLI finished)
+          rows.forEach((r, i) => timers.push(setTimeout(() => (r === null ? release?.() : o.onStdout?.(Buffer.from(`${r}\n`))), gapMs * (i + 1))));
+        });
+      },
+    };
+    return { docker, calls };
+  };
+  const argv = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", "m", "--system-prompt", "s"];
+  const init = JSON.stringify({ type: "system", subtype: "init" });
+  const retry = (status: number | null, error: string) => JSON.stringify({ type: "system", subtype: "api_retry", attempt: 1, max_retries: 10, retry_delay_ms: 10, error_status: status, error });
+  it("D-780: no sign of life for the stall window → account_not_responding, and the call's own container is removed by name", async () => {
+    const s = stalling([init], 5);
+    const err = await profilePrintExec(s.docker, { idleMs: 60, totalMs: 2000 })("lichno", argv, "x").catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "E_ACCOUNT_NOT_RESPONDING", message: "account_not_responding" });
+    const run = s.calls[0] ?? [];
+    const name = run[run.indexOf("--name") + 1] ?? "";
+    expect(name).toMatch(/^mandat-print-[a-z0-9]{16}$/);
+    expect(s.calls[1]).toEqual(["rm", "-f", name]);
+  });
+  it("D-780: the CLI only retrying a 429 is the limit; retrying a 529 is an overloaded provider — both stop at the stall window", async () => {
+    const limited = stalling([init, retry(429, "rate_limit"), retry(429, "rate_limit"), retry(429, "rate_limit")], 20);
+    await expect(profilePrintExec(limited.docker, { idleMs: 70, totalMs: 2000 })("lichno", argv, "x")).rejects.toMatchObject({ code: "E_SUBSCRIPTION_LIMIT", message: "subscription_limit" });
+    const busy = stalling([init, retry(529, "overloaded"), retry(529, "overloaded"), retry(529, "overloaded")], 20);
+    await expect(profilePrintExec(busy.docker, { idleMs: 70, totalMs: 2000 })("lichno", argv, "x")).rejects.toThrow(/answered 529/);
+  });
+  it("D-780: a stream that keeps coming is not a stall; it ends with its answer", async () => {
+    const delta = JSON.stringify({ type: "stream_event", event: { type: "content_block_delta" } });
+    const done = JSON.stringify({ type: "result", is_error: false, result: "hi" });
+    const s = stalling([init, delta, delta, delta, delta, delta, done, null], 30);
+    const out = await profilePrintExec(s.docker, { idleMs: 80, totalMs: 2000 })("lichno", argv, "x");
+    expect(out).toContain('"result":"hi"');
+    expect(s.calls.filter((c) => c[0] === "rm")).toEqual([]);
+  });
+  it("D-781: the whole-call timeout and a stopped conversation also remove the container (it no longer lives on for minutes)", async () => {
+    const delta = JSON.stringify({ type: "stream_event", event: { type: "content_block_delta" } });
+    const slow = stalling(Array.from({ length: 40 }, () => delta), 10);
+    await expect(profilePrintExec(slow.docker, { idleMs: 200, totalMs: 120 })("lichno", argv, "x")).rejects.toThrow(/timed out/);
+    expect(slow.calls.some((c) => c[0] === "rm" && c[1] === "-f")).toBe(true);
+    const stopped = stalling(Array.from({ length: 40 }, () => delta), 10);
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 50);
+    await expect(profilePrintExec(stopped.docker, { idleMs: 200, totalMs: 2000 })("lichno", argv, "x", ac.signal)).rejects.toMatchObject({ code: "E_INTERRUPTED" });
+    expect(stopped.calls.some((c) => c[0] === "rm" && c[1] === "-f")).toBe(true);
+  });
   it("ask: queued in the database, followed while the worker runs it, the report written", async () => {
     const db = await pgliteDb();
     try {

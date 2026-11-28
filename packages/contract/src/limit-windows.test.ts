@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LimitSnapshot, claudeLimitWindows, newestWindows } from "./limit-windows.js";
+import { LimitSnapshot, claudeLimitWindows, newestWindows, spentUntil } from "./limit-windows.js";
 
 // D-647 (Simo 26.11.2026, „daily или weekly в зависимост от провайдъра … реално колко остава за всеки“): the windows of a
 // subscription come from the provider's own stream, never from a table of plans. Claude Code 2.1.332 (live, 26.11.2026):
@@ -59,5 +59,20 @@ describe("LimitSnapshot and newestWindows (D-647)", () => {
     ]);
     expect(Object.keys(got).sort()).toEqual(["claude@a", "claude@b"]);
     expect(got["claude@a"]?.windows.map((x) => x.id)).toEqual(["seven_day"]);
+  });
+});
+
+describe("spentUntil (live test 27.11.2026)", () => {
+  const w = (id: string, used: number | null, resets: string | null, status: "allowed" | "warning" | "rejected" | null = null) => ({ id, minutes: null, used, resets_at: resets, status });
+  const now = Date.parse("2026-11-27T13:30:00.000Z");
+  it("a window used up (or rejected) that resets later: the latest such reset; a spent window already reset does not count", () => {
+    expect(spentUntil([w("five_hour", 1, "2026-11-27T15:00:00.000Z"), w("seven_day", 0.34, "2026-12-01T00:00:00.000Z")], now)).toBe("2026-11-27T15:00:00.000Z");
+    expect(spentUntil([w("five_hour", 0.5, "2026-11-27T15:00:00.000Z", "rejected"), w("seven_day", 1.02, "2026-12-01T00:00:00.000Z")], now)).toBe("2026-12-01T00:00:00.000Z");
+    expect(spentUntil([w("five_hour", 1, "2026-11-27T13:00:00.000Z")], now)).toBeNull();
+  });
+  it("nothing spent, an unknown use or no reset time: null (the cause stays unknown)", () => {
+    expect(spentUntil([w("five_hour", 0.99, "2026-11-27T15:00:00.000Z"), w("seven_day", null, "2026-12-01T00:00:00.000Z")], now)).toBeNull();
+    expect(spentUntil([w("five_hour", 1, null)], now)).toBeNull();
+    expect(spentUntil([], now)).toBeNull();
   });
 });
