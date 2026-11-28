@@ -252,6 +252,13 @@ describe("listStale: the left list is read again when a conversation appears or 
     // "New conversation" empties the thread: the list stays (a refresh would drop the text carried into the box)
     expect(listStale({ id: "c_1", status: "failed" }, null)).toBe(false);
   });
+  // live test 28.11: "Try again" with another account went limit → idle without the page seeing it answer; the row kept
+  // saying the account was at its limit until the page was opened again
+  it("any change of state refreshes it, except one answering state to another", () => {
+    expect(listStale({ id: "c_1", status: "limit" }, { id: "c_1", status: "idle" })).toBe(true);
+    expect(listStale({ id: "c_1", status: "limit" }, { id: "c_1", status: "queued" })).toBe(true);
+    expect(listStale({ id: "c_1", status: "failed" }, { id: "c_1", status: "running" })).toBe(true);
+  });
 });
 
 // live test 28.11.2026: the default account was out of its week and the new box still chose it first

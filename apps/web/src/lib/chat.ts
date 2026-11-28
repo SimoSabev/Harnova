@@ -240,9 +240,10 @@ export function carryText(turns: readonly { kind: string; text?: string }[]): st
 }
 
 /** D-783: the page's list is built on the server; it is read again when a new conversation appears (it was missing until
- * the page was opened again) or when an answer ends (its row stops saying "answering"). Emptying the thread does not. */
+ * the page was opened again) or when its state changes (its row says the new one). Emptying the thread does not. */
 export function listStale(prev: { id: string; status: ConversationStatus } | null, next: { id: string; status: ConversationStatus } | null): boolean {
   if (next === null) return false;
   if (prev === null || prev.id !== next.id) return true;
-  return isAnswering(prev.status) && !isAnswering(next.status);
+  // live test 28.11: every change of state but one answering state to another (a retry may go limit → idle unseen)
+  return prev.status !== next.status && !(isAnswering(prev.status) && isAnswering(next.status));
 }
