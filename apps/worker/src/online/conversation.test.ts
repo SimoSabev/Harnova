@@ -15,6 +15,7 @@ import { unavailableReader } from "./repo-tools.js";
 import type { RepoReader } from "./repo-tools.js";
 import type { ChatDeps, NewTurn } from "./conversation.js";
 import { chatModelFor } from "./conversation-host.js";
+import { recordChatWindows } from "./limit-windows.js";
 
 // D-531 (E10а ф. 1): the conversation without a sandbox. A key, a connection and a local model go through the proxy
 // with the conversation's mdt_ token; nothing starts a process or a container. The model has its listed tools and none that
@@ -72,6 +73,10 @@ describe("one answer (D-531)", () => {
     expect(await answerTurn({ ...base, client, turns: [human("hi")] })).toMatchObject({ stop: "overloaded", error: "model endpoint answered 529" });
     const down: ModelClient = { channel: ch, complete: async () => Promise.reject(new Error("model endpoint unreachable")) };
     expect(await answerTurn({ ...base, client: down, turns: [human("hi")] })).toMatchObject({ stop: "failed" });
+  });
+  it("D-780: an account that is not answering is a failure with that cause, so the screen can offer another account", async () => {
+    const client: ModelClient = { channel: ch, complete: async () => Promise.reject(new MandatError("E_ACCOUNT_NOT_RESPONDING", "account_not_responding")) };
+    expect(await answerTurn({ ...base, client, turns: [human("hi")] })).toMatchObject({ stop: "failed", error: "account_not_responding" });
   });
   it("live test 24.11: a spent subscription is the limit stop with its reset, not a failure", async () => {
     const client: ModelClient = { channel: ch, complete: async () => Promise.reject(new MandatError("E_SUBSCRIPTION_LIMIT", subscriptionLimitError("2026-11-26T09:00:00.000Z"))) };
@@ -317,8 +322,8 @@ describe("the conversation queue (D-531)", () => {
     await seedMinimal(db, { remoteUrl: "file:///tmp/x.git" });
   });
   afterAll(() => db.end());
-  const open = async (id: string, text: string, o: { budget?: number; expires?: string } = {}) => {
-    await db.query("insert into public.conversations (id, org_id, repo_id, created_by, agent, model, budget_usd, expires_at) values ($1, $2::uuid, $3::uuid, $4::uuid, 'claude', 'm-1', $5, now() + $6::interval)", [id, DEMO_ORG_ID, DEMO_REPO_ID, DEMO_OWNER_ID, o.budget ?? 0.5, o.expires ?? "2 hours"]);
+  const open = async (id: string, text: string, o: { budget?: number; expires?: string; agent?: string } = {}) => {
+    await db.query("insert into public.conversations (id, org_id, repo_id, created_by, agent, model, budget_usd, expires_at) values ($1, $2::uuid, $3::uuid, $4::uuid, $7, 'm-1', $5, now() + $6::interval)", [id, DEMO_ORG_ID, DEMO_REPO_ID, DEMO_OWNER_ID, o.budget ?? 0.5, o.expires ?? "2 hours", o.agent ?? "claude"]);
     await db.query("insert into public.conversation_turns (org_id, conversation_id, seq, kind, data) values ($1::uuid, $2, 0, 'human', $3::jsonb)", [DEMO_ORG_ID, id, JSON.stringify({ text })]);
   };
   const status = async (id: string) => (await db.query<{ status: string; usd: number; error: string | null }>("select status, usd::float8 as usd, error from public.conversations where id = $1", [id])).rows[0];
@@ -367,6 +372,32 @@ describe("the conversation queue (D-531)", () => {
     await open("c_spend", "hi", { budget: 0.05 });
     await runConversationOnce(deps(fakeModel(ch, () => say({ say: "ok", call: null }), 0.06)));
     expect(await status("c_spend")).toMatchObject({ status: "budget", usd: 0.06 });
+  });
+  // live test 27.11.2026 (D-780): an account that went silent, and the same while its last known window was spent
+  const silent = (code: "E_ACCOUNT_NOT_RESPONDING" | "E_SUBSCRIPTION_LIMIT", msg: string): ModelClient => ({ channel: ch, complete: async () => Promise.reject(new MandatError(code, msg)) });
+  it("D-780: a silent account with no known limit fails as account_not_responding (never a bare timeout)", async () => {
+    await open("c_silent", "hi", { agent: "claude@quiet" });
+    await runConversationOnce(deps(silent("E_ACCOUNT_NOT_RESPONDING", "account_not_responding")));
+    expect(await status("c_silent")).toMatchObject({ status: "failed", error: "account_not_responding" });
+  });
+  it("D-780: a silent account whose last known window is used up stops as the limit 'likely', with that window's reset", async () => {
+    const resets = new Date(Date.now() + 3 * 3600_000).toISOString();
+    await open("c_seen", "hi", { agent: "claude@spent" });
+    await recordChatWindows(db, { conversation: "c_seen", agent: "claude@spent", at: new Date().toISOString(), windows: [{ id: "five_hour", minutes: 300, used: 1, resets_at: resets, status: "allowed" }, { id: "seven_day", minutes: 10080, used: 0.34, resets_at: new Date(Date.now() + 86400_000).toISOString(), status: "allowed" }] });
+    await open("c_hang", "hi", { agent: "claude@spent" });
+    await db.query("update public.conversations set status = 'idle' where id = 'c_seen'");
+    const c = await claimConversation(db);
+    expect(c?.id).toBe("c_hang");
+    expect(await processConversation(deps(silent("E_ACCOUNT_NOT_RESPONDING", "account_not_responding")), c!)).toBe("limit");
+    expect(await status("c_hang")).toMatchObject({ status: "limit", error: `subscription_limit likely resets ${resets}` });
+    // the CLI retried a 429 (the limit, said by the provider) but gave no reset: the known window's reset fills it in
+    await open("c_429", "hi", { agent: "claude@spent" });
+    await runConversationOnce(deps(silent("E_SUBSCRIPTION_LIMIT", "subscription_limit")));
+    expect(await status("c_429")).toMatchObject({ status: "limit", error: `subscription_limit resets ${resets}` });
+    // another account's spent window says nothing about this one
+    await open("c_other", "hi", { agent: "claude@quiet2" });
+    await runConversationOnce(deps(silent("E_ACCOUNT_NOT_RESPONDING", "account_not_responding")));
+    expect(await status("c_other")).toMatchObject({ status: "failed", error: "account_not_responding" });
   });
   it("an unusable model fails with the reason; a dead worker's conversation is reaped", async () => {
     await open("c_nomodel", "hi");

@@ -1,5 +1,5 @@
 import type { QuestionChoices } from "@mandat/contract";
-import { AXIS_NAMES, CHAT_TOOLS, ChatModelReply, ChatToolCall, ChatTurn, MandatError, ProjectBrief, ProjectNote, Spec, TaskAxes, TaskProfileId, briefText, capQuestions, projectBriefHash, projectBriefMissing, projectBriefText, specHash, untestableCriteria } from "@mandat/contract";
+import { ACCOUNT_NOT_RESPONDING, AXIS_NAMES, CHAT_TOOLS, ChatModelReply, ChatToolCall, ChatTurn, MandatError, ProjectBrief, ProjectNote, Spec, TaskAxes, TaskProfileId, briefText, capQuestions, limitResetsAt, parseAgentRef, projectBriefHash, projectBriefMissing, projectBriefText, specHash, subscriptionLimitError, untestableCriteria } from "@mandat/contract";
 import type { AxisName, Brief, ConversationStatus, Sha256 } from "@mandat/contract";
 import { axesKey, deriveProfile, unknownAxes } from "@mandat/core";
 import { addMemory, loadMemory, rememberLines, searchMemory } from "@mandat/memory";
@@ -9,6 +9,7 @@ import type { ChatModelChoice, ChatRoute } from "./conversation-host.js";
 import { mirrorReader, unavailableReader } from "./repo-tools.js";
 import type { RepoReader, ToolOut } from "./repo-tools.js";
 import { runOracleReviewOnce } from "./oracle-review.js";
+import { knownLimit } from "./limit-windows.js";
 
 // D-531 (E10а ф. 1): the conversation loop, separate from tasks. A person's message queues the conversation; the worker
 // claims it, answers through the model of the task box (no sandbox for a key, a connection or a local model) and writes
@@ -320,6 +321,8 @@ export async function answerTurn(o: {
       const msg = e instanceof MandatError || e instanceof Error ? e.message.slice(0, 300) : "the model did not answer";
       // D-591: a spent subscription waits for its reset or another account; it is not a failure
       if (e instanceof MandatError && e.code === "E_SUBSCRIPTION_LIMIT") return { stop: "limit", error: msg };
+      // D-780: an account that gave no sign of life is its own cause (the screen offers another account)
+      if (e instanceof MandatError && e.code === "E_ACCOUNT_NOT_RESPONDING") return { stop: "failed", error: ACCOUNT_NOT_RESPONDING };
       return { stop: OVERLOADED.test(msg) ? "overloaded" : "failed", error: msg };
     }
   };
@@ -453,6 +456,20 @@ async function approvedBrief(db: SqlClient, repo: string): Promise<string | null
   return b.success ? projectBriefText(b.data) : null;
 }
 
+/** D-780 (live test 27.11.2026): a subscription that hung, or hit a limit without saying when it resets, is read against
+ * what is known of the account: a spent window (or a limit stop) that resets later makes a hang the limit "likely" and fills
+ * in a 429's reset; with nothing known the cause stays as it was (not answering: unknown). */
+export async function causeOf(db: SqlClient, c: { org: string; agent: string }, stop: { status: ConversationStatus; error: string | null }, now: number): Promise<{ status: ConversationStatus; error: string | null }> {
+  const ref = parseAgentRef(c.agent);
+  if (!ref || !("via" in ref) || ref.via.kind !== "account") return stop;
+  const hung = stop.error === ACCOUNT_NOT_RESPONDING || stop.error === "the subscription CLI timed out";
+  const noReset = stop.status === "limit" && limitResetsAt(stop.error) === null;
+  if (!hung && !noReset) return stop;
+  const at = await knownLimit(db, { org: c.org, agent: c.agent, now }).catch(() => null);
+  if (at === null) return stop;
+  return { status: "limit", error: subscriptionLimitError(at, { likely: hung }) };
+}
+
 async function finish(db: SqlClient, id: string, status: ConversationStatus, usd: number, error: string | null): Promise<void> {
   await db.query("update public.conversations set status = $2, usd = usd + $3, error = $4, updated_at = now() where id = $1", [id, status, usd, error]);
 }
@@ -482,9 +499,9 @@ export async function processConversation(d: ChatDeps, c: ConvRow): Promise<Conv
       await d.db.query("insert into public.conversation_turns (org_id, conversation_id, seq, kind, data) values ($1::uuid, $2, $3, $4, $5::jsonb)", [c.org, c.id, seq++, kind, JSON.stringify(data)]);
     }
     await saveInterview(d.db, c.id, r.turns);
-    const status: ConversationStatus = r.stop ?? "idle";
-    await finish(d.db, c.id, status, r.usd, r.error);
-    d.log?.(`[chat] ${c.id} ${status}${r.error ? `: ${r.error}` : ""}`);
+    const { status, error } = await causeOf(d.db, c, { status: r.stop ?? "idle", error: r.error }, now());
+    await finish(d.db, c.id, status, r.usd, error);
+    d.log?.(`[chat] ${c.id} ${status}${error ? `: ${error}` : ""}`);
     return status;
   } catch (e) {
     const msg = e instanceof Error ? e.message.slice(0, 300) : "the conversation failed";
