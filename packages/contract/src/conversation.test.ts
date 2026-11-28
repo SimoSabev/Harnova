@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Brief, CHAT_QUESTIONS_LIMIT, CHAT_TOOLS, ChatApproveBody, ChatMessageBody, ChatModelReply, ChatTurn, ConversationId, ConversationStatus, SessionPhase, briefText, capQuestions, limitResetsAt, specHash, specText, subscriptionLimitError } from "./index.js";
+import { Brief, CHAT_QUESTIONS_LIMIT, CHAT_TOOLS, ChatApproveBody, ChatMessageBody, ChatModelReply, ChatTurn, ConversationId, ConversationStatus, SessionPhase, briefText, capQuestions, ACCOUNT_NOT_RESPONDING, limitLikely, limitResetsAt, specHash, specText, subscriptionLimitError } from "./index.js";
 import type { Spec } from "./index.js";
 
 // E10а ф. 1 (D-531): a conversation before work — the turns, the phase of the session and the three tools.
@@ -28,6 +28,16 @@ describe("conversation contract (D-531)", () => {
     expect(limitResetsAt("subscription_limit")).toBeNull();
     expect(limitResetsAt("the subscription CLI exited 1")).toBeNull();
     expect(limitResetsAt(null)).toBeNull();
+  });
+  it("live test 27.11: a silent account whose known limit is spent is the limit 'likely' with its reset; otherwise not responding", () => {
+    const e = subscriptionLimitError("2026-11-27T18:00:00.000Z", { likely: true });
+    expect(e).toBe("subscription_limit likely resets 2026-11-27T18:00:00.000Z");
+    expect(limitResetsAt(e)).toBe("2026-11-27T18:00:00.000Z");
+    expect(limitLikely(e)).toBe(true);
+    expect(limitLikely(subscriptionLimitError("2026-11-27T18:00:00.000Z"))).toBe(false);
+    expect(limitLikely(null)).toBe(false);
+    expect(ACCOUNT_NOT_RESPONDING).toBe("account_not_responding");
+    expect(limitResetsAt(ACCOUNT_NOT_RESPONDING)).toBeNull();
   });
   it("the tools read, ask and propose; none of them writes, runs, reaches the network or approves (D-533)", () => {
     expect([...CHAT_TOOLS]).toEqual(["ask_user", "search_memory", "list_dir", "read_file", "grep", "propose_axes", "propose_spec", "propose_brief"]);

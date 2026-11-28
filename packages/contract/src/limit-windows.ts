@@ -72,3 +72,14 @@ export function newestWindows(payloads: readonly unknown[]): Record<string, Limi
   }
   return out;
 }
+
+/** live test 27.11.2026 (D-780): the latest future reset of a window the account has used up (used ≥ 1 or rejected), or
+ * null — a hang that coincides with it is likely that limit */
+export function spentUntil(windows: readonly LimitWindow[], now: number): string | null {
+  let out: string | null = null;
+  for (const w of windows) {
+    const spent = (w.used !== null && w.used >= 1) || w.status === "rejected";
+    if (spent && w.resets_at !== null && Date.parse(w.resets_at) > now && (out === null || w.resets_at > out)) out = w.resets_at;
+  }
+  return out;
+}
