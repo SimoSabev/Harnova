@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { realpathSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,6 +44,8 @@ const launch: LaunchInput = {
   platform: process.platform,
   home: os.homedir(),
   env: process.env,
+  // D-714: on macOS the harness runs with the Electron Helper, so LaunchServices sees one "Harnova" (quit/open work)
+  exists: existsSync,
 };
 const layout = harnessLayout(launch);
 const icon = nativeImage.createFromPath(layout.icon);

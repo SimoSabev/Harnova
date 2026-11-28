@@ -1,6 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { cliSpawn, harnessLayout, harnessSpawn, withToolPath } from "./harness-launch.js";
+import { cliSpawn, harnessLayout, harnessSpawn, macNodeHelper, nodeExec, withToolPath } from "./harness-launch.js";
 import type { LaunchInput } from "./harness-launch.js";
 
 const dev: LaunchInput = {
@@ -78,6 +78,38 @@ describe("how the harness starts (E9g A5, D-376)", () => {
     expect(s.command).toBe(app.execPath);
     expect(s.env).toMatchObject({ ELECTRON_RUN_AS_NODE: "1", MANDAT_HOME: harnessLayout(app).mandatHome });
     expect(s.env.MANDAT_KEK).toBeUndefined();
+  });
+});
+
+describe("the Node of the harness on macOS is the Electron Helper (D-714)", () => {
+  // Node's process.title (next-server sets it) checks the process into LaunchServices as an app of the bundle that holds its
+  // binary. Run from Contents/MacOS that is the app itself, and `quit app "Harnova"` / `open` hit that process: -600.
+  const helper = "/Applications/Harness.app/Contents/Frameworks/Harness Helper.app/Contents/MacOS/Harness Helper";
+  const devHelper = "/x/Electron.app/Contents/Frameworks/Electron Helper.app/Contents/MacOS/Electron Helper";
+  const present = (want: string) => (p: string) => p === want;
+
+  it("the helper path follows Electron's layout: Frameworks/<Name> Helper.app/Contents/MacOS/<Name> Helper", () => {
+    expect(macNodeHelper(app.execPath)).toBe(helper);
+    expect(macNodeHelper(dev.execPath)).toBe(devHelper);
+  });
+  it("installed and dev: `local` and apply run with the helper when it is there", () => {
+    const a = { ...app, exists: present(helper) };
+    expect(nodeExec(a)).toBe(helper);
+    expect(harnessSpawn(a, harnessLayout(a), {}).command).toBe(helper);
+    expect(cliSpawn(a, harnessLayout(a), ["apply"], {}).command).toBe(helper);
+    const d = { ...dev, exists: present(devHelper) };
+    expect(harnessSpawn(d, harnessLayout(d), {}).command).toBe(devHelper);
+    expect(cliSpawn(d, harnessLayout(d), ["apply"], {}).command).toBe(devHelper);
+    const env = { MANDAT_DESKTOP_FAKE_HARNESS: "/repo/apps/desktop/e2e/fake-harness.mjs" };
+    expect(harnessSpawn({ ...d, env }, harnessLayout({ ...d, env }), {}).command).toBe(devHelper);
+  });
+  it("no helper on disk (or no check given): the app's own binary, as before", () => {
+    expect(nodeExec({ ...app, exists: () => false })).toBe(app.execPath);
+    expect(nodeExec(app)).toBe(app.execPath);
+  });
+  it("Windows and Linux keep execPath (no LaunchServices there)", () => {
+    expect(nodeExec({ ...app, platform: "win32", execPath: "C:\\Harnova\\Harnova.exe", exists: () => true })).toBe("C:\\Harnova\\Harnova.exe");
+    expect(nodeExec({ ...app, platform: "linux", execPath: "/opt/Harnova/harnova", exists: () => true })).toBe("/opt/Harnova/harnova");
   });
 });
 
