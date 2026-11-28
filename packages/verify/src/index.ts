@@ -13,6 +13,7 @@ export { MAX_MUTANTS, VerifyInfraError, verifyTrees } from "./verify-trees.js";
 export { oracleFromChange, runOracleOnBase } from "./oracle-base.js";
 export type { OracleBaseInput, OracleBaseResult, OracleChangeResult } from "./oracle-base.js";
 export { checksFromCommands } from "./checks.js";
+export { changedTestCandidates, runnerGlobsOf } from "./runner-globs.js";
 export { registryFacts } from "./registry-facts.js";
 export type { HiddenTests, UiCheck, VerifyTreesInput, VerifyTreesResult } from "./verify-trees.js";
 export { REF_NAME, mirrorPathFor, pinTrustedRemote, readAtBase, resolveTrustedBase } from "./trusted-base.js";

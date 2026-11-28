@@ -14,6 +14,7 @@ import { writeHiddenTests } from "./hidden-copy.js";
 import { goModuleOf, runTestProcedure } from "./test-procedure.js";
 import type { CheckResult, TestProcedureResult } from "./test-procedure.js";
 import { registryFacts } from "./registry-facts.js";
+import { changedTestCandidates, runnerGlobsOf } from "./runner-globs.js";
 import { buildVerifyTree, listFiles, snapshot } from "./trees.js";
 
 // E0 т. 7.8 (moved from apps/worker/src/run.ts, D-205): baseline (cached) → trees H, A, B → D10, D3, D4, D1, D2, MUST_PASS.
@@ -201,6 +202,9 @@ export async function verifyTrees(i: VerifyTreesInput): Promise<VerifyTreesResul
       return b && h ? [{ path: p, base: b.toString("utf8"), head: h.toString("utf8") }] : [];
     }),
   );
+  // D-770: the change's test files and what the runner collects (base config), for D2:not_run
+  const changedTests = changedTestCandidates(i.files, rc.tests, (p) => headSnap.get(p)?.toString("utf8") ?? null);
+  const runner = changedTests.length > 0 ? runnerGlobsOf(i.baseDir, rc.tests.format) : null;
   // D-685: the static count is JS/TS only (the test AST); another language has no count, so D2 never compares it
   let declared: number | null = lang === "js" ? 0 : null;
   if (lang === "js") for (const p of listFiles(head.dir).filter((f) => anyMatch(rc.tests.test_globs, f) && /\.(spec|test)\.[cm]?[jt]sx?$/.test(f))) {
@@ -282,7 +286,7 @@ export async function verifyTrees(i: VerifyTreesInput): Promise<VerifyTreesResul
       ? ev("D2.inventory", "unknown", "tests timed out", {}, { cls: "timeout", id: "-" })
       : d2({
           baseline: bl, b: b.report, exitB: visibleExit(b.exit, b.report, split), diffPatch: i.diffPatch.toString("utf8"), mayChangeTests: i.mayChangeTests,
-          a: a.report, weakenedAssertions: wa, declaredTests: declared, external: i.external,
+          a: a.report, weakenedAssertions: wa, declaredTests: declared, external: i.external, changedTests, runner,
         }).evidence,
   );
   evidence.push(i.mustPass.length === 0 && i.external ? na("MUST_PASS", "no contract") : mustPass({ ids: i.mustPass, a: a.report, b: b.report }).evidence);
