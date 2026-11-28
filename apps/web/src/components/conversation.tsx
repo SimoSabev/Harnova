@@ -373,7 +373,7 @@ function approvedCriteria(chat: Chat): { id: string; text: string }[] {
   return [...turn.spec.criteria.map((c) => ({ id: c.id, text: `${c.when} → ${c.shall}` })), ...turn.spec.unchanged.map((u, n) => ({ id: `U-${n + 1}`, text: u }))];
 }
 
-export function ChatThread({ chat, onRetry, onNew, busy, canApprove = false, onApprove = () => undefined, onBuildOracle = () => undefined, onApproveOracle = () => undefined, onApproveJob = () => undefined, onBring, brought = null, localApproval = false }: { chat: Chat; onRetry: () => void; onNew: () => void; busy: boolean; canApprove?: boolean; onApprove?: (hash: string) => void; onBuildOracle?: (note?: string) => void; onApproveOracle?: (hash: string, overAdvice?: boolean) => void; onApproveJob?: (sealHash: string, code?: string) => void; onBring?: () => void; brought?: BringReply | null; /** D-710 */ localApproval?: boolean }) {
+export function ChatThread({ chat, onRetry, onNew, busy, canApprove = false, onApprove = () => undefined, onBuildOracle = () => undefined, onApproveOracle = () => undefined, onApproveJob = () => undefined, onRecheckJob, onBring, brought = null, localApproval = false }: { chat: Chat; onRetry: () => void; onNew: () => void; busy: boolean; canApprove?: boolean; onApprove?: (hash: string) => void; onBuildOracle?: (note?: string) => void; onApproveOracle?: (hash: string, overAdvice?: boolean) => void; onApproveJob?: (sealHash: string, code?: string) => void; /** a seal whose change is not stored: check it again */ onRecheckJob?: (sealHash: string) => void; onBring?: () => void; brought?: BringReply | null; /** D-710 */ localApproval?: boolean }) {
   const t = useT();
   const end = useRef<HTMLDivElement | null>(null);
   // a block body: newer Chromium returns a Promise from scrollIntoView, and React would call it as the cleanup
@@ -394,7 +394,7 @@ export function ChatThread({ chat, onRetry, onNew, busy, canApprove = false, onA
       )}
       {chat.turns.map((x) => <Turn key={x.seq} turn={x} t={t} a={{ row: chat.row, canApprove, busy, onApprove }} />)}
       {chat.row.approved_spec_hash !== null && chat.oracleRequired && <OracleCard oracle={chat.oracle ?? null} criteria={approvedCriteria(chat)} t={t} a={{ canApprove, busy, onBuild: onBuildOracle, onApprove: onApproveOracle, jobParked: chat.job?.status === "parked", jobDecided: chat.job !== undefined && chat.job !== null && ["sealed", "approved", "delivered"].includes(chat.job.status) }} />}
-      {chat.job && <JobCard job={chat.job} t={t} conversation={chat.row.id} a={{ canApprove, busy, onApprove: onApproveJob, brought, localApproval, ...(onBring ? { onBring } : {}) }} />}
+      {chat.job && <JobCard job={chat.job} t={t} conversation={chat.row.id} a={{ canApprove, busy, onApprove: onApproveJob, brought, localApproval, ...(onBring ? { onBring } : {}), ...(onRecheckJob ? { onRecheck: onRecheckJob } : {}) }} />}
       {isAnswering(chat.row.status) && (
         <p className="flex items-center gap-2 text-sm text-mute">
           <span aria-hidden="true" className="inline-flex gap-1"><span className="size-1.5 animate-bounce rounded-full bg-mute" /><span className="size-1.5 animate-bounce rounded-full bg-mute [animation-delay:150ms]" /><span className="size-1.5 animate-bounce rounded-full bg-mute [animation-delay:300ms]" /></span>

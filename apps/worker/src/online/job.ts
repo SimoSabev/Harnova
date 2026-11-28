@@ -4,6 +4,7 @@ import type { PlanProblem, PlanUnit, Sha256, VerdictResult } from "@mandat/contr
 import { axesKey, criterionModules, markOwnApi, orderSharedModules, deriveProfile, failingCriteria, savedProfileName, jobMode, jobSplit, soloPlan, pilotSize, pilotUnits, scopedApi, sealPolicy, sealFor, sharedModuleProblems, siteTable, unitWaves, unitsToStart, validatePlan, validateSites } from "@mandat/core";
 import type { JobMode, SiteRow } from "@mandat/core";
 import { appendLedgerOnline } from "@mandat/ledger";
+import type { SqlClient } from "@mandat/ledger";
 import type { ChatModelChoice, ChatRoute } from "./conversation-host.js";
 import { jsonObjects } from "./conversation.js";
 import { inTransaction } from "./db.js";
@@ -267,6 +268,26 @@ export async function convergeJob(d: JobDeps, j: JobRow): Promise<"waiting" | "s
   const why = red.length > 0 ? `criteria still failing after ${j.converge_round} extra round(s): ${red.join(", ")}` : `the result was ${v.result} (${v.reasons.slice(0, 5).join(", ") || "no reason"})`;
   await park(d.db, j, `The final check of the whole job did not pass: ${why}.`, { why: "final_failed", result: v.result, failing: red });
   return "parked";
+}
+
+/**
+ * A sealed job whose change is not stored for the card (sealed before D-708, or the stored text is not the one its final
+ * check judged) cannot be approved: the person would merge what they never saw. On a person's word (web, the seal they
+ * saw) its final check runs once more: the same task, its next attempt, on the same job branch. The seal goes (as on a
+ * restack, D-547), the job waits for that check again and seals anew with its change stored. Nothing reaches main.
+ * Null when the job is no longer sealed with that seal, or its final check is gone or out of attempts.
+ */
+export async function recheckJob(tx: SqlClient, o: { id: string; org_id: string; seal_hash: string; by: string }): Promise<{ task: string; attempt: number } | null> {
+  const j = (await tx.query<{ final_task_id: string | null }>("select final_task_id from public.jobs where id = $1 and org_id = $2::uuid and status = 'sealed' and seal_hash = $3 for update", [o.id, o.org_id, o.seal_hash])).rows[0];
+  if (!j?.final_task_id) return null;
+  const t = (await tx.query<{ attempt: number }>(
+    "update public.tasks set state = 'CREATED', attempt = attempt + 1, retry_reason = 'human', wait_reason = null, last_result = null, effective_level = null, state_entered_at = now(), updated_at = now(), seq = seq + 1 where id = $1 and job_id = $2 and job_role = 'final' and state in ('CLOSED', 'BLOCKED', 'HELD') and attempt < attempts_max returning attempt",
+    [j.final_task_id, o.id],
+  )).rows[0];
+  if (!t) return null;
+  await tx.query("update public.jobs set status = 'converging', seal = null, seal_hash = null, updated_at = now() where id = $1", [o.id]);
+  await appendLedgerOnline(tx, { org_id: o.org_id, kind: "task_retry", task_id: j.final_task_id, payload: { job: o.id, attempt: t.attempt, by: o.by, reason: "no_change", old_seal: o.seal_hash } });
+  return { task: j.final_task_id, attempt: t.attempt };
 }
 
 /** approved by a person (web): the job branch head goes into main by the local delivery, fast-forward only */

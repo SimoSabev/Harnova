@@ -33,7 +33,7 @@ import type { Db } from "./sql";
 import { createResearch, researchFeed, researchReport, stopResearch } from "./research";
 import { approveAndStart, approveOracle, approvePlan, approveSpec, briefApproved, buildOracle, conversationFeed, retryConversation, sendMessage, startWork } from "./conversation";
 import { approveProject } from "./project-interview";
-import { approveJob, bringJob, jobDiff } from "./job";
+import { approveJob, bringJob, jobDiff, recheckJob } from "./job";
 import { isFollowing } from "../conversation-types";
 import { sseCursor, sseResponse } from "./sse";
 import { reportHtml, reportMarkdown } from "@mandat/research/report";
@@ -842,6 +842,13 @@ export async function postConversationJobApprove(req: Request, d: ApiDeps, id: s
   const p = await post(req, d);
   if (p instanceof Response) return p;
   return done(await approveJob(d.db, { uid: p.uid, org: p.org, id, body: p.body, secondFactor: d.secondFactor }), d);
+}
+/** "Check again": a sealed job whose change is not stored has its final check run once more; CSRF and origin checked */
+export async function postConversationJobRecheck(req: Request, d: ApiDeps, id: string): Promise<Response> {
+  if (!CID.test(id)) return json(404, { error: "unknown_conversation" });
+  const p = await post(req, d);
+  if (p instanceof Response) return p;
+  return done(await recheckJob(d.db, { uid: p.uid, org: p.org, id, body: p.body }), d);
 }
 /** D-710: the whole change of the conversation's sealed job (approver+ by RLS; a viewer gets 404 like no change) */
 export async function getJobDiff(req: Request, d: ApiDeps, id: string): Promise<Response> {

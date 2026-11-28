@@ -20,7 +20,7 @@ import { btn, input } from "./ui";
 // in view while the person reads the change. On this computer the one button merges and brings the change into their folder.
 
 // D-540: "Bring into my folder" — the person's click moves their own folder forward to the merged change (or says why not)
-export interface JobActions { canApprove: boolean; busy: boolean; onApprove: (sealHash: string, code?: string) => void; onBring?: () => void; brought?: BringReply | null; /** D-710: this computer approves by presence (D-368), no code */ localApproval?: boolean }
+export interface JobActions { canApprove: boolean; busy: boolean; onApprove: (sealHash: string, code?: string) => void; onBring?: () => void; brought?: BringReply | null; /** D-710: this computer approves by presence (D-368), no code */ localApproval?: boolean; /** a seal whose change the card cannot show: its final check runs once more */ onRecheck?: (sealHash: string) => void }
 
 const UNIT_TONE: Record<string, string> = { passed: "text-ok", failed: "text-warn", blocked: "text-warn", parked: "text-warn", running: "text-ink", pending: "text-mute" };
 const UNIT_STATUSES = ["pending", "running", "passed", "failed", "blocked", "parked"] as const;
@@ -34,6 +34,7 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
   const decided = job.seal !== null && (s === "sealed" || s === "approved" || s === "delivered");
   const sum = job.seal ? sealSummary(job.seal, t.lang) : null;
   const checks = gateTally(job.gates);
+  const change = useChange(conversation, job.id, job.seal?.hash ?? null, decided && a.canApprove);
   return (
     <section aria-label={t("chat.job")} className="rounded-[12px] border border-line bg-panel px-5 py-4 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.15)]">
       <div className="flex items-start gap-4">
@@ -98,7 +99,7 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
         </div>
       )}
       {decided && sum && sum.notRun.length > 0 && <p className="mt-2 text-xs text-faint">{t("job.notRun", { list: sum.notRun.join(", ") })}</p>}
-      {decided && a.canApprove && job.seal && <JobChange conversation={conversation} job={job.id} seal={job.seal.hash} t={t} />}
+      {decided && a.canApprove && job.seal && <JobChange c={change} t={t} />}
       {s === "delivered" && job.merged_sha && a.canApprove && a.onBring && a.brought?.ok !== true && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <p className="min-w-0 flex-1 text-xs text-mute">{t("chat.job.bringHint")}</p>
@@ -116,7 +117,7 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
         {job.seal && <p className="mt-2 font-mono text-[11px] text-faint">{t("job.ref", { ref: job.seal.result_ref.slice(0, 12) })}{job.merged_sha ? ` · ${t("chat.job.merged", { sha: job.merged_sha.slice(0, 12) })}` : ""}</p>}
       </details>
       {/* D-715: the decision last, in a bar that sticks to the bottom while the card is in view */}
-      {s === "sealed" && job.seal && a.canApprove && <ApproveSeal hash={job.seal.hash} unknown={job.seal.factor} t={t} a={a} />}
+      {s === "sealed" && job.seal && a.canApprove && <ApproveSeal hash={job.seal.hash} unknown={job.seal.factor} change={change.state} t={t} a={a} />}
     </section>
   );
 }
@@ -155,34 +156,44 @@ function Units({ job, t }: { job: JobView; t: T }) {
   );
 }
 
-type Change = { state: "loading" } | { state: "ok"; diff: string } | { state: "omitted"; bytes: number } | { state: "changed" } | { state: "none" };
+type Change = { state: "loading" } | { state: "ok"; diff: string } | { state: "omitted"; bytes: number } | { state: "changed" } | { state: "none" } | { state: "failed" };
+export type ChangeState = Change["state"];
+const LOADING: Change = { state: "loading" };
 
-/** D-710: the whole change of this card's job, from its own route (approver+), when the card shows a decided job */
-function JobChange({ conversation, job, seal, t }: { conversation: string; job: string; seal: string; t: T }) {
-  const [c, setC] = useState<Change>({ state: "loading" });
+/** D-710: the whole change of this card's job, from its own route (approver+), when the card shows a decided job; a new
+ * seal (main moved, the job was checked again) is a new change, so it reads as loading until its own answer comes */
+function useChange(conversation: string, job: string, seal: string | null, on: boolean): Change {
+  const key = `${conversation}|${job}|${seal ?? ""}`;
+  const [got, setGot] = useState<{ key: string; c: Change } | null>(null);
   useEffect(() => {
+    if (!on) return;
     let live = true;
+    const set = (c: Change) => live && setGot({ key, c });
     fetch(`/api/conversations/${conversation}/job/diff?job=${encodeURIComponent(job)}`, { cache: "no-store" })
       .then(async (r) => {
         const b = (await r.json().catch(() => ({}))) as { diff?: unknown; omitted_bytes?: unknown };
-        if (!live) return;
-        if (r.status === 409) return setC({ state: "changed" });
-        if (r.status !== 200) return setC({ state: "none" });
-        if (typeof b.omitted_bytes === "number") return setC({ state: "omitted", bytes: b.omitted_bytes });
-        setC(typeof b.diff === "string" && b.diff !== "" ? { state: "ok", diff: b.diff } : { state: "none" });
+        if (r.status === 409) return set({ state: "changed" });
+        if (r.status === 404) return set({ state: "none" });
+        if (r.status !== 200) return set({ state: "failed" });
+        if (typeof b.omitted_bytes === "number") return set({ state: "omitted", bytes: b.omitted_bytes });
+        set(typeof b.diff === "string" && b.diff !== "" ? { state: "ok", diff: b.diff } : { state: "none" });
       })
-      .catch(() => live && setC({ state: "none" }));
+      .catch(() => set({ state: "failed" }));
     return () => {
       live = false;
     };
-    // a new seal (main moved, the job was checked again) is a new change
-  }, [conversation, job, seal]);
+    // the key holds the conversation, the job and the seal
+  }, [key, on]);
+  return got?.key === key ? got.c : LOADING;
+}
+
+function JobChange({ c, t }: { c: Change; t: T }) {
   return (
     <div className="mt-4">
       <p className="mb-2 text-xs font-medium text-mute">{t("job.change.title")}</p>
       {c.state === "ok" ? <DiffView files={splitDiff(c.diff)} t={t} /> : (
-        <p className={`text-xs ${c.state === "changed" ? "text-warn" : "text-mute"}`}>
-          {c.state === "loading" ? t("job.change.loading") : c.state === "omitted" ? t("job.change.omitted", { mb: (c.bytes / 1048576).toFixed(1) }) : c.state === "changed" ? t("job.change.changed") : t("job.change.none")}
+        <p className={`text-xs ${c.state === "changed" || c.state === "failed" ? "text-warn" : "text-mute"}`}>
+          {c.state === "loading" ? t("job.change.loading") : c.state === "omitted" ? t("job.change.omitted", { mb: (c.bytes / 1048576).toFixed(1) }) : c.state === "changed" ? t("job.change.changed") : c.state === "failed" ? t("job.change.failed") : t("job.change.none")}
         </p>
       )}
     </div>
@@ -205,19 +216,24 @@ function Brought({ r, t }: { r: BringReply; t: T }) {
 }
 
 /** D-710: the approve step, pure — an UNKNOWN seal asks once more after the click: on this computer "Merge anyway?"
- * (presence, D-368), elsewhere the second factor's code (the button waits for six digits) */
-export function approveStep(o: { unknown: boolean; asking: boolean; local: boolean; code: string }): { hint: Key; label: Key; input: boolean; ready: boolean; send: "ask" | "approve"; code: string | undefined } {
+ * (presence, D-368), elsewhere the second factor's code (the button waits for six digits). The person merges only the
+ * change the card shows: while it loads (or could not load) the button waits; a seal whose change is not stored, or is
+ * not the text its final check judged, is not merged from here at all — the one step is to check it again. */
+export function approveStep(o: { unknown: boolean; asking: boolean; local: boolean; code: string; change: ChangeState }): { hint: Key; label: Key; input: boolean; ready: boolean; send: "ask" | "approve" | "recheck"; code: string | undefined } {
+  if (o.change === "none" || o.change === "changed") return { hint: "job.recheck.hint", label: "job.recheck", input: false, ready: true, send: "recheck", code: undefined };
+  const seen = o.change === "ok" || o.change === "omitted";
   // D-715: on this computer the button says what the person gets — the change in their folder (merge, then bring)
-  if (!o.asking) return { hint: o.local ? "job.bring.hint" : "chat.job.approveHint", label: o.local ? "job.bring.approve" : "chat.job.approve", input: false, ready: true, send: o.unknown ? "ask" : "approve", code: undefined };
-  if (o.local) return { hint: "job.code.local", label: "job.code.bring", input: false, ready: true, send: "approve", code: undefined };
-  return { hint: "job.code.why", label: "job.code.confirm", input: true, ready: o.code.length === 6, send: "approve", code: o.code.length === 6 ? o.code : undefined };
+  if (!o.asking) return { hint: o.local ? "job.bring.hint" : "chat.job.approveHint", label: o.local ? "job.bring.approve" : "chat.job.approve", input: false, ready: seen, send: o.unknown ? "ask" : "approve", code: undefined };
+  if (o.local) return { hint: "job.code.local", label: "job.code.bring", input: false, ready: seen, send: "approve", code: undefined };
+  return { hint: "job.code.why", label: "job.code.confirm", input: true, ready: seen && o.code.length === 6, send: "approve", code: o.code.length === 6 ? o.code : undefined };
 }
 
 /** D-598: Approve and merge; a seal that needs the second factor (D-740: not a clean one) takes approveStep's extra step */
-function ApproveSeal({ hash, unknown, t, a }: { hash: string; unknown: boolean; t: T; a: JobActions }) {
+export function ApproveSeal({ hash, unknown, change, t, a }: { hash: string; unknown: boolean; change: ChangeState; t: T; a: JobActions }) {
   const [code, setCode] = useState("");
   const [asking, setAsking] = useState(false);
-  const st = approveStep({ unknown, asking, local: a.localApproval === true, code });
+  const st = approveStep({ unknown, asking, local: a.localApproval === true, code, change });
+  const press = () => (st.send === "recheck" ? a.onRecheck?.(hash) : st.send === "ask" ? setAsking(true) : a.onApprove(hash, st.code));
   return (
     // D-715: the decision stays in view while the change is read — above the box on a phone, at the thread's bottom from lg
     <div className="sticky bottom-[var(--composer-h,0px)] z-10 -mx-5 -mb-4 mt-4 flex flex-col gap-2 rounded-b-[12px] border-t border-line bg-panel px-5 py-3 sm:flex-row sm:flex-wrap sm:items-center lg:bottom-0">
@@ -228,7 +244,7 @@ function ApproveSeal({ hash, unknown, t, a }: { hash: string; unknown: boolean; 
           <input className={`${input} ml-2 w-28 font-mono`} inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
         </label>
       )}
-      <button type="button" className={btn.primary} disabled={a.busy || !st.ready} onClick={() => (st.send === "ask" ? setAsking(true) : a.onApprove(hash, st.code))}>
+      <button type="button" className={btn.primary} disabled={a.busy || !st.ready || (st.send === "recheck" && !a.onRecheck)} onClick={press}>
         {t(st.label)}
       </button>
     </div>

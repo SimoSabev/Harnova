@@ -127,7 +127,7 @@ export function TaskList({ tasks, selected }: { tasks: WsTask[]; selected: strin
 // D-384: the agent picker shows only agents that can run (lib/agents.ts agentChoices); one agent → just its name;
 // none → a link to sign in instead of a box that cannot start anything. D-387: more than one project → a picker.
 // D-531: "Ask first" (the default) talks before work; "Work right away" starts today's task at once (remembered).
-const CHAT_ERRORS = { answering: "chat.err.answering", work_started: "chat.err.workStarted", nothing_to_do: "chat.err.nothingToDo", budget: "chat.budget", expired: "chat.expired", spec_not_ready: "chat.err.specNotReady", spec_changed: "chat.err.specChanged", already_approved: "chat.err.alreadyApproved", not_an_approver: "chat.err.notApprover", oracle_not_approved: "chat.err.oracleNotApproved", oracle_building: "chat.err.oracleBuilding", oracle_changed: "chat.err.oracleChanged", oracle_not_ready: "chat.err.oracleNotReady", job_not_sealed: "chat.err.jobNotSealed", seal_changed: "chat.err.sealChanged", job_not_delivered: "chat.err.jobNotDelivered", control_unavailable: "chat.err.controlUnavailable", not_local: "chat.err.notLocal" } as const;
+const CHAT_ERRORS = { answering: "chat.err.answering", work_started: "chat.err.workStarted", nothing_to_do: "chat.err.nothingToDo", budget: "chat.budget", expired: "chat.expired", spec_not_ready: "chat.err.specNotReady", spec_changed: "chat.err.specChanged", already_approved: "chat.err.alreadyApproved", not_an_approver: "chat.err.notApprover", oracle_not_approved: "chat.err.oracleNotApproved", oracle_building: "chat.err.oracleBuilding", oracle_changed: "chat.err.oracleChanged", oracle_not_ready: "chat.err.oracleNotReady", job_not_sealed: "chat.err.jobNotSealed", seal_changed: "chat.err.sealChanged", job_not_delivered: "chat.err.jobNotDelivered", control_unavailable: "chat.err.controlUnavailable", not_local: "chat.err.notLocal", no_change: "chat.err.noChange", diff_changed: "chat.err.diffChanged", change_stored: "chat.err.changeStored", no_final_check: "chat.err.noFinalCheck", no_attempts_left: "chat.err.noAttemptsLeft" } as const;
 const ENDED = ["budget", "expired"];
 const PARKED = "harnova.parkedTask";
 
@@ -367,6 +367,7 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
         <ChatThread chat={chat} onRetry={() => void retry()} onNew={fresh} busy={busy} canApprove={canAct} onApprove={(h) => void approve(h)}
           onBuildOracle={(note) => void oracleCall(`/api/conversations/${chat.row.id}/oracle`, note ? { note } : {}, 201)} onApproveOracle={(h, over) => void oracleCall(`/api/conversations/${chat.row.id}/oracle/start`, { oracle_hash: h, ...(over ? { over_advice: true } : {}) }, 201)}
           onApproveJob={(h, code) => void approveJob(h, code)}
+          onRecheckJob={(h) => void oracleCall(`/api/conversations/${chat.row.id}/job/recheck`, { seal_hash: h }, 200)}
           onBring={() => void bring()} brought={brought} localApproval={localApproval} />
       ) : (
         <div className="relative min-h-0 flex-1 overflow-y-auto">

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Spec, VerdictResult } from "@mandat/contract";
 import { BringBody, JobApproveBody, JobRoles, JobStatus, SessionSeal, TaskAxes, TaskProfileId, hashJcs, jcs, roleRoute, sha256Tag } from "@mandat/contract";
 import { hiddenCounts, sealNeedsFactor, unitWaves } from "@mandat/core";
-import { singleArmTask } from "@mandat/worker";
+import { recheckJob as recheckFinal, singleArmTask } from "@mandat/worker";
 import { gateRows, strategyReasons } from "../job-strategy";
 import { canAct, factorAt } from "./actions";
 import { hasCap } from "./roles";
@@ -113,6 +113,11 @@ export async function approveJob(db: Db, o: { uid: string; org: string; id: stri
   // slower tests too, or an older seal) needs the person's fresh second factor (sealNeedsFactor)
   if (j.status !== "sealed" || !seal.success || seal.data.verdict === "FAILED" || j.seal_hash !== hashJcs(seal.data)) return err(409, "job_not_sealed");
   if (b.data.seal_hash !== j.seal_hash) return err(409, "seal_changed");
+  // the person approves the change the card showed them: a seal whose change is not stored (sealed before D-708, kept
+  // without its verdict's hash) or is not the text its final check judged would merge what they never saw
+  const change = await asService(db, (sql) => changeOf(sql, j.id));
+  if (change.state === "none") return err(409, "no_change");
+  if (change.state === "changed") return err(409, "diff_changed");
   let method: "tap" | "totp" | "local" = "tap";
   if (sealNeedsFactor(seal.data)) {
     if (!o.secondFactor) return err(403, "second_factor_required");
@@ -169,17 +174,49 @@ export async function bringJob(db: Db, keys: KeysClient | undefined, o: { uid: s
  */
 export async function jobDiff(db: Db, uid: string, conversation: string, job: string): Promise<Result> {
   return asUser(db, uid, async (sql) => {
-    const r = await sql.query<{ diff: string; omitted_bytes: string | null; diff_hash: string | null }>(
-      `select d.diff, d.omitted_bytes::text as omitted_bytes, d.diff_hash from public.jobs j join public.job_diffs d on d.task_id = j.final_task_id
-        where j.conversation_id = $1 and j.id = $2 and j.status in ('sealed', 'approved', 'delivered')`,
-      [conversation, job],
-    );
-    const row = r.rows[0];
-    if (!row) return err(404, "no_diff");
-    if (row.omitted_bytes !== null) return { status: 200, body: { diff: "", omitted_bytes: Number(row.omitted_bytes) } };
-    // a row without the verdict's hash was kept before D-710: nothing to tie it to, so it is not shown as the change
-    if (row.diff_hash === null) return err(404, "no_diff");
-    if (sha256Tag(Buffer.from(row.diff, "utf8")) !== row.diff_hash) return err(409, "diff_changed");
-    return { status: 200, body: { diff: row.diff, omitted_bytes: null } };
+    const known = await sql.query("select 1 from public.jobs where conversation_id = $1 and id = $2 and status in ('sealed', 'approved', 'delivered')", [conversation, job]);
+    const c: StoredChange = known.rows.length > 0 ? await changeOf(sql, job) : { state: "none" };
+    if (c.state === "none") return err(404, "no_diff");
+    if (c.state === "changed") return err(409, "diff_changed");
+    if (c.state === "omitted") return { status: 200, body: { diff: "", omitted_bytes: c.bytes } };
+    return { status: 200, body: { diff: c.diff, omitted_bytes: null } };
   });
+}
+
+/** the change of a job's current final check as the card may show it (job_diffs, D-708; read with the caller's rights) */
+type StoredChange = { state: "ok"; diff: string } | { state: "omitted"; bytes: number } | { state: "changed" } | { state: "none" };
+async function changeOf(sql: Sql, job: string): Promise<StoredChange> {
+  const row = (await sql.query<{ diff: string; omitted_bytes: string | null; diff_hash: string | null }>(
+    "select d.diff, d.omitted_bytes::text as omitted_bytes, d.diff_hash from public.jobs j join public.job_diffs d on d.task_id = j.final_task_id where j.id = $1",
+    [job],
+  )).rows[0];
+  if (!row) return { state: "none" };
+  if (row.omitted_bytes !== null) return { state: "omitted", bytes: Number(row.omitted_bytes) };
+  // a row without the verdict's hash was kept before D-710: nothing to tie it to, so it is not shown as the change
+  if (row.diff_hash === null) return { state: "none" };
+  if (sha256Tag(Buffer.from(row.diff, "utf8")) !== row.diff_hash) return { state: "changed" };
+  return { state: "ok", diff: row.diff };
+}
+
+/**
+ * "Check again" on a sealed job whose change the card cannot show (none stored, or not the text its final check judged):
+ * its final check runs once more on the job branch and keeps its change; the seal goes and a new one comes (worker
+ * recheckJob). Only a person who may approve, on the seal they saw, and only while there is no change to see: a seal
+ * whose change is there is approved or left, never checked again from here. Nothing reaches main.
+ */
+const RecheckBody = JobApproveBody.pick({ seal_hash: true }).strict();
+export async function recheckJob(db: Db, o: { uid: string; org: string; id: string; body: unknown }): Promise<Result> {
+  const b = RecheckBody.safeParse(o.body);
+  if (!b.success) return err(400, "bad_body");
+  const j = (await asService(db, (sql) => sql.query<{ id: string; repo: string; status: string; seal_hash: string | null; final_task_id: string | null }>("select id, repo_id::text as repo, status, seal_hash, final_task_id from public.jobs where conversation_id = $1 and org_id = $2::uuid order by created_at desc limit 1", [o.id, o.org]))).rows[0];
+  if (!j) return err(404, "unknown_job");
+  if (!(await hasCap(db, o.uid, o.org, "approve.level1", { repo: j.repo }))) return err(403, "not_an_approver");
+  if (j.status !== "sealed") return err(409, "job_not_sealed");
+  if (b.data.seal_hash !== j.seal_hash) return err(409, "seal_changed");
+  if (!j.final_task_id) return err(409, "no_final_check");
+  const change = await asService(db, (sql) => changeOf(sql, j.id));
+  if (change.state === "ok" || change.state === "omitted") return err(409, "change_stored");
+  const r = await asService(db, (sql) => recheckFinal(sql, { id: j.id, org_id: o.org, seal_hash: b.data.seal_hash, by: o.uid }));
+  if (!r) return err(409, "no_attempts_left");
+  return { status: 200, body: { job: j.id, state: "converging", task: r.task, attempt: r.attempt } };
 }
