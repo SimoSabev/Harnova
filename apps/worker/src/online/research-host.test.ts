@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ResearchRequest } from "@mandat/contract";
+import { ResearchRequest, sha256Tag } from "@mandat/contract";
 import { verifyTaskToken } from "@mandat/llm-proxy";
 import { pgliteDb } from "./pglite-db.test-helper.js";
 import { DEMO_ORG_ID, seedChannels, seedMinimal } from "./seed.js";
@@ -51,6 +51,24 @@ describe("the host research environment (D-409)", () => {
     expect((await e.clientOf(sub).complete({ system: "s", user: "u", maxTokens: 10, json: false })).text).toBe("ok");
     expect(seen).toMatchObject({ profile: "lichno", stdin: "u" });
     expect(seen!.argv.slice(0, 8)).toEqual(["claude", "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--tools", ""]);
+  });
+  // live test 28.11.2026: research failed in 0.4 s with "?" — its only models were the seed's demo keys, which the proxy
+  // does not hold, and the signed-in subscriptions were never channels
+  it("an API-key channel whose key the proxy does not hold is left out", async () => {
+    const e = await hostResearchEnv({ db, env, proxy: { url: "http://127.0.0.1:1", secretPath, search: ["openai"] }, profileExec: null }, DEMO_ORG_ID, req, "q_keys");
+    expect(e.channels.filter((c) => c.kind === "api_key").map((c) => c.label)).toEqual(["openai-key-demo"]);
+    expect(e.providers.map((p) => p.name)).not.toContain("anthropic-web-search");
+  });
+  it("each signed-in Claude subscription is a model, unless it is out of its limit or already a channel", async () => {
+    const text = JSON.stringify({ agent: "claude@spent", at: new Date().toISOString(), windows: [{ id: "seven_day", used: 1, status: null, minutes: 10080, resets_at: new Date(Date.now() + 86_400_000).toISOString() }] });
+    await db.query("select private.ledger_append($1::uuid, 'limit_windows', null, $2, $3)", [DEMO_ORG_ID, text, sha256Tag(text)]);
+    const seen: string[] = [];
+    const e = await hostResearchEnv({ db, env, proxy: null, accounts: ["claude@work", "claude@lichno", "claude@spent", "codex@x"], profileExec: async (profile) => (seen.push(profile), JSON.stringify({ result: "ok", usage: {} })) }, DEMO_ORG_ID, req, "q_acc");
+    expect(e.channels.filter((c) => c.kind === "cli_profile").map((c) => c.label).sort()).toEqual(["claude-profile-lichno", "claude-profile-work"]);
+    const work = e.channels.find((c) => c.label === "claude-profile-work")!;
+    expect(work).toMatchObject({ enabled: true, health: "ok", model: "claude-sonnet-5-5" });
+    await e.clientOf(work).complete({ system: "s", user: "u", maxTokens: 10, json: false });
+    expect(seen).toEqual(["work"]);
   });
   it("the mdt_ token of an API-key channel is scoped to this run and its budget", async () => {
     const seenAuth: string[] = [];
