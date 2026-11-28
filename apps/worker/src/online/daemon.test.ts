@@ -769,6 +769,18 @@ describe("approval of a local task (D-367)", () => {
     await h.approval_check(row as never);
     expect((await s.db.query("select 1 from public.ladder_events")).rows).toHaveLength(1);
   });
+  // live test 28.11.2026 + D-741: an UNKNOWN task the person approves (an equivalent mutant no test can kill) goes into
+  // main, but it is no success for the ladder — the approved UNKNOWN is neutral
+  it("одобрено UNKNOWN се слива, но за стълбата е неутрално", async () => {
+    const { humanMerged } = await import("./effects.js");
+    const s = await setup(0, "UNKNOWN", fixPatch);
+    await runDaemonOnce(s.deps);
+    const cs = (await s.db.query<{ id: string }>("select id::text as id from public.changesets")).rows[0];
+    if (!cs) throw new Error("no changeset");
+    await humanMerged(s.deps, cs.id, "a".repeat(40));
+    expect((await s.db.query<{ state: string }>("select state from public.tasks")).rows[0]?.state).toBe("CLOSED");
+    expect((await s.db.query<{ input: string; level_after: number }>("select input, level_after from public.ladder_events")).rows).toEqual([{ input: "neutral", level_after: 0 }]);
+  });
 });
 
 // D-388: a local project added on this computer (not the demo repo) — its GitHub side is the offline one under its own

@@ -64,15 +64,16 @@ export async function applyApprovedLocal(d: Pick<DaemonDeps, "db" | "broadcast">
 
 /** т. 9.2 step 2–3: a human merged the PR → OUTCOME (window 0 min in the demo) → the ladder moves (ladder_change). */
 export async function humanMerged(d: Pick<DaemonDeps, "db" | "broadcast">, changesetId: string, mergeSha: string): Promise<{ from: number; to: number }> {
-  const t = (await d.db.query<{ id: string; org_id: string; repo_id: string; type: string; agent: string; is_demo: boolean }>(
-    "select t.id, t.org_id::text as org_id, t.repo_id::text as repo_id, t.type, t.agent, o.is_demo from public.changesets c join public.tasks t on t.id = c.task_id join public.orgs o on o.id = t.org_id where c.id = $1::uuid",
+  const t = (await d.db.query<{ id: string; org_id: string; repo_id: string; type: string; agent: string; is_demo: boolean; last_result: string | null }>(
+    "select t.id, t.org_id::text as org_id, t.repo_id::text as repo_id, t.type, t.agent, o.is_demo, t.last_result from public.changesets c join public.tasks t on t.id = c.task_id join public.orgs o on o.id = t.org_id where c.id = $1::uuid",
     [changesetId],
   )).rows[0];
   if (!t) throw new Error("unknown changeset");
   const l = (await d.db.query<{ level: number; s_up: number; s_down: number; pinned: boolean }>("select level, s_up, s_down, pinned from public.ladder_state where repo_id = $1::uuid and task_type = $2 and agent = $3", [t.repo_id, t.type, t.agent])).rows[0];
   const ladder: LadderState = l ? { level: l.level as 0 | 1 | 2 | 3, s_up: Number(l.s_up), s_down: Number(l.s_down), pinned: l.pinned } : { level: 0, s_up: 0, s_down: 0, pinned: false };
   const pr = (await d.db.query<{ pr_number: number | null }>("select pr_number from public.deliveries where changeset_id = $1::uuid and pr_number is not null order by created_at desc limit 1", [changesetId])).rows[0]?.pr_number ?? 0;
-  await finishOutcome(d, t, ladder, "success", changesetId, pr, mergeSha);
+  // D-741 (live test 28.11): only a VERIFIED change is a success for the ladder; an UNKNOWN the person approved is neutral
+  await finishOutcome(d, t, ladder, t.last_result === "VERIFIED" ? "success" : "neutral", changesetId, pr, mergeSha);
   const after = (await d.db.query<{ level: number }>("select level from public.ladder_state where repo_id = $1::uuid and task_type = $2 and agent = $3", [t.repo_id, t.type, t.agent])).rows[0]?.level ?? ladder.level;
   return { from: ladder.level, to: after };
 }
