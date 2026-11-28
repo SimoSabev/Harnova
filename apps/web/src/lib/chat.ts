@@ -1,8 +1,9 @@
 // The workspace chat: the agent's stream lines (session_lines, already redacted by the worker) → what the person reads.
 // Pure, so the browser and the tests share it.
-import { RunPhase, decodeProviderNotice } from "@mandat/contract";
+import { ACCOUNT_NOT_RESPONDING, RunPhase, decodeProviderNotice, limitLikely, limitResetsAt } from "@mandat/contract";
 import { clip } from "./clip";
-import type { ProviderNotice } from "@mandat/contract";
+import { isAnswering } from "./conversation-types";
+import type { ConversationStatus, ProviderNotice } from "@mandat/contract";
 
 export interface StreamLine { seq: number; kind: string; text: string; at: string }
 export interface SteerLine { text: string; at: string }
@@ -210,4 +211,31 @@ export function canStartWork(row: { phase: string; spec_ready: boolean; spec_has
 /** D-715: bring the folder in once — the job the person approved here with "Bring into my folder", after the worker merged it */
 export function shouldBring(pending: string | null, job: { id: string; status: string; merged_sha: string | null } | null): boolean {
   return pending !== null && job !== null && job.id === pending && job.status === "delivered" && job.merged_sha !== null;
+}
+
+/** D-780 (live test 27.11.2026): a conversation's stop and its cause in words — an account that is not answering, a limit
+ * the provider said or one that is likely (the account hung while its window was spent), else what is known */
+export type StopKey = "chat.overloaded" | "chat.failed" | "chat.notResponding" | "chat.budget" | "chat.expired" | "chat.limit" | "chat.limitLikely" | "chat.limitUnknown";
+export function stopOf(status: string, error: string | null): { key: StopKey; at?: string } | null {
+  if (status === "limit") {
+    const at = limitResetsAt(error);
+    return at === null ? { key: "chat.limitUnknown" } : { key: limitLikely(error) ? "chat.limitLikely" : "chat.limit", at };
+  }
+  if (status === "failed") return { key: error === ACCOUNT_NOT_RESPONDING ? "chat.notResponding" : "chat.failed" };
+  if (status === "overloaded" || status === "budget" || status === "expired") return { key: `chat.${status}` };
+  return null;
+}
+
+/** D-782: what goes back into the box when a new conversation starts from an ended one — the person's last message */
+export function carryText(turns: readonly { kind: string; text?: string }[]): string {
+  const last = [...turns].reverse().find((x) => x.kind === "human" && typeof x.text === "string");
+  return last?.text?.trim() ?? "";
+}
+
+/** D-783: the page's list is built on the server; it is read again when a new conversation appears (it was missing until
+ * the page was opened again) or when an answer ends (its row stops saying "answering"). Emptying the thread does not. */
+export function listStale(prev: { id: string; status: ConversationStatus } | null, next: { id: string; status: ConversationStatus } | null): boolean {
+  if (next === null) return false;
+  if (prev === null || prev.id !== next.id) return true;
+  return isAnswering(prev.status) && !isAnswering(next.status);
 }

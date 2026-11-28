@@ -118,6 +118,22 @@ describe("the conversation in the web (D-531)", () => {
     expect((await conversationFeed(db, U.viewer, DEMO_ORG_ID, id, -1))?.conversation).toMatchObject({ status: "limit", error: "subscription_limit resets 2026-11-26T09:00:00.000Z" });
     expect((await retryConversation(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { agent: "claude", model: "claude-haiku-5-5" } })).status).toBe(200);
   });
+  it("live test 27.11 (D-782): a failed turn does not burn the conversation — a retry or a new message after its time renews it", async () => {
+    const expires = async (cid: string) => (await asService(db, (sql) => sql.query<{ left: number }>("select extract(epoch from expires_at - now())::float8 as left from public.conversations where id = $1", [cid]))).rows[0]?.left ?? 0;
+    const id = String((await sendMessage(db, { uid: U.approver, org: DEMO_ORG_ID, body: msg })).body.id);
+    // failed at 13:21, "Try again" at 15:31: the 2-hour time had passed
+    await asService(db, (sql) => sql.query("update public.conversations set status = 'failed', error = 'account_not_responding', expires_at = now() - interval '10 minutes' where id = $1", [id]));
+    expect((await retryConversation(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { agent: "claude", model: "claude-haiku-5-5" } })).status).toBe(200);
+    expect(await expires(id)).toBeGreaterThan(110 * 60);
+    await asService(db, (sql) => sql.query("update public.conversations set status = 'failed', expires_at = now() - interval '1 minute' where id = $1", [id]));
+    expect((await sendMessage(db, { uid: U.approver, org: DEMO_ORG_ID, body: { ...msg, conversation: id } })).status).toBe(201);
+    expect(await expires(id)).toBeGreaterThan(110 * 60);
+    // an answered conversation keeps its own time: only a failed turn renews it
+    const ok = String((await sendMessage(db, { uid: U.approver, org: DEMO_ORG_ID, body: msg })).body.id);
+    await asService(db, (sql) => sql.query("update public.conversations set status = 'idle', expires_at = now() + interval '5 minutes' where id = $1", [ok]));
+    expect((await sendMessage(db, { uid: U.approver, org: DEMO_ORG_ID, body: { ...msg, conversation: ok } })).status).toBe(201);
+    expect(await expires(ok)).toBeLessThan(6 * 60);
+  });
   it("the routes: CSRF and origin guarded posts, an SSE feed that closes once the answer is in", async () => {
     const r = await postConversation(post("/api/conversations", msg), deps);
     expect(r.status).toBe(201);

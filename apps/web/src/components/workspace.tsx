@@ -13,12 +13,12 @@ import { cleanTitle } from "../lib/task-groups";
 import { AgentNames, whenShort } from "./agent-names";
 import { InterviewStep } from "./interview-step";
 import { openQuestions } from "../lib/interview";
-import { NEW_PROJECT, boxRepo, canStartWork, projectChoices, sendsOnEnter, shouldBring, withAdded } from "../lib/chat";
+import { NEW_PROJECT, boxRepo, canStartWork, carryText, listStale, projectChoices, sendsOnEnter, shouldBring, withAdded } from "../lib/chat";
 import { byProject } from "../lib/task-list";
 import { AddProject } from "./local-access";
 import type { AddedProject } from "./add-project-form";
 import { isAnswering } from "../lib/conversation-types";
-import type { ConversationFeed } from "../lib/conversation-types";
+import type { ConversationFeed, ConversationRow } from "../lib/conversation-types";
 import { BringReply } from "@mandat/contract";
 import type { HomeBrief, HomeQueue } from "../lib/home";
 import { composerHeight } from "../lib/side-pane";
@@ -314,10 +314,20 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
     void bring();
     // bring() reads the open conversation; the job's own fields decide when
   }, [bringAfter, jobNow?.id, jobNow?.status, jobNow?.merged_sha]);
+  // D-782: a new conversation from an ended one keeps what the person last wrote in the box
   const fresh = () => {
+    const said = chat ? carryText(chat.turns) : "";
     reset();
+    if (said !== "" && text.trim() === "") setText(said);
     window.history.replaceState(null, "", "/");
   };
+  // D-783: the list on the left is the server's; read it again when a conversation appears or its answer ends
+  const seen = useRef<{ id: string; status: ConversationRow["status"] } | null>(chat ? { id: chat.row.id, status: chat.row.status } : null);
+  useEffect(() => {
+    const next = chat ? { id: chat.row.id, status: chat.row.status } : null;
+    if (listStale(seen.current, next)) router.refresh();
+    seen.current = next;
+  }, [chat?.row.id, chat?.row.status]);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (text.trim() === "") return setError(t("ws.ask"));

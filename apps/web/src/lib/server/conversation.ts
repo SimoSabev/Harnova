@@ -26,6 +26,9 @@ const TS = (c: string) => `to_char(${c} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:M
 const COLS = "c.id, c.agent, c.model, c.phase, c.status, c.usd::float8 as usd, c.budget_usd::float8 as budget_usd, c.error, c.task_id, c.repo_id::text as repo, c.profile, c.unknown_axes, c.spec_hash, c.spec_ready, c.approved_spec_hash, c.purpose, (c.purpose = 'project' and c.project_brief_hash is not null and exists (select 1 from public.repos r where r.id = c.repo_id and r.brief_hash = c.project_brief_hash and r.brief_approved_at is not null)) as project_approved";
 /** a stop the person cannot send past: a new conversation starts instead */
 const ENDED = ["budget", "expired"];
+/** D-782 (live test 27.11.2026): a failed turn does not burn the conversation — the next try gets the full time again
+ * (the budget still caps what it spends); an answered conversation keeps its own expiry */
+const RENEW = `expires_at = case when status in ('failed', 'overloaded', 'limit') then greatest(expires_at, now() + make_interval(mins => ${CHAT_MINUTES})) else expires_at end`;
 
 interface Owned { status: string; phase: string; org: string }
 async function owned(db: Db, id: string, org: string): Promise<Owned | null> {
@@ -87,7 +90,7 @@ export async function sendMessage(db: Db, o: { uid: string; org: string; body: u
   const cid = id;
   await asService(db, async (sql) => {
     await sql.query("insert into public.conversation_turns (org_id, conversation_id, seq, kind, data) values ($1::uuid, $2, $3, 'human', $4::jsonb)", [o.org, cid, seq, JSON.stringify({ text: m.text })]);
-    await sql.query("update public.conversations set agent = $2, model = $3, status = 'queued', error = null, updated_at = now() where id = $1", [cid, m.agent, m.model ?? null]);
+    await sql.query(`update public.conversations set agent = $2, model = $3, status = 'queued', error = null, ${RENEW}, updated_at = now() where id = $1`, [cid, m.agent, m.model ?? null]);
   });
   return { status: 201, body: { id: cid, seq } };
 }
@@ -100,7 +103,7 @@ export async function retryConversation(db: Db, o: { uid: string; org: string; i
   const c = await owned(db, o.id, o.org);
   if (!c) return err(404, "unknown_conversation");
   if (c.phase !== "conversation" || !["overloaded", "failed", "limit"].includes(c.status)) return err(409, "not_retryable");
-  await asService(db, (sql) => sql.query("update public.conversations set agent = $2, model = $3, status = 'queued', error = null, updated_at = now() where id = $1", [o.id, b.data.agent, b.data.model ?? null]));
+  await asService(db, (sql) => sql.query(`update public.conversations set agent = $2, model = $3, status = 'queued', error = null, ${RENEW}, updated_at = now() where id = $1`, [o.id, b.data.agent, b.data.model ?? null]));
   return { status: 200, body: { id: o.id } };
 }
 
