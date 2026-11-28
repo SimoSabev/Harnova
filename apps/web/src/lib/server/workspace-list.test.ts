@@ -74,3 +74,20 @@ describe("sessions and sub-sessions (D-633)", () => {
     expect(rows.some((r) => r.id === "t_cmp_wjob")).toBe(false);
   });
 });
+
+// Live test 28.11.2026: a conversation that started one task (phase "work", no job) linked to /?chat=…, which the
+// page does not show (showChat), so the row opened the start page. Its row opens the task and is marked when open.
+describe("a conversation that started one task", () => {
+  it("its row is the task: /?task=…, once, with the conversation's project", async () => {
+    await asService(db, async (sql) => {
+      await sql.query("insert into public.tasks (id, org_id, repo_id, type, agent, text, state) values ('t_wone', $1::uuid, $2::uuid, 'free', 'claude', 'one', 'HELD')", [DEMO_ORG_ID, DEMO_REPO_ID]);
+      await sql.query("insert into public.conversations (id, org_id, repo_id, agent, budget_usd, expires_at, status, phase, task_id, created_by) values ('c_wone', $1::uuid, $2::uuid, 'claude', 0.5, now() + interval '1 hour', 'idle', 'work', 't_wone', $3::uuid)", [DEMO_ORG_ID, DEMO_REPO_ID, DEMO_OWNER_ID]);
+    });
+    const rows = await workspaceList(db, DEMO_OWNER_ID, DEMO_ORG_ID, translator("en"));
+    const mine = rows.filter((r) => r.id === "t_wone" || r.id === "c_wone");
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ id: "t_wone", href: "/?task=t_wone", project: DEMO_REPO_ID });
+    // a session with a job still opens its conversation (the job card is there)
+    expect(rows.find((r) => r.id === "c_wjob")?.href).toBe("/?chat=c_wjob");
+  });
+});

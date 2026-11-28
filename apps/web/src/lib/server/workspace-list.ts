@@ -30,17 +30,19 @@ export async function workspaceList(d: Db, uid: string, org: string, t: T, now: 
     const goal = it.rows.find((r) => r.spec_goal)?.spec_goal;
     const one = it.rows.length === 1 && !newest.internal_role;
     const subs = sessionSubs(it.rows.map((r) => ({ ...sub(r), internal_role: r.internal_role ?? null })), job).map(({ internal_role: _r, ...x }) => x);
+    // live test 28.11: without a job the page does not show the conversation (showChat) — the row opens its newest task
+    const open = job ? { id: it.conversation_id, href: `/?chat=${it.conversation_id}` } : { id: newest.id, href: `/?task=${newest.id}` };
     return {
-      id: it.conversation_id, href: `/?chat=${it.conversation_id}`, text: goal ?? taskTitle(newest, t),
+      ...open, conversation: it.conversation_id, text: goal ?? taskTitle(newest, t),
       tone: st.tone, label: "say" in st ? t(st.say) : st.label, ago: ago(newest.updated_at, now, t.lang),
       ...project(newest.repo_id), ...(one || subs.length === 0 ? {} : { subs }), ...("say" in st && st.say === "task.job.review" ? { review: true } : {}), at: newest.updated_at,
     };
   });
-  const shown = new Set(sessions.map((s) => s.id));
+  const shown = new Set(sessions.map((s) => ("conversation" in s ? s.conversation : s.id)));
   // D-784: each conversation says its real state; only one being answered counts as running
   const convRows = openConversationsToList(convs, shown).map((v) => {
     const st = conversationState(v.purpose, v.status);
     return { id: v.id, href: `/?chat=${v.id}`, text: v.text || t("task.conv.untitled"), tone: st.tone, label: t(st.key), ago: ago(v.updated_at, now, t.lang), ...project(v.repo), at: v.updated_at };
   });
-  return mergeByTime(sessions, convRows).slice(0, 100).map(({ at: _at, ...rest }) => rest);
+  return mergeByTime(sessions, convRows).slice(0, 100).map(({ at: _at, conversation: _c, ...rest }: WsTask & { at: string; conversation?: string }) => rest);
 }
