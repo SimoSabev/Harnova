@@ -67,6 +67,16 @@ describe("accounts out of their limit (D-612)", () => {
     });
     expect(await accountLimits(db, DEMO_ORG_ID, Date.parse("2026-11-26T08:00:00.000Z"))).toMatchObject({ "claude@work": "2099-02-01T09:00:00.000Z" });
   });
+  // live test 28.11.2026: the account's week was at 100% in its reported windows (D-647), but its conversation went on
+  // with another account, so no row said "limit" — the new task box offered the spent account first and unmarked
+  it("an account whose last reported week is spent is limited until that window resets, as the worker knows it (D-780)", async () => {
+    const { accountLimits } = await import("./conversation");
+    await asService(db, async (sql) => {
+      const text = JSON.stringify({ agent: "claude@week", at: "2026-11-26T07:00:00.000Z", windows: [{ id: "five_hour", used: 0.2, status: null, minutes: 300, resets_at: "2026-11-26T10:00:00.000Z" }, { id: "seven_day", used: 1, status: null, minutes: 10080, resets_at: "2099-03-01T09:00:00.000Z" }] });
+      await sql.query("select private.ledger_append($1::uuid, 'limit_windows', null, $2, $3)", [DEMO_ORG_ID, text, sha256Tag(text)]);
+    });
+    expect(await accountLimits(db, DEMO_ORG_ID, Date.parse("2026-11-26T08:00:00.000Z"))).toMatchObject({ "claude@week": "2099-03-01T09:00:00.000Z" });
+  });
 });
 
 describe("the conversation in the web (D-531)", () => {
