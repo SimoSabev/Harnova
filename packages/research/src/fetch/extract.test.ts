@@ -45,3 +45,40 @@ describe("extracting the main text of a page", () => {
     expect(extractText("\n# Title here\nbody").title).toBe("Title here");
   });
 });
+
+// a Wikipedia article as en.wikipedia.org serves it (trimmed): the JSON-LD's datePublished is the day the article was
+// created, dateModified its last edit; the footer says the same last edit in words
+const wikiPage = (ld: string) => `<!DOCTYPE html><html class="client-nojs" lang="en" dir="ltr"><head><meta charset="UTF-8">
+<title>Node.js - Wikipedia</title><meta name="generator" content="MediaWiki 1.46.0-wmf.3">
+<meta property="og:title" content="Node.js - Wikipedia"><meta property="og:type" content="website">
+<link rel="canonical" href="https://en.wikipedia.org/wiki/Node.js">
+<script type="application/ld+json">${ld}</script></head><body>
+<main id="content"><h1 id="firstHeading">Node.js</h1><div id="mw-content-text"><div class="mw-parser-output">
+<p><b>Node.js</b> is a cross-platform, open-source JavaScript runtime environment that can run on Windows, Linux, Unix, macOS, and more. Node.js runs on the V8 JavaScript engine, and executes JavaScript code outside a web browser.</p>
+<p>Node.js lets developers use JavaScript to write command line tools and server-side scripting. Version 24 became the active long-term support release in October 2025, and its releases follow a fixed schedule.</p>
+</div></div></main>
+<footer><ul><li id="footer-info-lastmod"> This page was last edited on 20 November 2026, at 09:12<span class="anonymous-show">&#160;(UTC)</span>.</li></ul></footer>
+</body></html>`;
+const WIKI_LD = `{"@context":"https:\\/\\/schema.org","@type":"Article","name":"Node.js","url":"https:\\/\\/en.wikipedia.org\\/wiki\\/Node.js","author":{"@type":"Organization","name":"Contributors to Wikimedia projects"},"datePublished":"2009-12-13T19:44:31Z","dateModified":"2026-11-20T09:12:04Z","headline":"JavaScript runtime environment"}`;
+const WIKI_LD_NO_MODIFIED = `{"@context":"https:\\/\\/schema.org","@type":"Article","name":"Node.js","datePublished":"2009-12-13T19:44:31Z","headline":"JavaScript runtime environment"}`;
+
+describe("the date of a wiki page", () => {
+  it("Wikipedia: the last edit (dateModified), not the day the article was created (datePublished)", () => {
+    const e = extractHtml(wikiPage(WIKI_LD), "https://en.wikipedia.org/wiki/Node.js");
+    expect(e.text).toContain("V8 JavaScript engine");
+    expect(e.published).toBe("2026-11-20");
+  });
+  it("Wikipedia without dateModified: no date at all rather than the creation date", () => {
+    expect(extractHtml(wikiPage(WIKI_LD_NO_MODIFIED), "https://bg.wikipedia.org/wiki/Node.js").published).toBeNull();
+    expect(extractHtml(wikiPage(WIKI_LD_NO_MODIFIED), "https://en.m.wikipedia.org/wiki/Node.js").published).toBeNull();
+  });
+  it("the archive's copy of a Wikipedia page (another host): known by MediaWiki's generator tag, the same rule", () => {
+    const archived = "https://web.archive.org/web/20261121000000id_/https://en.wikipedia.org/wiki/Node.js";
+    expect(extractHtml(wikiPage(WIKI_LD), archived).published).toBe("2026-11-20");
+    expect(extractHtml(wikiPage(WIKI_LD_NO_MODIFIED), archived).published).toBeNull();
+  });
+  it("any other page keeps its datePublished from JSON-LD", () => {
+    const blog = `<html><head><title>Release notes</title><script type="application/ld+json">{"@type":"BlogPosting","datePublished":"2025-10-28T08:00:00Z","dateModified":"2026-01-05T08:00:00Z"}</script></head><body><p>x</p></body></html>`;
+    expect(extractHtml(blog, "https://nodejs.org/en/blog/release/v24.11.0").published).toBe("2025-10-28");
+  });
+});
