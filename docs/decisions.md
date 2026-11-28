@@ -7046,3 +7046,86 @@ checked by any test (path:line from → to)“, обяснение и бутон
 src/format.ts:11 (`<` → `<=`). Никой тест не може да го убие, а единственият бутон беше Run again — задънена улица.
 Тестове: core gate-level.test.ts (+2), contract explain.test.ts (+1), worker daemon.test.ts (+4), web status.test.ts (+3).
 Статус: решено от кодера.
+
+## D-792 Часовете на стъпките в Research са местното време на човека (жив тест 28.11.2026)
+Решение: `stepTime(iso, timeZone?)` (lib/research-view.ts) дава ЧЧ:ММ:СС в часовата зона на браузъра. Компонентът
+`StepTime` оставя `<time dateTime=…>` празен при рендера на сървъра и при хидратацията, после браузърът го попълва
+(`useSyncExternalStore`), така че часовата зона на сървъра никога не се показва и няма разминаване при хидратация.
+Свалянето на отчета като HTML остава в UTC (статичен файл без зона на зрителя).
+Защо: списъкът печаташе суровите UTC цифри от записа (`at.slice(11, 19)`), а часовникът на човека е друг.
+Тестове: web research-view.test.ts (+3). Статус: решено от кодера.
+
+## D-793 Датата на страница от уики е последната ѝ редакция, никога създаването ѝ (жив тест 28.11.2026)
+Решение: за страница на MediaWiki (хост от семейството на Wikimedia или `<meta name="generator" content="MediaWiki …">`,
+това покрива и копията в архива) `extractHtml` взима `published` от JSON-LD `dateModified`. Ако го няма, датата е null.
+`datePublished` не се ползва за такива страници. Другите страници не се променят.
+Защо: `datePublished` на Wikipedia е денят на създаване на статията (2009-12-13 за Node.js), а отчетът реши, че
+източникът е по-стар от изданието, което описва. Липсваща дата е по-добре от подвеждаща.
+Тестове: research extract.test.ts (+4). Статус: решено от кодера.
+
+## D-794 На macOS харнесът тече с Electron Helper, не с двоичния файл на приложението (жив тест 28.11.2026)
+Решение: `nodeExec` (apps/desktop/src/harness-launch.ts) на darwin дава `Contents/Frameworks/<Name> Helper.app/Contents/MacOS/<Name> Helper`,
+ако съществува (main подава `existsSync`), иначе `execPath`. Windows и Linux не се променят. Помощникът е отделен пакет
+(`org.mandat.harness.helper`, LSUIElement), затова next-server вече не е второ приложение. Децата на CLI наследяват
+помощника през `process.execPath`. В dev режим (Electron.app) е същото.
+Защо: `quit app "Harnova"` и `open` връщаха −600, докато приложението работи. Node (libuv) записва процес с
+`process.title` в LaunchServices като приложение на пакета, в който е двоичният му файл. next-server слага заглавие, а
+харнесът се пускаше с `Harnova.app/Contents/MacOS/Harnova` (ELECTRON_RUN_AS_NODE=1). Така LaunchServices виждаше втори
+„Harnova“ (`org.mandat.harness`, Foreground, без прозоречен сървър) и Apple Events отиваха към него. Доказано с
+`lsappinfo list` (next-server с bundleID org.mandat.harness) и с опит в тестов пакет. Не са причина: Info.plist,
+подписът, карантината, заключването за една инстанция.
+Последствие: ако се включи hardened runtime, помощникът иска `entitlementsInherit` с allow-jit. На тази машина
+`/Applications/Harness.app` (преди D-596) и `Harnova.app.old` са със същия bundle id и могат да се махнат
+(`lsregister -u`, после в кошчето).
+Източници: libuv src/unix/darwin-proctitle.c (заглавието на процеса → LaunchServices); Electron „ELECTRON_RUN_AS_NODE“,
+https://www.electronjs.org/docs/latest/api/environment-variables (28.11.2026); проверено на тази машина с `lsappinfo`,
+`osascript` и `Harnova Helper` от инсталираното приложение.
+Тестове: desktop harness-launch.test.ts (+4). Статус: решено от кодера.
+
+## D-795 Чатът знае думите на самия продукт: кратък речник в системния промпт (жив тест 28.11.2026)
+Решение: `HARNOVA_GLOSSARY` (apps/worker/src/online/conversation.ts) е в двата промпта на разговора (`CHAT_SYSTEM` и
+`PROJECT_SYSTEM`): какво прави Harnova (агент в пясъчник без ключове, независима проверка, дневник с хешове), VERIFIED,
+UNKNOWN („Could not be checked“: нищо не е паднало, но нещо не е потвърдено; не влиза само, решава човек), FAILED и
+„Passed, with a note“ (UNKNOWN само от оцелели мутанти; редовете се изброяват, едно натискане). Моделът обяснява само
+от тези факти. Речникът е един и същ във всеки ход, затова кешът на промпта не страда. Под 1400 знака.
+Защо: на въпроса „каква е разликата между VERIFIED и UNKNOWN в Harnova?“ чатът каза, че няма информация.
+Тестове: worker conversation.test.ts (+1). Статус: решено от кодера.
+
+## D-796 Одобрена промяна, минала с бележка, казва „одобрена, с бележка“, не „проверена“ (жив тест 28.11.2026)
+Решение: `statusOf` при `approved` и UNKNOWN дава `status.approved.headlineNoted` („Approved by a person, with a note:
+some changed lines are not checked by any test.“). VERIFIED остава „Checked and approved by a person…“.
+Защо: след одобрение по D-791 заглавието твърдеше, че промяната е проверена, а присъдата е UNKNOWN.
+Тестове: web status.test.ts (+1). Статус: решено от кодера.
+
+## D-797 Одобрен проект не казва „провери, преди да одобриш“ (жив тест 28.11.2026)
+Решение: `checkFirst(proposal)` (lib/harness-view.ts) дава бележките и полетата за потвърждение само докато правилата
+чакат одобрение. Страницата на проектите показва жълтата кутия само тогава.
+Защо: на одобрения `local/bakery-shop` кутията „Check before you approve“ стоеше над полета, които Симо вече е потвърдил.
+Тестове: web harness-view.test.ts (+1). Статус: решено от кодера.
+
+## D-798 Списъкът се чете отново при всяка смяна на състоянието на разговора (жив тест 28.11.2026; допълва D-783)
+Решение: `listStale` връща true при всяка смяна на състоянието, освен от едно „отговаря“ в друго (queued → running).
+Краят на разговора се превърта над плаващия бутон на Nova (`pb-16` на нишката).
+Защо: „Try again“ с друг акаунт мина `limit → idle`, без страницата да види „отговаря“, и редът казваше, че акаунтът е
+на лимит, докато страницата не се отвори отново. Бутонът „Bring into my folder“ в края на картата беше под Nova.
+Тестове: web chat.test.ts (+1). Отстъпът е само оформление, без тест. Статус: решено от кодера.
+
+## D-799 Печат без пазена промяна не се слива: „Провери пак“ (жив тест 28.11.2026)
+Решение:
+- Човекът слива само промяната, която картата му показва. `approveJob` отказва 409 `no_change`, когато за текущата
+  крайна проверка няма ред в `job_diffs` или редът е без хеша на присъдата (пазен преди D-708/D-710), и 409
+  `diff_changed`, когато текстът не е съденият. Проверката е преди втория фактор. Над 1 MB (`omitted`) се одобрява както
+  досега (D-708). `changeOf` е общото четене за `jobDiff` и за одобрението.
+- „Провери пак“: `POST /api/conversations/:id/job/recheck` с `seal_hash` (approver+, CSRF/origin), само за запечатана
+  работа, видения печат и само докато промяната липсва (иначе 409 `change_stored`). В една транзакция (worker
+  `recheckJob`) крайната задача става `CREATED` с `attempt+1` и `retry_reason='human'`, работата става `converging`
+  без печат (както restack, D-547), дневникът пази `task_retry` с `reason: "no_change"` и стария печат. Крайната
+  проверка минава отново, пази промяната с хеша и прави нов печат. main не се пипа.
+- Картата взима промяната веднъж (`useChange`) и я подава и на бутона. При `none`/`changed` единственият бутон е
+  „Провери пак“ с причината. Докато промяната се зарежда или не е заредена, бутонът чака. Неуспешно зареждане вече не е
+  „няма промяна“.
+- D-740/D-741 не се променят.
+Защо: картата казваше „No change is stored for this seal“, а „Bring into my folder“ беше активен. Одобрението сливаше
+`seal.result_ref` в main и после внасяше промяната в папката на човека: промяна, която той не е видял.
+Тестове: worker job.test.ts (+1), web conversation.test.ts (+2, 4 съществуващи вече пазят промяна),
+conversation-job.test.ts (+2). Статус: решено от кодера.
