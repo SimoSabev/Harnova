@@ -6842,3 +6842,71 @@ electron-builder 26.17.0 (`APPLE_API_KEY…`, `APPLE_ID…`, `APPLE_KEYCHAIN_PRO
 [НП] Минималният набор entitlements — проверява се с първия нотаризиран билд.
 Защо: критикът: „няма Developer ID / нотаризация“ (D-637). Подписът е на името на Симо и иска неговия акаунт (правило 3).
 Статус: чака Симо (Q-053).
+
+## D-770 Какво пуска тестовият runner на проекта: четене от конфигурацията на base (28.11.2026, находка 1 на живия тест от 27.11)
+Решение: `runnerGlobs(format, read)` (contract `test-discovery.ts`, чиста) чете статично, без да изпълнява, конфигурацията
+на тестовете в дървото на base и дава глобовете, които runner-ът събира, и откъде са прочетени:
+- vitest: `vitest.config.*` (или `vite.config.*` с блок `test`), списъкът `include` от низове; блоковете `coverage`,
+  `typecheck`, `benchmark`, `browser` не се броят (`coverage.include` не е това, което върви); без `include` — подразбирането
+  `**/*.{test,spec}.?(c|m)[jt]s?(x)` (https://vitest.dev/config/include, прочетено 28.11.2026: „resolved relative to the
+  root“). `vitest.workspace.*`, `projects`, `workspace`, `root`, `dir` или списък, който не е от прости низове → null.
+- jest: `jest.config.*` или `package.json#jest`, `testMatch` (водещото `<rootDir>/` се маха); подразбирането
+  `**/__tests__/**/*.?([mc])[jt]s?(x)`, `**/?(*.)+(spec|test).?([mc])[jt]s?(x)` (https://jestjs.io/docs/configuration,
+  прочетено 28.11.2026 — стойността е от резюмето на страницата, не дословно). `testRegex`, `roots`, `rootDir`,
+  `projects`, `preset` → null.
+- pytest: първият от `pytest.ini`, `pyproject.toml` (`[tool.pytest.ini_options]`), `tox.ini`, `setup.cfg` със своя раздел;
+  `python_files` и `testpaths`. [НП] подразбирането `test_*.py`, `*_test.py` е взето от предложението на политиката (D-684);
+  справочникът на pytest не беше дочетен до тази опция (спайк: прочети раздела ini-options на
+  https://docs.pytest.org/en/stable/reference/reference.html).
+- go: `**/*_test.go` (https://pkg.go.dev/cmd/go, раздел „Test packages“, прочетено 28.11.2026, от резюме). cargo и
+  `node --test`: null (целите на cargo и подразбирането на node не се четат тук).
+Хостът чете само тези имена от base (`runnerGlobsOf` във verify): без symlink, до 64 KiB, както go.mod (D-680).
+Глобовете НЕ се пазят в `.mandat.yml` или в профила: изчисляват се при всеки прогон от base.
+Защо: на живия тест писателят сложи верен тест в `src/format.test.ts`, а vitest на проекта пуска само
+`tests/**/*.spec.ts`; `test_globs` на политиката (`tests/**`, `**/*.test.ts`…) е по-широк от това, което runner-ът
+открива. Копие в политиката или профила остарява, щом някой смени vitest.config, а вече одобрените проекти (bakery-shop)
+нямат такова поле и щяха да чакат ново свързване. Източникът на истината е конфигурацията на base, а тя е под D3 (промяна
+в нея прави присъдата UNKNOWN), така че писателят не може да я пренапише в своя полза. При съмнение отговорът е null:
+тогава никой текст не казва грешно място, а D2:not_run (D-771) работи само от отчета.
+Тестове: contract test-discovery.test.ts (10), verify runner-globs.test.ts (4). Статус: решено от кодера.
+
+## D-771 D2:not_run — тестов файл на промяната, който runner-ът не пуска (28.11.2026)
+Решение: нов клас на D2 след `skipped` и преди `exit_mismatch`. Кандидати (verify, `changedTestCandidates`): файлове на
+промяната (A, M или R, не двоични) в `test_globs` на политиката, които декларират поне един тест (JS/TS: статичният брой
+на test-ast ≠ 0, генерирани тестове също; Python: `def test…`/`class Test…`), само за отчети, чиито id започват с
+тестовия файл (vitest, jest, node --test, pytest; Go и cargo именуват пакет/цел — без кандидати). Файл, от чийто тестове
+нито един не е в отчета на B → находка. Изключения: файл, който глобовете на runner-а покриват (липсата му значи, че не
+се е заредил — това казват D1 и изходът); при неизвестни глобове — само при зелен B. id-то е
+`<файл> | runs: <до 4 глоба>`; изречението (explain, en/bg): „src/format.test.ts is not run by the project's test runner
+(it runs: tests/**/*.spec.ts). Move the test to a place the runner finds.“
+Ниво: нов файл → **fail**; променен съществуващ → **unknown**. `may_change_tests` не го смекчава.
+Защо fail за нов файл: това е грешка в самата промяна (тестът ѝ не върви, а изглежда като покритие), поправима
+механично; FAILED пуска сам повторен опит (D-521 никога не решава UNKNOWN), а с UNKNOWN на живия тест човек трябваше да
+натисне „Run again“ и сам да напише къде е тестът. Fail никога не дава лъжливо VERIFIED (FAILED е по-строго от UNKNOWN).
+Защо unknown за стар файл: той може да е на друг инструмент (e2e, Playwright), който Мандат не пуска; промяната в него не
+е доказателство, но не е и грешка на писателя.
+Граница: нов e2e тест в `test_globs`, който се пуска от друг инструмент, ще падне като FAILED; поправката е `test_globs`
+на политиката да не включва e2e. Docker интеграционен тест на verifyTrees с този клас не е добавен (само единични).
+Тестове: core d2-not-run.test.ts (6), contract explain.test.ts (+1). Статус: решено от кодера.
+
+## D-772 Писателят, брифът и екранът знаят къде отиват тестовете (28.11.2026)
+Решение:
+- Инструкциите от профила (`instructions`, раздел „Running the checks“, D-707; без команди — раздел „Tests“) получават
+  `CompileCtx.testRunner` (run.ts го чете от base, D-770) и казват: „New test files go where the project's test runner
+  finds them: `tests/**/*.spec.ts` (e.g. `tests/example.spec.ts`). A test file outside these patterns never runs, and
+  Mandat's check fails the change.“ И за писателя на оракула: неговата задача вече иска `__hidden__` в директория, която
+  runner-ът открива (oracle.ts) — редът е същото правило с точните глобове. Неизвестни глобове → няма ред.
+- `CHAT_SYSTEM` на разговора: брифът или спецификацията, които назовават нов тестов файл, първо четат тестовата
+  конфигурация (include / testMatch / testpaths, python_files) и дават път, който тя събира. Статичен ред, без нов вход в
+  разговора (друга сесия работи по надеждността му).
+- Бележката на повторния опит (self-finish, D-521/D-711): `proposalFor` има правило за `D2:not_run` преди D11 („Your test
+  `src/format.test.ts` is not run by the project's test runner (it runs: `tests/**/*.spec.ts`). Move it where the runner
+  finds it, e.g. `tests/format.spec.ts`…“); бележката на единица на работа и ръката с един агент го добавят на нов ред.
+- Екранът (`live-task`): при `D2:not_run` изречението на оцелелите мутанти („Добави тест…“) не се показва до него
+  (`shownCauses`): мутантите оцеляват, защото тестът не върви, а не защото липсва. Редът в списъка на задачите взима
+  първата причина — fail идва преди unknown, така че това е not_run.
+Защо: находка 1 на живия тест: брифът на Harnova сам предложи `src/format.test.ts`, писателят нямаше откъде да знае, а
+екранът каза „тестовете не проверяват промяната. Добави тест“ — грешна причина. С бележка „премести го в
+tests/format.spec.ts“ опит 2 мина VERIFIED за ~1 мин. Мерки 2 и 5 на v1-vision зависят най-много от това.
+Тестове: profile compile.test.ts (+1), worker night-rules.test.ts (+1), self-finish.test.ts (+1), conversation.test.ts (+1),
+web verdict-view.test.ts (+1). Статус: решено от кодера.
