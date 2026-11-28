@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fieldLabel, humanFields, pendingProfile, proposalStatus, sourceLabel } from "./harness-view";
+import { checkFirst, fieldLabel, humanFields, pendingProfile, proposalStatus, sourceLabel } from "./harness-view";
 
 describe("harness view (D-298)", () => {
   it("полетата и източниците с думи; непознатото остава както е", () => {
@@ -27,5 +27,15 @@ describe("the agent profile waiting for approval (live test 17.11.2026, D-539)",
     expect(pendingProfile([v("approved", 2), v("superseded", 1)])).toBeNull();
     expect(pendingProfile([])).toBeNull();
     expect(pendingProfile(undefined)).toBeNull();
+  });
+});
+
+// live test 28.11: an approved project still said "Check before you approve" over the fields the person had confirmed
+describe("checkFirst", () => {
+  const p = (status: string) => ({ status, needs_human: ["ci has no permissions block"], field_sources: { node: "human", install: "lockfile" } });
+  it("lists what to check only while the rules wait for approval", () => {
+    expect(checkFirst(p("proposed"))).toEqual({ notes: ["ci has no permissions block"], fields: ["node"] });
+    expect(checkFirst(p("approved"))).toEqual({ notes: [], fields: [] });
+    expect(checkFirst(null)).toEqual({ notes: [], fields: [] });
   });
 });

@@ -10,7 +10,7 @@ import { Shell } from "../../components/shell";
 import { StatusBadge, btn, card } from "../../components/ui";
 import { rich } from "../../i18n/rich";
 import { getT } from "../../i18n/server";
-import { fieldLabel, humanFields, pendingProfile, proposalStatus, sourceLabel } from "../../lib/harness-view";
+import { checkFirst, fieldLabel, pendingProfile, proposalStatus, sourceLabel } from "../../lib/harness-view";
 import { pageTitle } from "../../lib/inbox";
 import { db } from "../../lib/server/db";
 import { harnessView } from "../../lib/server/harness";
@@ -58,7 +58,8 @@ export default async function HarnessPage() {
       {v.repos.map((r) => {
         const p = r.proposal;
         const st = p ? proposalStatus(p.status, lang) : null;
-        const confirm = p ? humanFields(p.field_sources) : [];
+        const check = checkFirst(p);
+        const confirm = check.fields;
         const waiting = pendingProfile(profiles.get(r.id)?.versions);
         return (
           <section key={r.id} aria-labelledby={`r-${r.id}`} className={`${card} mt-6 p-5`}>
@@ -86,11 +87,11 @@ export default async function HarnessPage() {
             {p ? (
               <>
                 {p.blocked.map((b) => <p key={b} role="alert" className="mt-3 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{t("harness.blocked", { reason: b })}</p>)}
-                {(p.needs_human.length > 0 || confirm.length > 0) && (
+                {(check.notes.length > 0 || confirm.length > 0) && (
                   <div className="mt-3 rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">
                     <p className="font-medium">{t("harness.checkFirst")}</p>
                     <ul className="mt-1 list-disc pl-5">
-                      {p.needs_human.map((n) => <li key={n}>{n}</li>)}
+                      {check.notes.map((n) => <li key={n}>{n}</li>)}
                       {confirm.map((k) => <li key={k}>{t("harness.scannerUnsure", { field: fieldLabel(k, lang) })}</li>)}
                     </ul>
                   </div>

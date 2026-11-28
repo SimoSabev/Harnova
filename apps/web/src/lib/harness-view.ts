@@ -26,6 +26,12 @@ export function humanFields(sources: Record<string, string>): string[] {
   return Object.entries(sources).filter(([, s]) => s === "human").map(([k]) => k).sort();
 }
 
+/** live test 28.11: what to check before approving the rules — nothing once they are approved */
+export function checkFirst(p: { status: string; needs_human: readonly string[]; field_sources: Record<string, string> } | null): { notes: string[]; fields: string[] } {
+  if (!p || p.status === "approved") return { notes: [], fields: [] };
+  return { notes: [...p.needs_human], fields: humanFields(p.field_sources) };
+}
+
 /** D-539: the newest profile version waits for the owner → its number (tasks stop as harness_unapproved until then) */
 export function pendingProfile(versions: readonly { status: string; version: number }[] | undefined): number | null {
   const top = versions?.[0];
