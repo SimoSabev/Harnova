@@ -2,7 +2,7 @@ import { AGENT_CLIS, KEY_CLIS } from "./agent-cli.js";
 import { describe, expect, it } from "vitest";
 import {
   AddConnectionBody, Connection, ConnectionId, ConnectionsReply, ModelId, PROVIDERS, Preferences, ProxyUpstream, agentOf, connectionLabel, formatAgentRef, parseAgentRef,
-  priceOf, providerInfo, upstreamUrl,
+  connectionAuth, keyIsOptional, priceOf, providerInfo, upstreamUrl,
 } from "./connections.js";
 
 // D-392: one "connection" per way of reaching a model — a subscription, an API key, a local server or another endpoint
@@ -68,6 +68,26 @@ describe("connections: ids, models, addresses (D-392)", () => {
   it("Preferences: the default agent and model of the task box", () => {
     expect(Preferences.parse({}).defaultAgent).toBeNull();
     expect(Preferences.safeParse({ defaultAgent: "claude+deepseek", defaultModel: "deepseek-v4-pro" }).success).toBe(true);
+  });
+});
+
+// D-803: llama.cpp's llama-server on this computer (the GGUF models Ollama cannot run, e.g. Qwen3.6): a local server, $0,
+// ladder level 1; its key is optional — a bare server takes none, a shared one (Hermes Agent's) has its own --api-key
+describe("llama.cpp provider (D-803)", () => {
+  it("local, Claude Code over /v1/messages, port 8080 by default, a Bearer key only when the person gives one", () => {
+    expect(PROVIDERS.llamacpp).toMatchObject({ kind: "local", group: "local", agent: "claude", wire: "anthropic", baseUrl: "http://127.0.0.1:8080", auth: "bearer", keyPage: null });
+    expect(PROVIDERS.llamacpp.docs).toMatch(/^https:\/\/github\.com\/ggml-org\/llama\.cpp/);
+    expect(priceOf("llamacpp", "qwen3.6-35b-a3b")).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+    expect(keyIsOptional("llamacpp")).toBe(true);
+    for (const id of ["ollama", "lmstudio", "deepseek", "anthropic", "custom"] as const) expect(keyIsOptional(id)).toBe(false);
+  });
+  it("AddConnectionBody: with or without a key; connectionAuth drops the header when none is saved", () => {
+    expect(AddConnectionBody.safeParse({ provider: "llamacpp", models: ["qwen3.6-35b-a3b"] }).success).toBe(true);
+    expect(AddConnectionBody.safeParse({ provider: "llamacpp", key: KEY, baseUrl: "http://127.0.0.1:18434", models: ["Qwen3.6-35B-A3B-UD-Q4_K_M"] }).success).toBe(true);
+    expect(connectionAuth("llamacpp", false)).toBe("none");
+    expect(connectionAuth("llamacpp", true)).toBe("bearer");
+    expect(connectionAuth("ollama", false)).toBe("none");
+    expect(connectionAuth("deepseek", false)).toBe("x-api-key");
   });
 });
 
