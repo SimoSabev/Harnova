@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterVerdict, nightReport, proposalFor, unsolvable, whatStopped } from "./night-rules.js";
+import { afterVerdict, nightReport, notRunNote, proposalFor, unsolvable, whatStopped } from "./night-rules.js";
 
 // v5 E9а (2.4 / D-320): the night shift never stops on one task — a verdict decides retry, park or done; a park carries
 // a question in human words with a deterministic proposal; only the budget or a security incident stops the shift.
@@ -33,6 +33,14 @@ describe("night rules (E9а)", () => {
     expect(proposalFor(["D10:lock_missing:left-pad"])).toContain("left-pad");
     expect(proposalFor(["INFRA:INSTALL_BASE:-"])).toContain("mandat doctor");
     expect(proposalFor(["something:new"])).toBe("Read the verdict on the card and decide; Mandat has no rule for this reason yet.");
+  });
+
+  it("D-770: a test file the runner never collects → move it where the runner finds it, before the mutants' 'add a test'", () => {
+    const live = ["D2:not_run:src/format.test.ts | runs: tests/**/*.spec.ts", "D11:survived:src/format.ts:3"];
+    expect(proposalFor(live)).toBe("Your test `src/format.test.ts` is not run by the project's test runner (it runs: `tests/**/*.spec.ts`). Move it where the runner finds it, e.g. `tests/format.spec.ts`; a test file outside these patterns never runs.");
+    expect(proposalFor([...live].reverse())).toMatch(/^Your test `src\/format\.test\.ts`/);
+    expect(notRunNote(["D2:not_run:src/a.test.ts"])).toBe("Your test `src/a.test.ts` is not run by the project's test runner. Move it where the runner finds it (see its test config); a test file outside it never runs.");
+    expect(notRunNote(["D11:survived:src/format.ts:3"])).toBeNull();
   });
 
   it("какво спря — с човешки думи, причините в code span, ≤ 1000 знака", () => {

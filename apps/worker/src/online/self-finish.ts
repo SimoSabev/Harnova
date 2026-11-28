@@ -6,7 +6,7 @@ import type { VerdictResult } from "@mandat/contract";
 import { unitRetryNote } from "@mandat/contract";
 import { inTransaction } from "./db.js";
 import type { Db } from "./db.js";
-import { proposalFor, whatStopped } from "./night-rules.js";
+import { notRunNote, proposalFor, whatStopped } from "./night-rules.js";
 
 // Round 1, feature 1 „Сам довършва“ (D-521): the daytime tick (beside the night tick) that applies core's nextMove to
 // HELD and BLOCKED tasks. A retry is a new attempt with Mandat's own note (task_activities kind 'self', read by the
@@ -68,10 +68,13 @@ export async function selfFinishTick(db: Db, o: { now: Date }): Promise<SelfFini
     const titled = m.why === "failed" && (t.job_id !== null || t.kind === "compare");
     const d5 = titled ? await lastD5(db, t.id, t.attempt) : [];
     const compare = t.kind === "compare" && titled ? failingCriteria(d5) : [];
+    // D-770: a unit's own test that the runner never collects is said too (the plain note says it through proposalFor)
+    const notRun = m.why === "failed" ? notRunNote(reasons) : null;
+    const plus = (x: string) => (notRun === null ? x : `${x}\n${notRun}`);
     const note = t.job_id !== null && m.why === "failed"
-      ? unitRetryNote(t.attempt + 1, failing, failingTitles(d5, await unitCriteria(db, t.id)))
+      ? plus(unitRetryNote(t.attempt + 1, failing, failingTitles(d5, await unitCriteria(db, t.id))))
       : compare.length > 0
-      ? unitRetryNote(t.attempt + 1, compare, failingTitles(d5, compare))
+      ? plus(unitRetryNote(t.attempt + 1, compare, failingTitles(d5, compare)))
       : m.why === "failed"
       ? `${whatStopped({ result: "FAILED", reasons }, t.attempt)}. ${proposalFor(reasons)}`
       : `Mandat started attempt ${t.attempt + 1} by itself: the last one waited on ${m.why}.`;
