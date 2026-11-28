@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { HarnessProfile, JOB_TEXT_MAX, NightRules, ORACLE_GLOB, ORACLE_MIN_KILL, agentFailedReason, effectiveLevel, frameUntrusted, hashJcs, parseMandatYml, profileHash, repoConfigFromPolicy, sealContract, taskTypeOf } from "@mandat/contract";
 import type { ChannelRef, Contract, MandatPolicy, Sha256, TaskType, Verdict } from "@mandat/contract";
-import { autoApply, decideDelivery, diffStat, ladderStepFor } from "@mandat/core";
+import { autoApply, decideDelivery, diffStat, ladderStepFor, notedUnknown } from "@mandat/core";
 import { nextCooldownS, onLimit, selectChannel } from "@mandat/channels";
 import { learnedQuality } from "@mandat/learn";
 import { FAKE_CODEX_SCENARIOS } from "@mandat/agents";
@@ -627,7 +627,10 @@ export async function processTask(d: DaemonDeps, taskId: string): Promise<{ stat
   const lvl = effectiveLevel({ ladder: ladder.level, riskCap: contract.risk_cap, result: v.result, mode: "full", levelCap: 3, rulesetStrict: t.ruleset_strict, d7: "pass" });
   const diffFile = out.runDir ? path.join(out.runDir, "export", "diff.patch") : null;
   const diffPatch = diffFile && existsSync(diffFile) ? readFileSync(diffFile) : Buffer.alloc(0);
-  let action = decideDelivery({ result: v.result, effectiveLevel: lvl.level, mode: "full", origin: "mandat" });
+  // D-791: a local project's UNKNOWN that only surviving mutants leave open passed with a note — a branch in the mirror
+  // for a person to approve with one tap (D-740 for a single task); never merged by itself (autoApply stays VERIFIED-only)
+  const noted = t.provider === "local" && notedUnknown(v);
+  let action = decideDelivery({ result: v.result, effectiveLevel: lvl.level, mode: "full", origin: "mandat", noted });
   // E9а: at night only what the shift allows merges by itself (level ≥ min_level, changed lines ≤ max_lines); the rest waits
   if (night && action.kind === "pr_then_auto_merge" && (lvl.level < night.auto_merge.min_level || patchLines(diffPatch) > night.auto_merge.max_lines)) action = { kind: "draft_pr" };
   // D-367 (Симо: „питай ме само ако е абсолютно нужно“): a verified safe change in a local project goes into main by
@@ -664,7 +667,7 @@ export async function processTask(d: DaemonDeps, taskId: string): Promise<{ stat
     await appendLedgerOnline(tx, { org_id: t.org_id, kind: "gated", task_id: t.id, payload: { action: action.kind, level: lvl.level, reasons: lvl.reasons, auto_apply: willAuto, ...(needsHuman && askWhy.length > 0 ? { ask: askWhy } : {}) } });
     if (t.provider === "local" && needsHuman && askWhy.length > 0) await tx.query("insert into public.task_activities (org_id, task_id, kind, text) values ($1::uuid, $2, 'needs_you', $3)", [t.org_id, t.id, askWhy.join(", ").slice(0, 500)]);
     const state = v.result === "FAILED" ? "BLOCKED" : willAuto || action.kind === "pr_then_auto_merge" ? "GATED" : "HELD";
-    const wait = v.result === "FAILED" ? "failed" : willAuto ? null : action.kind === "hold" ? action.wait_reason : action.kind === "pr_then_auto_merge" ? null : "approval";
+    const wait = v.result === "FAILED" ? "failed" : willAuto ? null : action.kind === "hold" ? action.wait_reason : action.kind === "pr_then_auto_merge" ? null : noted ? "noted" : "approval";
     seq = await setState(tx, t, state, { wait_reason: wait, usd, minutes, effective_level: lvl.level, last_result: v.result });
     return csId;
   });
@@ -712,10 +715,11 @@ export async function processTask(d: DaemonDeps, taskId: string): Promise<{ stat
       return { state: "HELD", verdict: v };
     }
   }
-  // E8g (D-356, AC-9.3): a local project gets the verified change as a branch in Mandat's mirror (`mandat apply` brings it in)
+  // E8g (D-356, AC-9.3): a local project gets the verified change as a branch in Mandat's mirror (`mandat apply` brings it in);
+  // D-791: so does a change that passed with a note, which only a person's approval brings into main
   let applied: { from: string; to: string } | null = null;
   let applyFail = "no_branch";
-  if (t.provider === "local" && v.result === "VERIFIED" && diffPatch.length > 0) {
+  if (t.provider === "local" && (v.result === "VERIFIED" || noted) && diffPatch.length > 0) {
     // D-661: signed with the harness SSH key (outside the sandbox); MANDAT_SIGN_COMMITS=0 or no ssh-keygen → unsigned
     const lb = await deliverLocal({ mirror, taskId: t.id, attempt: t.attempt, baseSha: v.base_sha, patch: diffPatch, signingKey: await commitSigningKey(d.home, process.env), message: commitMessage({ type: t.type, text: t.text, taskId: t.id, verdict: v, ledgerSeq: out.ledger?.to ?? null }) }).catch(() => null);
     if (lb?.ok) {
