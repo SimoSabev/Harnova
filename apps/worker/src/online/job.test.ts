@@ -13,7 +13,8 @@ import { repoRoot } from "../testing.js";
 import { DEMO_ORG_ID, DEMO_REPO_ID, seedMinimal } from "./seed.js";
 import { runDaemonOnce } from "./daemon.js";
 import type { DaemonDeps } from "./daemon.js";
-import { jobTick } from "./job.js";
+import { jobTick, recheckJob } from "./job.js";
+import { inTransaction } from "./db.js";
 import { compareReport, startSingleArm } from "./compare.js";
 import type { JobDeps } from "./job.js";
 import { selfFinishTick } from "./self-finish.js";
@@ -258,6 +259,42 @@ describe("units, final check, seal and delivery (D-535)", () => {
     expect((await jobTick(s.jd)).merged).toEqual(["j_t1"]);
     expect(s.git("rev-parse", "main")).toBe(j.head_sha);
   });
+  it("a seal whose change is not stored is checked again on a person's word: the final check runs once more, keeps its change and seals anew; main stays", async () => {
+    const s = await setup({ plans: [GOOD_PLAN], outcome: (c) => ({ result: "VERIFIED", notes: handoff(`did ${c.task_id}`) }) });
+    await jobTick(s.jd); // plan
+    for (let k = 0; k < 2; k++) {
+      await jobTick(s.jd);
+      await runDaemonOnce(s.deps);
+    }
+    await jobTick(s.jd); // final
+    await runDaemonOnce(s.deps);
+    await jobTick(s.jd); // seal
+    const first = await s.job();
+    const fin = first.final_task_id!;
+    // sealed before Harnova kept a job's change (D-708): nothing to show the person, so nothing they could have seen
+    await s.db.query("delete from public.job_diffs where task_id = $1", [fin]);
+    const by = "00000000-0000-4000-8000-00000000abcd";
+    const once = (seal: string) => inTransaction(s.db, (tx) => recheckJob(tx, { id: "j_t1", org_id: DEMO_ORG_ID, seal_hash: seal, by }));
+    expect(await once(`sha256:${"0".repeat(64)}`)).toBeNull();
+    expect(await once(first.seal_hash!)).toEqual({ task: fin, attempt: 2 });
+    expect(await once(first.seal_hash!)).toBeNull();
+    expect(await s.job()).toMatchObject({ status: "converging", seal: null, seal_hash: null, final_task_id: fin });
+    expect((await s.db.query("select state, attempt, retry_reason from public.tasks where id = $1", [fin])).rows).toEqual([{ state: "CREATED", attempt: 2, retry_reason: "human" }]);
+    expect((await s.ledger("task_retry")).at(-1)).toEqual({ job: "j_t1", attempt: 2, by, reason: "no_change", old_seal: first.seal_hash });
+    const runs = s.runs.length;
+    await jobTick(s.jd); // the job waits for its final check
+    expect((await s.job()).status).toBe("converging");
+    await runDaemonOnce(s.deps);
+    expect(s.runs).toHaveLength(runs + 1);
+    expect(s.runs.at(-1)?.applyFiles?.map((f) => f.path).sort()).toEqual(["unit-1.txt", "unit-2.txt"]);
+    await jobTick(s.jd);
+    const j = await s.job();
+    expect(j).toMatchObject({ status: "sealed", final_task_id: fin, head_sha: first.head_sha });
+    expect(j.seal_hash).not.toBe(first.seal_hash);
+    expect((await s.db.query("select diff_hash from public.job_diffs where task_id = $1", [fin])).rows).toEqual([{ diff_hash: `sha256:${"c".repeat(64)}` }]);
+    expect(s.git("rev-parse", "main")).toBe(s.fx.sha);
+  });
+
   it("a delivered job of an Other profile keeps the profile with a name, once per axes (D-552)", async () => {
     const s = await setup({ plans: [GOOD_PLAN], outcome: (c) => ({ result: "VERIFIED", notes: handoff(`did ${c.task_id}`) }) });
     const axes = { code: "existing", reference: "none", divisible: "no", proof: ["numbers"], risk: { level: "low", outward: false }, size: "m" };
