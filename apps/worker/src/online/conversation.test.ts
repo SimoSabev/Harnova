@@ -10,7 +10,7 @@ import { fakeModel } from "@mandat/research";
 import type { ModelClient, ModelRequest, RouterChannel } from "@mandat/research";
 import { pgliteDb } from "./pglite-db.test-helper.js";
 import { DEMO_OWNER_ID, DEMO_ORG_ID, DEMO_REPO_ID, seedMinimal } from "./seed.js";
-import { CHAT_SYSTEM, MAX_STEPS, PROJECT_SYSTEM, answerTurn, checkAxes, checkSpec, claimConversation, loadTurns, parseReply, processConversation, readReply, reapStaleConversations, runConversationOnce } from "./conversation.js";
+import { CHAT_SYSTEM, HARNOVA_GLOSSARY, MAX_STEPS, PROJECT_SYSTEM, answerTurn, checkAxes, checkSpec, claimConversation, loadTurns, parseReply, processConversation, readReply, reapStaleConversations, runConversationOnce } from "./conversation.js";
 import { unavailableReader } from "./repo-tools.js";
 import type { RepoReader } from "./repo-tools.js";
 import type { ChatDeps, NewTurn } from "./conversation.js";
@@ -42,6 +42,20 @@ describe("one answer (D-531)", () => {
     expect(CHAT_SYSTEM.match(/\{"tool": "/g)).toHaveLength(CHAT_TOOLS.length);
     for (const bad of ["write_file", "run_shell", "fetch_url", "start_task", "approve_spec", "approve"]) expect(readReply(say({ say: "done", call: { tool: bad, path: "x" } }))).toEqual({ say: "done", call: null });
     expect(readReply("just words")).toEqual({ say: "just words", call: null });
+  });
+  it("the system prompts carry a short glossary of Harnova's own words, so the chat can explain them (live test 28.11)", () => {
+    expect(HARNOVA_GLOSSARY.length).toBeLessThan(1400);
+    for (const system of [CHAT_SYSTEM, PROJECT_SYSTEM]) {
+      expect(system).toContain(HARNOVA_GLOSSARY);
+      expect(system).toMatch(/sandbox/);
+      expect(system).toMatch(/ledger/);
+      expect(system).toMatch(/VERIFIED: every check passed/);
+      expect(system).toMatch(/UNKNOWN \(shown as "Could not be checked"\): no check failed, but something could not be confirmed/);
+      expect(system).toMatch(/a changed line that no test checks/);
+      expect(system).toMatch(/FAILED: a check failed; nothing goes in/);
+      expect(system).toMatch(/"Passed, with a note": an UNKNOWN whose only reason is changed lines no test checks/);
+      expect(system).toMatch(/approves with one tap/);
+    }
   });
   it("ask_user: the interview has no cap — 12 questions stay 12 (D-533 supersedes the cut at 3)", async () => {
     const twelve = Array.from({ length: 12 }, (_, i) => `${i + 1}?`);
