@@ -222,12 +222,14 @@ export function shouldBring(pending: string | null, job: { id: string; status: s
 
 /** D-780 (live test 27.11.2026): a conversation's stop and its cause in words — an account that is not answering, a limit
  * the provider said or one that is likely (the account hung while its window was spent), else what is known */
-export type StopKey = "chat.overloaded" | "chat.failed" | "chat.notResponding" | "chat.budget" | "chat.expired" | "chat.limit" | "chat.limitLikely" | "chat.limitUnknown";
+export type StopKey = "chat.overloaded" | "chat.failed" | "chat.modelError" | "chat.notResponding" | "chat.budget" | "chat.expired" | "chat.limit" | "chat.limitLikely" | "chat.limitUnknown";
 export function stopOf(status: string, error: string | null): { key: StopKey; at?: string } | null {
   if (status === "limit") {
     const at = limitResetsAt(error);
     return at === null ? { key: "chat.limitUnknown" } : { key: limitLikely(error) ? "chat.limitLikely" : "chat.limit", at };
   }
+  // D-803: the model's own server failed or did not answer (a local server out of memory, stopped)
+  if (status === "failed" && error !== null && /^model endpoint (answered 5\d\d|unreachable)\b/.test(error)) return { key: "chat.modelError" };
   if (status === "failed") return { key: error === ACCOUNT_NOT_RESPONDING ? "chat.notResponding" : "chat.failed" };
   if (status === "overloaded" || status === "budget" || status === "expired") return { key: `chat.${status}` };
   return null;
