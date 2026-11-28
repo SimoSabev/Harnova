@@ -36,6 +36,15 @@ export function stopCommand(pid: number | undefined, platform: NodeJS.Platform):
   return platform === "win32" && pid !== undefined ? { cmd: "taskkill", args: ["/pid", String(pid), "/T", "/F"] } : null;
 }
 
+/** live test 28.11: a quit (Cmd+Q, the Dock, `quit app`) while the harness runs stops it first; its exit quits the app */
+export function quitStep(s: { running: boolean }): "stop_first" | "quit" {
+  return s.running ? "stop_first" : "quit";
+}
+/** live test 28.11: closing the window keeps the app in the tray, but never cancels a quit */
+export function closeStep(s: { running: boolean; quitting: boolean }): "hide" | "close" {
+  return s.running && !s.quitting ? "hide" : "close";
+}
+
 export function allowedUrl(url: string, base: string): boolean {
   try {
     return new URL(url).origin === new URL(base).origin;

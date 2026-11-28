@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { BrowserWindow, Menu, Notification, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, safeStorage, shell } from "electron";
 import { DESKTOP_UPDATE_SETTINGS_FILE, LocalPath } from "@mandat/contract";
 import type { DesktopCommand } from "@mandat/contract";
-import { childEnv, parseBanner, startFailed, stepOf, stopCommand } from "./banner.js";
+import { childEnv, closeStep, parseBanner, quitStep, startFailed, stepOf, stopCommand } from "./banner.js";
 import type { Banner } from "./banner.js";
 import { commandFor, registerBridge, registerDrop, registerRendererErrors, sendCommand } from "./bridge-main.js";
 import type { DesktopHandlers } from "./bridge-main.js";
@@ -55,6 +55,8 @@ let lang: Lang = "en";
 const t = (key: DesktopKey, params?: Record<string, string | number>) => dt(lang, key, params);
 
 let child: ChildProcess | null = null;
+/** live test 28.11: a quit is under way (Cmd+Q, the Dock, `quit app`, the tray's Stop and quit) */
+let quitting = false;
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let banner: Banner | null = null;
@@ -296,6 +298,7 @@ function stopChild(): void {
 function runAction(action: MenuAction): void {
   if (action === "open") show();
   else if (action === "quit") {
+    quitting = true;
     if (child) stopChild();
     else app.quit();
   } else if (action === "toggle_login") {
@@ -384,7 +387,8 @@ function openWindow(): void {
   win = new BrowserWindow({ width: 1200, height: 820, title: "", icon, webPreferences: secureWebPreferences(path.join(here, "preload.cjs")) });
   lockDown(win);
   win.on("close", (e) => {
-    if (child) {
+    // live test 28.11: never cancels a quit (it used to hide the window and the app stayed in the tray)
+    if (closeStep({ running: child !== null, quitting }) === "hide") {
       e.preventDefault();
       win?.hide(); // keeps running in the tray; "Stop and quit" stops it
     }
@@ -449,7 +453,7 @@ function startHarness(kek: Buffer | null): void {
   });
   child.on("exit", (code) => {
     child = null;
-    if (banner) return app.quit();
+    if (banner || quitting) return app.quit();
     // D-387: it stopped before it opened (Docker gone, a port taken…) — say why and offer to try again, not just quit
     const f = startFailed(errTail, code, lang);
     const opts = { type: "warning" as const, message: f.message, detail: f.detail, buttons: f.buttons, defaultId: f.retry, cancelId: 1 };
@@ -499,9 +503,14 @@ else {
   });
   app.on("activate", show);
   app.on("window-all-closed", () => undefined); // the tray keeps it alive
-  app.on("before-quit", () => {
+  app.on("before-quit", (e) => {
+    quitting = true;
     terms?.closeAll();
-    if (child) stopChild();
+    // live test 28.11: the harness stops first (its web server too); its exit quits the app
+    if (quitStep({ running: child !== null }) === "stop_first") {
+      e.preventDefault();
+      stopChild();
+    }
   });
   app.on("will-quit", () => globalShortcut.unregisterAll());
   void app.whenReady().then(async () => {

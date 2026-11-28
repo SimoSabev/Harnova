@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowedUrl, childEnv, isErrorLine, parseBanner, startFailed, stepOf, stopCommand } from "./banner.js";
+import { allowedUrl, childEnv, closeStep, quitStep, isErrorLine, parseBanner, startFailed, stepOf, stopCommand } from "./banner.js";
 
 describe("Windows (D-392)", () => {
   it("Stop and quit: on Windows the whole tree (taskkill /T), elsewhere SIGINT to the harness", () => {
@@ -62,5 +62,19 @@ describe("startFailed (D-387)", () => {
   });
   it("no error line → the exit code", () => {
     expect(startFailed("", 7, "en").detail).toBe("Harnova exited with 7");
+  });
+});
+
+// live test 28.11.2026: `quit app "Harnova"` (and Cmd+Q) started stopping the harness, then the window's close handler
+// saw the harness still running and hid the window instead, which cancelled the quit; the app stayed in the tray
+describe("quitting the app", () => {
+  it("a quit while the harness runs stops it first; the quit goes on when it has exited", () => {
+    expect(quitStep({ running: true })).toBe("stop_first");
+    expect(quitStep({ running: false })).toBe("quit");
+  });
+  it("closing the window hides it to the tray, unless the app is quitting", () => {
+    expect(closeStep({ running: true, quitting: false })).toBe("hide");
+    expect(closeStep({ running: true, quitting: true })).toBe("close");
+    expect(closeStep({ running: false, quitting: false })).toBe("close");
   });
 });
