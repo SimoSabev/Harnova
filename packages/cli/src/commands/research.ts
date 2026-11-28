@@ -2,9 +2,9 @@ import { randomBytes } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { MandatError, ResearchRequest, TraceEvent } from "@mandat/contract";
+import { ACCOUNT_NOT_RESPONDING, MandatError, ResearchRequest, TraceEvent, subscriptionLimitError } from "@mandat/contract";
 import type { ResearchReport, ResearchRequestInput } from "@mandat/contract";
-import { RENDER_SCRIPT, demoWorld, dockerRenderer, reportHtml, reportMarkdown, usdText } from "@mandat/research";
+import { RENDER_SCRIPT, cliStreamRow, demoWorld, dockerRenderer, reportHtml, reportMarkdown, usdText } from "@mandat/research";
 import type { Renderer } from "@mandat/research";
 import { SEARXNG_NAME, buildProfileArgs, buildRenderArgs, buildSearxngArgs, dockerText, ensureUpstreamNetwork, imageTags, profileVolume, uiImageTag } from "@mandat/sandbox";
 import type { DockerRunner } from "@mandat/sandbox";
@@ -15,20 +15,72 @@ import { repoRoot } from "../paths.js";
 
 // E9г (D-409, D-410): research from the terminal and the worker's research loop.
 
-/** one `claude -p` call of a subscription profile in its own container (buildProfileArgs "print", D-410) */
-export function profilePrintExec(docker: DockerRunner): (profile: string, argv: string[], stdin: string, signal?: AbortSignal) => Promise<string> {
+/** D-780 (live test 27.11.2026): no sign of life from the CLI's stream for this long → the account is not answering.
+ * With --include-partial-messages a working model streams within seconds (a whole healthy multi-step answer took ~30 s);
+ * the CLI's own retries (api_retry rows) are waiting, not life. 90 s is ~3× that healthy answer and stops a hang 3.5 min
+ * sooner than the 5-minute whole-call cap. */
+export const PRINT_IDLE_MS = 90_000;
+export const PRINT_TOTAL_MS = 300_000;
+
+/** the cause of a stalled call from the CLI's last retry: a 429 is the subscription's limit, a 5xx the provider, none = unknown */
+function stallError(retry: { status: number | null; error: string | null } | null): MandatError {
+  if (retry && (retry.status === 429 || retry.error === "rate_limit")) return new MandatError("E_SUBSCRIPTION_LIMIT", subscriptionLimitError(null));
+  if (retry && ((retry.status !== null && retry.status >= 500) || retry.error === "overloaded")) return new MandatError("E_RESEARCH_MODEL", `the provider answered ${retry.status ?? 529} while the CLI retried`);
+  return new MandatError("E_ACCOUNT_NOT_RESPONDING", ACCOUNT_NOT_RESPONDING);
+}
+
+/** one `claude -p` call of a subscription profile in its own container (buildProfileArgs "print", D-410). D-780/D-781: a
+ * call with no sign of life for idleMs, past totalMs or stopped by its signal is ended and its container removed by name
+ * (killing the docker client alone left the container running ~7 minutes). */
+export function profilePrintExec(docker: DockerRunner, o: { idleMs?: number; totalMs?: number } = {}): (profile: string, argv: string[], stdin: string, signal?: AbortSignal) => Promise<string> {
+  const idleMs = o.idleMs ?? PRINT_IDLE_MS;
+  const totalMs = o.totalMs ?? PRINT_TOTAL_MS;
   let image: string | null = null;
-  return async (profile, argv, stdin) => {
+  return async (profile, argv, stdin, signal) => {
+    if (signal?.aborted) throw new MandatError("E_INTERRUPTED", "the call was stopped");
     image ??= (await imageTags(repoRoot)).sandbox;
+    const name = `mandat-print-${randomBytes(8).toString("hex")}`;
     const out: Buffer[] = [];
-    const r = await docker.run(buildProfileArgs("print", { image, volume: profileVolume("claude", profile), argv }), {
-      env: {},
-      stdin: Readable.from([stdin]),
-      timeoutMs: 300_000,
-      onStdout: (c) => out.push(c),
-    });
+    let pending = "";
+    let retry: { status: number | null; error: string | null } | null = null;
+    let stop: "idle" | "total" | "abort" | null = null;
+    const end = (why: "idle" | "total" | "abort") => {
+      if (stop !== null) return;
+      stop = why;
+      void dockerText(docker, ["rm", "-f", name], 15_000).catch(() => undefined);
+    };
+    let idle = setTimeout(() => end("idle"), idleMs);
+    const total = setTimeout(() => end("total"), totalMs);
+    const onAbort = () => end("abort");
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const onStdout = (c: Buffer) => {
+      out.push(c);
+      pending += c.toString("utf8");
+      let i: number;
+      while ((i = pending.indexOf("\n")) >= 0) {
+        const row = cliStreamRow(pending.slice(0, i));
+        pending = pending.slice(i + 1);
+        if (row.kind === "retry") retry = { status: row.status, error: row.error };
+        else if (row.kind === "progress") {
+          clearTimeout(idle);
+          idle = setTimeout(() => end("idle"), idleMs);
+        }
+      }
+    };
+    let r: Awaited<ReturnType<DockerRunner["run"]>>;
+    try {
+      // the runner's own timeout is a backstop only: the container is removed by name first
+      r = await docker.run(buildProfileArgs("print", { image, volume: profileVolume("claude", profile), argv, name }), { env: {}, stdin: Readable.from([stdin]), timeoutMs: totalMs + 30_000, onStdout });
+      if (r.timedOut) end("total");
+    } finally {
+      clearTimeout(idle);
+      clearTimeout(total);
+      signal?.removeEventListener("abort", onAbort);
+    }
     // stderr is never read back: it may quote the prompt (AGENTS.md rule 5)
-    if (r.timedOut) throw new MandatError("E_RESEARCH_MODEL", "the subscription CLI timed out");
+    if (stop === "abort") throw new MandatError("E_INTERRUPTED", "the call was stopped");
+    if (stop === "idle") throw stallError(retry);
+    if (stop === "total") throw new MandatError("E_RESEARCH_MODEL", "the subscription CLI timed out");
     const text = Buffer.concat(out).toString("utf8");
     // D-591: an exit with a stream that ended (a result or a limit) goes to the model client, which reads the limit from it
     if (r.exitCode !== 0 && !/"type":\s*"(result|rate_limit_event)"/.test(text)) throw new MandatError("E_RESEARCH_MODEL", `the subscription CLI exited ${r.exitCode}`);
