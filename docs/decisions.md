@@ -7145,3 +7145,14 @@ conversation-job.test.ts (+2). Статус: решено от кодера.
 Защо: `quit app "Harnova"` връщаше 0, но приложението оставаше. `before-quit` започваше да спира харнеса, после
 `close` на прозореца виждаше, че харнесът още върви, и криеше прозореца в лентата с `preventDefault`, което отменяше quit.
 Тестове: desktop banner.test.ts (+2). Статус: решено от кодера.
+
+## D-802 Собственото търсене на Research тръгва с приложението и монтира настройките от папката на харнеса (жив тест 28.11.2026)
+Решение: `mandat local` пуска SearXNG на заден план (`researchEngine(…, "start", { home })`, без да чака), освен при
+`MANDAT_RESEARCH=0`, `MANDAT_RESEARCH_ENGINE=0` или зададен `MANDAT_SEARXNG_URL` (`startsResearchEngine`). Редовете му
+отиват в stderr, защото stdout носи банера за десктопа. С `home` настройките се копират в `<home>/searxng/settings.yml`
+и се монтират оттам.
+Защо: Research търсеше само в Wikipedia. SearXNG (D-407) тръгваше само с ръчно `mandat research engine start`. А когато
+тръгне от инсталираното приложение, настройките са в `/Applications/Harnova.app`, което Docker Desktop не споделя
+(File Sharing: /Users, /Volumes, /private, /tmp), и контейнерът оставаше „Created“.
+Тестове: cli local.test.ts (+1), research.test.ts (+1). На живо: `mandat-searxng` е Up, `/healthz` 200, проучване за
+pnpm 10 намира страници извън Wikipedia. Статус: решено от кодера.
