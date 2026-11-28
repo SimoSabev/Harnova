@@ -102,6 +102,7 @@ export const bg: Record<Key, string> = {
   "status.stopped.headline": "Задачата е спряна ръчно.",
   "status.approved.label": "Одобрена",
   "status.approved.headline": "Проверена и одобрена от човек. Промяната е готова за сливане.",
+  "status.approved.headlineNoted": "Одобрена от човек, с бележка: някои променени редове не се проверяват от тест.",
   "status.closed.label": "Приключена",
   "status.closed.headline": "Задачата е приключена.",
   "status.expired.label": "Изтекла",

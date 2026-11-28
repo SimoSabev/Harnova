@@ -200,3 +200,14 @@ describe("passed, with a note (D-791)", () => {
     expect(notedLine(one, "bg")).toBe("Мина, с бележка: 1 променени реда не се проверяват от нито един тест (src/format.ts:11 < → <=).");
   });
 });
+
+// live test 28.11 (D-791): an approved UNKNOWN said "Checked and approved by a person" — it was approved, not checked
+describe("the headline of an approved change that passed with a note", () => {
+  it("says it was approved with a note, not checked", () => {
+    const s = statusOf(t({ state: "CLOSED", last_result: "UNKNOWN", approved_by_human: true }));
+    expect(s.key).toBe("approved");
+    expect(s.headline).toBe("Approved by a person, with a note: some changed lines are not checked by any test.");
+    expect(statusOf(t({ state: "CLOSED", last_result: "UNKNOWN", approved_by_human: true }), "bg").headline).toMatch(/^Одобрена от човек, с бележка/);
+    expect(statusOf(t({ state: "CLOSED", last_result: "VERIFIED", approved_by_human: true })).headline).toMatch(/^Checked and approved/);
+  });
+});

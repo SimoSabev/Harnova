@@ -104,6 +104,7 @@ export const en = {
   "status.stopped.headline": "The task was stopped by hand.",
   "status.approved.label": "Approved",
   "status.approved.headline": "Checked and approved by a person. The change is ready to merge.",
+  "status.approved.headlineNoted": "Approved by a person, with a note: some changed lines are not checked by any test.",
   "status.closed.label": "Closed",
   "status.closed.headline": "The task is closed.",
   "status.expired.label": "Expired",

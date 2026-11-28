@@ -25,7 +25,7 @@ export function statusOf(t: StatusInput, lang: Lang = "en"): Status {
   const reset = k === "limit" && t.limit_resets_at ? new Date(t.limit_resets_at) : null;
   const headline = reset && !Number.isNaN(reset.getTime())
     ? translate(lang, "status.limit.headlineAt", { when: reset.toLocaleTimeString(LOCALE[lang], { hour: "2-digit", minute: "2-digit" }) })
-    : translate(lang, `status.${k}.headline`);
+    : k === "approved" && t.last_result === "UNKNOWN" ? translate(lang, "status.approved.headlineNoted") : translate(lang, `status.${k}.headline`);
   return { key: k, label: translate(lang, `status.${k}.label`), tone: TONES[k], headline };
 }
 
