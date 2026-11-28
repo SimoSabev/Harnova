@@ -7,11 +7,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { HIDDEN_SEGMENT, MandatError, OracleManifest, hashJcs, oracleHash, oracleTaskText, parseMandatYml, sha256Tag, specHash, specText, subscriptionLimitError } from "@mandat/contract";
 import { contractForTask } from "../../../../worker/src/online/daemon";
-import { getJobDiff, postConversation, postConversationApprove, postConversationApprovePlan, postConversationJobApprove, postConversationOracle, postConversationOracleApprove, postConversationOracleStart, postConversationRetry, postConversationStart, streamConversation } from "./api";
+import { getJobDiff, postConversation, postConversationApprove, postConversationApprovePlan, postConversationJobApprove, postConversationJobRecheck, postConversationOracle, postConversationOracleApprove, postConversationOracleStart, postConversationRetry, postConversationStart, streamConversation } from "./api";
 import type { ApiDeps } from "./api";
 import { approveAndStart, approveOracle, approvePlan, approveSpec, buildOracle, conversationFeed, openConversations, retryConversation, sendMessage, startWork, workText } from "./conversation";
 import { RateLimiter } from "./guard";
-import { approveJob } from "./job";
+import { approveJob, recheckJob } from "./job";
 import { asService } from "./sql";
 import { U, webDb } from "./web-db.test-helper";
 
@@ -350,6 +350,17 @@ async function approvedSpec(): Promise<{ id: string; hash: string }> {
   expect((await approveSpec(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { spec_hash: hash } })).status).toBe(200);
   return { id, hash };
 }
+/** the sealed job's final check and the change it judged (D-708), as the worker keeps them; the final task's id */
+const CHANGE = "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-a\n+b\n";
+async function finalCheck(job: string, o: { change: boolean }): Promise<string> {
+  const fin = `t_j${job.slice(2)}_f0`;
+  await asService(db, async (sql) => {
+    await sql.query("insert into public.tasks (id, org_id, repo_id, type, agent, text, job_id, job_role, state) values ($1, $2::uuid, $3::uuid, 'feature', 'fake:honest-fix', 'final', $4, 'final', 'CLOSED') on conflict (id) do nothing", [fin, DEMO_ORG_ID, DEMO_REPO_ID, job]);
+    if (o.change) await sql.query("insert into public.job_diffs (task_id, job_id, org_id, diff, diff_hash) values ($1, $2, $3::uuid, $4, $5)", [fin, job, DEMO_ORG_ID, CHANGE, sha256Tag(Buffer.from(CHANGE))]);
+    await sql.query("update public.jobs set final_task_id = $2 where id = $1", [job, fin]);
+  });
+  return fin;
+}
 
 describe("the oracle in the web (D-534)", () => {
   it("Build oracle: only for an approved spec, by a person who may start tasks; a task of kind oracle with the oracle's text, once at a time", async () => {
@@ -460,6 +471,7 @@ describe("the oracle in the web (D-534)", () => {
     const h = await approvedOracle(id, hash);
     const job = String((await startWork(db, { uid: U.approver, org: DEMO_ORG_ID, id })).body.job);
     expect((await approveJob(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { seal_hash: `sha256:${"0".repeat(64)}` } })).body).toEqual({ error: "job_not_sealed" });
+    await finalCheck(job, { change: true });
     const seal = { spec_hash: hash, oracle_hash: h, profile: "feature", verdict: "VERIFIED", result_ref: "c".repeat(40), unchecked: ["D11.oracle: not run"] };
     const sh = hashJcs(seal);
     await asService(db, async (sql) => {
@@ -483,6 +495,7 @@ describe("the oracle in the web (D-534)", () => {
     const job = String((await startWork(db, { uid: U.approver, org: DEMO_ORG_ID, id })).body.job);
     const seal = { spec_hash: hash, oracle_hash: h, profile: "feature", verdict: "UNKNOWN", result_ref: "c".repeat(40), unchecked: ["D11.mutation: a mutant survived at src/a.ts:3 (0 → 1); a person decides"] };
     const sh = hashJcs(seal);
+    await finalCheck(job, { change: true });
     await asService(db, (sql) => sql.query("update public.jobs set status = 'sealed', seal = $2::jsonb, seal_hash = $3 where id = $1", [job, JSON.stringify(seal), sh]));
     const totp = Object.assign(async (o: { code: string }) => (o.code === "123456" ? new Date() : null), {});
     expect((await approveJob(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { seal_hash: sh }, secondFactor: totp })).body).toEqual({ error: "second_factor_required" });
@@ -497,6 +510,7 @@ describe("the oracle in the web (D-534)", () => {
     const job = String((await startWork(db, { uid: U.approver, org: DEMO_ORG_ID, id })).body.job);
     const seal = { spec_hash: hash, oracle_hash: h, profile: "feature", verdict: "UNKNOWN", result_ref: "c".repeat(40), unchecked: [], policy: "clean", untested: [{ path: "src/giftcards/cards.ts", line: 3, from: "0", to: "1" }] };
     const sh = hashJcs(seal);
+    await finalCheck(job, { change: true });
     await asService(db, (sql) => sql.query("update public.jobs set status = 'sealed', seal = $2::jsonb, seal_hash = $3 where id = $1", [job, JSON.stringify(seal), sh]));
     const f = (await conversationFeed(db, U.viewer, DEMO_ORG_ID, id, -1))!;
     expect(f.job?.seal).toMatchObject({ verdict: "UNKNOWN", policy: "clean", untested: seal.untested, factor: false });
@@ -510,6 +524,7 @@ describe("the oracle in the web (D-534)", () => {
     const { id, hash } = await approvedSpec();
     const h = await approvedOracle(id, hash);
     const job = String((await startWork(db, { uid: U.approver, org: DEMO_ORG_ID, id })).body.job);
+    await finalCheck(job, { change: true });
     for (const extra of [{ policy: "clean" }, { policy: "decide", untested: [{ path: "src/a.ts", line: 3, from: "0", to: "1" }] }]) {
       const seal = { spec_hash: hash, oracle_hash: h, profile: "feature", verdict: "UNKNOWN", result_ref: "c".repeat(40), unchecked: [], ...extra };
       const sh = hashJcs(seal);
@@ -550,6 +565,55 @@ describe("the oracle in the web (D-534)", () => {
     // main moved: the job is built and checked again; the old final check's change is not this seal's
     await asService(db, (sql) => sql.query("update public.jobs set status = 'running', seal = null, seal_hash = null, final_task_id = null where id = $1", [job]));
     expect((await read()).status).toBe(404);
+  });
+  it("a seal whose change is not stored is never approved (the person would merge what they never saw); Check again runs its final check once more", async () => {
+    const { id, hash } = await approvedSpec();
+    const h = await approvedOracle(id, hash);
+    const job = String((await startWork(db, { uid: U.approver, org: DEMO_ORG_ID, id })).body.job);
+    const seal = { spec_hash: hash, oracle_hash: h, profile: "feature", verdict: "VERIFIED", result_ref: "c".repeat(40), unchecked: [] };
+    const sh = hashJcs(seal);
+    await asService(db, (sql) => sql.query("update public.jobs set status = 'sealed', seal = $2::jsonb, seal_hash = $3 where id = $1", [job, JSON.stringify(seal), sh]));
+    // no final check on the job at all: nothing to approve and nothing to check again
+    expect((await approveJob(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { seal_hash: sh } })).body).toEqual({ error: "no_change" });
+    expect((await recheckJob(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { seal_hash: sh } })).body).toEqual({ error: "no_final_check" });
+    // sealed before Harnova kept a job's change (D-708): the card shows none, so the seal is not approved
+    const fin = await finalCheck(job, { change: false });
+    expect((await approveJob(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { seal_hash: sh } })).body).toEqual({ error: "no_change" });
+    // kept before the verdict's hash was kept with it (D-713), or not the text the check judged: the same
+    await asService(db, (sql) => sql.query("insert into public.job_diffs (task_id, job_id, org_id, diff, diff_hash) values ($1, $2, $3::uuid, $4, null)", [fin, job, DEMO_ORG_ID, CHANGE]));
+    expect((await approveJob(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { seal_hash: sh } })).body).toEqual({ error: "no_change" });
+    await asService(db, (sql) => sql.query("update public.job_diffs set diff_hash = $2 where task_id = $1", [fin, sha256Tag(Buffer.from(`${CHANGE}+more\n`))]));
+    expect((await approveJob(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { seal_hash: sh } })).body).toEqual({ error: "diff_changed" });
+    expect((await asService(db, (sql) => sql.query<{ status: string }>("select status from public.jobs where id = $1", [job]))).rows[0]?.status).toBe("sealed");
+    // Check again: a person who may approve, on the seal they saw, only while the change is not there to see
+    expect((await recheckJob(db, { uid: U.viewer, org: DEMO_ORG_ID, id, body: { seal_hash: sh } })).status).toBe(403);
+    expect((await recheckJob(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { seal_hash: `sha256:${"0".repeat(64)}` } })).body).toEqual({ error: "seal_changed" });
+    expect((await recheckJob(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { seal_hash: "x" } })).status).toBe(400);
+    const before = await tasks();
+    expect(await recheckJob(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { seal_hash: sh } })).toEqual({ status: 200, body: { job, state: "converging", task: fin, attempt: 2 } });
+    expect(await tasks()).toBe(before);
+    expect((await asService(db, (sql) => sql.query("select j.status, j.seal, j.seal_hash, t.state, t.attempt from public.jobs j join public.tasks t on t.id = j.final_task_id where j.id = $1", [job]))).rows).toEqual([{ status: "converging", seal: null, seal_hash: null, state: "CREATED", attempt: 2 }]);
+    const row = (await ledgerRows("task_retry")).filter((r) => r.task_id === fin).map((r) => JSON.parse(r.payload_jcs) as unknown);
+    expect(row).toEqual([{ job, attempt: 2, by: U.approver, reason: "no_change", old_seal: sh }]);
+    expect((await recheckJob(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { seal_hash: sh } })).body).toEqual({ error: "job_not_sealed" });
+    // a seal whose change is there to see is approved as before, never checked again from here
+    await asService(db, async (sql) => {
+      await sql.query("update public.job_diffs set diff_hash = $2 where task_id = $1", [fin, sha256Tag(Buffer.from(CHANGE))]);
+      await sql.query("update public.jobs set status = 'sealed', seal = $2::jsonb, seal_hash = $3 where id = $1", [job, JSON.stringify(seal), sh]);
+    });
+    expect((await recheckJob(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { seal_hash: sh } })).body).toEqual({ error: "change_stored" });
+    expect((await approveJob(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { seal_hash: sh } })).status).toBe(200);
+  });
+  it("the Check again route: a person's session with CSRF and origin", async () => {
+    const { id, hash } = await approvedSpec();
+    await approvedOracle(id, hash);
+    await startWork(db, { uid: U.approver, org: DEMO_ORG_ID, id });
+    expect((await postConversationJobRecheck(post("/api/conversations/x/job/recheck", {}), deps, "../x")).status).toBe(404);
+    expect((await postConversationJobRecheck(new Request(`http://localhost:3000/api/conversations/${id}/job/recheck`, { method: "POST", headers: { host: "localhost:3000", origin: "http://evil.test" }, body: "{}" }), deps, id)).status).toBe(403);
+    who = null;
+    expect((await postConversationJobRecheck(post(`/api/conversations/${id}/job/recheck`, { seal_hash: `sha256:${"0".repeat(64)}` }), deps, id)).status).toBe(401);
+    who = U.approver;
+    expect((await postConversationJobRecheck(post(`/api/conversations/${id}/job/recheck`, { seal_hash: `sha256:${"0".repeat(64)}` }), deps, id)).status).toBe(409);
   });
   it("the job approve route: a person's session with CSRF and origin", async () => {
     const { id, hash } = await approvedSpec();
