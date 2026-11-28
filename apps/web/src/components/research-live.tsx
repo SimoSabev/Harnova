@@ -1,12 +1,12 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ClaimVerdict, ResearchReport, TraceEvent } from "@mandat/contract";
 import { duration, usdText } from "@mandat/research/report";
 import { useT } from "../i18n/client";
 import type { T } from "../i18n/t";
 import { errorText, postJson } from "../lib/client/api";
-import { PHASES, hostOf, liveState } from "../lib/research-view";
+import { PHASES, hostOf, liveState, stepTime } from "../lib/research-view";
 import type { LiveState } from "../lib/research-view";
 import type { ResearchFeed, ResearchQuestionRow } from "../lib/research-types";
 import type { Tone } from "../lib/status";
@@ -68,6 +68,14 @@ const tone = (e: TraceEvent): string =>
       : e.kind === "claim" || e.kind === "run_finished"
         ? "text-ink"
         : "text-mute";
+
+const noSubscribe = () => () => undefined;
+/** a step's time in the viewer's own time zone. The server does not know that zone, so the server render and the
+ *  hydration render show nothing and the browser fills the time in right after: no server-zone digits, no mismatch. */
+function StepTime({ at }: { at: string }) {
+  const inBrowser = useSyncExternalStore(noSubscribe, () => true, () => false);
+  return <time dateTime={at} className="text-mute">{inBrowser ? stepTime(at) : ""}</time>;
+}
 
 function Elapsed({ from, to }: { from: string | null; to: string | null }) {
   const [now, setNow] = useState(() => Date.now());
@@ -193,7 +201,7 @@ function ActivityPanel({ s, events, q, t }: { s: LiveState; events: TraceEvent[]
           <ol ref={box} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }} className="mt-2 max-h-[420px] overflow-y-auto font-mono text-[11.5px] leading-relaxed" aria-live="polite">
             {events.slice(-400).map((e) => (
               <li key={e.seq} className="grid grid-cols-[52px_22px_14px_minmax(0,1fr)] gap-1">
-                <span className="text-mute">{e.at.slice(11, 19)}</span>
+                <StepTime at={e.at} />
                 <span className={laneColor(e.lane)}>{e.lane ?? ""}</span>
                 <span aria-hidden="true" className="text-mute">{ICON[e.kind]}</span>
                 <span className={`break-words ${tone(e)}`}>{evText(e, t)}</span>

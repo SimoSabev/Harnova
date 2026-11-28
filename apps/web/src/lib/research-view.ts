@@ -141,3 +141,11 @@ export function hostOf(url: string): string {
     return "";
   }
 }
+
+/** a step's time as HH:MM:SS in the viewer's time zone (the runtime's own when none is given), whatever offset the
+ *  stored instant carries; never the raw UTC digits of the string. Empty for an unreadable time. */
+export function stepTime(iso: string, timeZone?: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", ...(timeZone ? { timeZone } : {}) }).format(d);
+}
