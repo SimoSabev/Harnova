@@ -7220,7 +7220,8 @@ conversation.test.ts (+1); web agents.test.ts (+1), connections-ui.test.ts (+2),
 
 ## D-806 Модел на този компютър е безплатен в таблицата с разхода (жив тест 29.11.2026)
 Решение: `billingOf` дава `free` за запазена връзка към локален доставчик (`PROVIDERS[...].kind === "local"`: ollama,
-lmstudio, llamacpp; id като доставчика или `<доставчик>-N`). Ключовете остават „плащане на употреба“, акаунтите — план.
+lmstudio, llamacpp; id като доставчика или `<доставчик>-N`). Ключовете остават „плащане на употреба“, акаунтите — план. Редът казва „Free · on this computer“ (`left.local`), а не
+„Free (demo)“, което остава за демо агентите.
 Защо: Настройки → Модели казваше „Paid per use … the provider does not tell a key its balance“ за Ollama, LM Studio и
 llama.cpp. Те са безплатни и на този компютър (`priceOf`: local → 0).
-Тестове: web usage.test.ts (+1). Статус: решено от кодера.
+Тестове: web usage.test.ts (+2). Статус: решено от кодера.

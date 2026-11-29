@@ -38,7 +38,7 @@ function WindowLine({ w, t, time }: { w: WindowLeft; t: T; time: (iso: string) =
 
 function LeftCell({ r, t, usd, time }: { r: AgentUsage; t: T; usd: (x: number) => string; time: (iso: string) => string }) {
   const l = r.left;
-  if (l.kind === "free") return <span className="rounded-md bg-ok-soft px-1.5 py-0.5 text-xs text-ok">{t("usage.left.free")}</span>;
+  if (l.kind === "free") return <span className="rounded-md bg-ok-soft px-1.5 py-0.5 text-xs text-ok">{t(l.local ? "usage.left.local" : "usage.left.free")}</span>;
   if (l.kind === "money") return <p className="text-xs">{t("usage.left.money", { usd: usd(l.today) })}<span className="mt-0.5 block text-faint">{t("usage.left.noBalance")}</span></p>;
   const limit = l.limitedUntil ? <span className="rounded-md bg-warn-soft px-1.5 py-0.5 text-xs text-warn">{t("usage.left.limit", { when: time(l.limitedUntil) })}</span> : null;
   if (l.kind === "no_data") return <div className="space-y-1">{limit}<p className="max-w-56 text-xs text-mute">{t("usage.left.noData")}</p></div>;

@@ -115,3 +115,12 @@ describe("billingOf a model on this computer", () => {
     expect(billingOf("claude@lichno")).toBe("plan");
   });
 });
+
+// live test 29.11.2026: the llama.cpp row said "Free (demo)" — a model on this computer is free, but not a demo
+describe("a model on this computer in the usage table", () => {
+  it("is free and marked local; a demo agent is free and not", () => {
+    const v = usageView([], [{ id: "claude+llamacpp", label: "Claude Code · llama.cpp", limitedUntil: null }, { id: "fake:honest-fix", label: "Demo", limitedUntil: null }], { now: Date.parse("2026-11-29T10:00:00Z"), days: 7 });
+    expect(v.rows.find((x) => x.id === "claude+llamacpp")?.left).toEqual({ kind: "free", local: true });
+    expect(v.rows.find((x) => x.id === "fake:honest-fix")?.left).toEqual({ kind: "free" });
+  });
+});

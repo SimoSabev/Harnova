@@ -17,7 +17,7 @@ export type Left =
   | { kind: "windows"; windows: WindowLeft[]; seen: string; limitedUntil: string | null }
   | { kind: "no_data"; limitedUntil: string | null }
   | { kind: "money"; today: number; period: number }
-  | { kind: "free" };
+  | { kind: "free"; /** live test 29.11: a model on this computer, not a demo */ local?: true };
 export interface AgentUsage {
   id: string; label: string; billing: Billing; usd: number; share: number; today: number; tasks: number; chats: number; minutes: number; verified: number;
   models: { model: string; usd: number }[]; left: Left;
@@ -42,8 +42,14 @@ export function billingOf(agent: string): Billing {
   if (!("via" in r)) return "free";
   if (r.via.kind === "account") return "plan";
   // live test 29.11: a saved connection to a server on this computer (Ollama, LM Studio, llama.cpp) is free, not paid per use
+  return localAgent(agent) ? "free" : "key";
+}
+/** live test 29.11: a saved connection to a server on this computer (Ollama, LM Studio, llama.cpp) */
+export function localAgent(agent: string): boolean {
+  const r = parseAgentRef(agent);
+  if (r === null || !("via" in r)) return false;
   const v = r.via;
-  return v.kind === "connection" && LOCAL.some((p) => v.id === p || v.id.startsWith(`${p}-`)) ? "free" : "key";
+  return v.kind === "connection" && LOCAL.some((p) => v.id === p || v.id.startsWith(`${p}-`));
 }
 const LOCAL: readonly string[] = Object.entries(PROVIDERS).filter(([, p]) => p.kind === "local").map(([id]) => id);
 
@@ -83,7 +89,7 @@ export function usageView(all: readonly UsageRow[], agents: readonly UsageAgent[
     if (mu) mu.usd = money(mu.usd + r.usd); else u.models.push({ model: m, usd: money(r.usd) });
   }
   const leftOf = (u: AgentUsage): Pick<AgentUsage, "left" | "planUsed"> => {
-    if (u.billing === "free") return { left: { kind: "free" }, planUsed: null };
+    if (u.billing === "free") return { left: { kind: "free", ...(localAgent(u.id) ? { local: true as const } : {}) }, planUsed: null };
     if (u.billing === "key") return { left: { kind: "money", today: u.today, period: u.usd }, planUsed: null };
     const limitedUntil = u.left.kind === "no_data" ? u.left.limitedUntil : null;
     const s = o.windows?.[u.id];

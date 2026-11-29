@@ -1231,6 +1231,7 @@ export const en = {
   "usage.col.work": "Work",
   "usage.col.models": "Models",
   "usage.left.free": "Free (demo)",
+  "usage.left.local": "Free · on this computer",
   "usage.left.noData": "No data from the provider yet. It reports what is left while a task or a conversation runs on this account.",
   "usage.left.money": "Paid per use · {usd} today",
   "usage.left.noBalance": "The provider does not tell a key its balance",

@@ -1207,6 +1207,7 @@ export const bg: Record<Key, string> = {
   "usage.col.work": "Работа",
   "usage.col.models": "Модели",
   "usage.left.free": "Безплатно (демо)",
+  "usage.left.local": "Безплатно · на този компютър",
   "usage.left.noData": "Още няма данни от доставчика. Той казва колко остава, докато върви задача или разговор с този акаунт.",
   "usage.left.money": "Плаща се на заявка · {usd} днес",
   "usage.left.noBalance": "Доставчикът не казва баланса на ключа",
