@@ -332,8 +332,14 @@ export async function answerTurn(o: {
   /** D-557: the approved brief of the project, as text; a task conversation starts from it */
   project?: string | null;
   signal?: AbortSignal;
+  /** live test 29.11: each turn as soon as it is made (the worker writes it, so the screen shows it while the rest runs) */
+  onTurn?: (t: NewTurn) => Promise<void>;
 }): Promise<{ turns: NewTurn[]; usd: number; stop: ChatStop | null; error: string | null }> {
   const out: NewTurn[] = [];
+  const add = async (t: NewTurn): Promise<void> => {
+    out.push(t);
+    await o.onTurn?.(t);
+  };
   const repo = o.repo ?? unavailableReader;
   let usd = 0;
   const stopped = (): ChatStop | null => (o.now() >= o.expiresAt ? "expired" : o.spentUsd + usd >= o.budgetUsd ? "budget" : null);
@@ -367,29 +373,29 @@ export async function answerTurn(o: {
       parsed = parseReply(again.text);
     }
     if (parsed.kind === "garbled") {
-      out.push({ kind: "assistant", text: "", questions: [], brief: null, model: o.client.channel.model, usd, unreadable: true });
+      await add({ kind: "assistant", text: "", questions: [], brief: null, model: o.client.channel.model, usd, unreadable: true });
       break;
     }
     if (parsed.kind === "badcall") {
       // the model meant a listed tool: it gets the problems back and tries again (no silent loss of the call)
-      out.push({ kind: "tool", tool: parsed.tool, target: "call", ok: false, note: `the call was not valid: ${parsed.note}`.slice(0, 300) });
+      await add({ kind: "tool", tool: parsed.tool, target: "call", ok: false, note: `the call was not valid: ${parsed.note}`.slice(0, 300) });
       if (step < MAX_STEPS - 1) continue;
-      out.push({ kind: "assistant", text: parsed.say, questions: [], brief: null, model: o.client.channel.model, usd });
+      await add({ kind: "assistant", text: parsed.say, questions: [], brief: null, model: o.client.channel.model, usd });
       break;
     }
     const reply: ChatModelReply = parsed.kind === "reply" ? parsed.reply : { say: parsed.say, call: null };
     // D-599: in a project interview, the parts the model just learned go on screen before the call's result
     if (o.purpose === "project" && reply.note !== undefined) {
       const n = ProjectNote.safeParse(reply.note);
-      out.push(n.success ? { kind: "project_note", from: n.data.from, parts: n.data.parts } : { kind: "tool", tool: "propose_project", target: "note", ok: false, note: `the note was not valid: ${issues(n.error)}`.slice(0, 300) });
+      await add(n.success ? { kind: "project_note", from: n.data.from, parts: n.data.parts } : { kind: "tool", tool: "propose_project", target: "note", ok: false, note: `the note was not valid: ${issues(n.error)}`.slice(0, 300) });
     }
     const call = reply.call;
     const result = call ? await runTool(call, { search: o.search, repo, turns: [...o.turns, ...out], ...(o.saved ? { saved: o.saved } : {}) }) : null;
-    if (result) out.push(result);
+    if (result) await add(result);
     // a ready spec ends the answer (a person approves it); any other tool result goes back to the model
     const ended = result === null || (result.kind === "spec" && result.ready) || (result.kind === "project" && result.ready);
     if (!ended && step < MAX_STEPS - 1) continue;
-    out.push({ kind: "assistant", text: reply.say, questions: call?.tool === "ask_user" ? call.questions : [], ...(call?.tool === "ask_user" && call.choices ? { choices: call.choices } : {}), brief: call?.tool === "propose_brief" ? call.brief : null, model: o.client.channel.model, usd });
+    await add({ kind: "assistant", text: reply.say, questions: call?.tool === "ask_user" ? call.questions : [], ...(call?.tool === "ask_user" && call.choices ? { choices: call.choices } : {}), brief: call?.tool === "propose_brief" ? call.brief : null, model: o.client.channel.model, usd });
     break;
   }
   return { turns: out, usd, stop: o.spentUsd + usd >= o.budgetUsd ? "budget" : null, error: null };
@@ -518,12 +524,13 @@ export async function processConversation(d: ChatDeps, c: ConvRow): Promise<Conv
     const saved = async (key: string) => (await d.db.query<{ name: string }>("select name from public.saved_profiles where org_id = $1::uuid and axes_key = $2", [c.org, key])).rows[0]?.name ?? null;
     // D-557: a task conversation of a project with an approved brief starts from it
     const project = c.purpose === "task" && c.repo ? await approvedBrief(d.db, c.repo) : null;
-    const r = await answerTurn({ client: choice.client, turns: turns.map(strip), budgetUsd: c.budget, spentUsd: c.usd, expiresAt: c.expires, now, search, repo, saved, purpose: c.purpose, project });
+    // live test 29.11: each turn is written as soon as it is made, so the screen follows the answer step by step
     let seq = (turns.at(-1)?.seq ?? -1) + 1;
-    for (const t of r.turns) {
+    const onTurn = async (t: NewTurn): Promise<void> => {
       const { kind, data } = stored(t);
       await d.db.query("insert into public.conversation_turns (org_id, conversation_id, seq, kind, data) values ($1::uuid, $2, $3, $4, $5::jsonb)", [c.org, c.id, seq++, kind, JSON.stringify(data)]);
-    }
+    };
+    const r = await answerTurn({ client: choice.client, turns: turns.map(strip), budgetUsd: c.budget, spentUsd: c.usd, expiresAt: c.expires, now, search, repo, saved, purpose: c.purpose, project, onTurn });
     await saveInterview(d.db, c.id, r.turns);
     const { status, error } = await causeOf(d.db, c, { status: r.stop ?? "idle", error: r.error }, now());
     await finish(d.db, c.id, status, r.usd, error);

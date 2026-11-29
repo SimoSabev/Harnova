@@ -73,6 +73,16 @@ describe("one answer (D-531)", () => {
     expect(asked[1]?.user).toContain("we round half up (rounding)");
     expect(r.turns[1]).toMatchObject({ brief });
   });
+  // live test 29.11.2026: with a local model an answer took minutes and the screen said only "answering" — every turn was
+  // written after the last model call. Each turn goes out (onTurn) as soon as it is made, before the next call.
+  it("each turn is handed out as it is made, before the next model call", async () => {
+    const seen: string[] = [];
+    let n = 0;
+    const client = fakeModel(ch, () => (seen.push(`call ${n}`), n++ === 0 ? say({ say: "", call: { tool: "search_memory", query: "rounding" } }) : say({ say: "Got it", call: { tool: "propose_brief", brief } })));
+    const r = await answerTurn({ ...base, client, turns: [human("fix rounding")], onTurn: async (t) => void seen.push(`turn ${t.kind}`) });
+    expect(seen).toEqual(["call 0", "turn memory", "call 1", "turn assistant"]);
+    expect(r.turns.map((t) => t.kind)).toEqual(["memory", "assistant"]);
+  });
   it("a spent budget stops before the next call; a passed expiry stops before any call", async () => {
     const calls: string[] = [];
     const client = fakeModel(ch, () => (calls.push("call"), say({ say: "", call: { tool: "search_memory", query: "x" } })), 0.3);
