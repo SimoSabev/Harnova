@@ -1,4 +1,4 @@
-import { parseAgentRef } from "@mandat/contract";
+import { PROVIDERS, parseAgentRef } from "@mandat/contract";
 import type { LimitSnapshot, LimitWindowStatus } from "@mandat/contract";
 
 // D-629: Settings → Models → Usage. What each account and model cost and what is left, from the facts the harness has:
@@ -40,8 +40,12 @@ export function billingOf(agent: string): Billing {
   const r = parseAgentRef(agent);
   if (r === null) return "key";
   if (!("via" in r)) return "free";
-  return r.via.kind === "account" ? "plan" : "key";
+  if (r.via.kind === "account") return "plan";
+  // live test 29.11: a saved connection to a server on this computer (Ollama, LM Studio, llama.cpp) is free, not paid per use
+  const v = r.via;
+  return v.kind === "connection" && LOCAL.some((p) => v.id === p || v.id.startsWith(`${p}-`)) ? "free" : "key";
 }
+const LOCAL: readonly string[] = Object.entries(PROVIDERS).filter(([, p]) => p.kind === "local").map(([id]) => id);
 
 /** the windows of a snapshot as of now: shortest first; a window whose reset has passed is full again */
 function windowsLeft(s: LimitSnapshot, now: number): WindowLeft[] {

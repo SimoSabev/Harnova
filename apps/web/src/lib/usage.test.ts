@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LimitSnapshot } from "@mandat/contract";
-import { usageView, windowSpan } from "./usage";
+import { billingOf, usageView, windowSpan } from "./usage";
 
 // D-629 (Simo 26.11.2026): one page that says what each model and account costs and what is left — by the facts the
 // harness has: what every task and conversation spent (USD), how much work it did, and whether the account is in its limit.
@@ -99,5 +99,19 @@ describe("windowSpan (D-647)", () => {
     expect(windowSpan({ id: "seven_day_opus", minutes: 10080 })).toEqual({ span: "week", n: 1, scope: "Opus" });
     expect(windowSpan({ id: "seven_day_overage_included", minutes: 10080 })).toEqual({ span: "week", n: 1, scope: "overage included" });
     expect(windowSpan({ id: "new_window", minutes: null })).toEqual({ span: "other", n: 0, scope: "new window" });
+  });
+});
+
+// live test 29.11.2026: Settings → Models said "Paid per use … the provider does not tell a key its balance" for Ollama,
+// LM Studio and llama.cpp — models on this computer, free (priceOf: local → 0)
+describe("billingOf a model on this computer", () => {
+  it("a connection to a local server is free; a keyed connection is paid per use; an account is a plan", () => {
+    expect(billingOf("claude+ollama")).toBe("free");
+    expect(billingOf("claude+lmstudio")).toBe("free");
+    expect(billingOf("claude+llamacpp")).toBe("free");
+    expect(billingOf("claude+ollama-2")).toBe("free");
+    expect(billingOf("claude+deepseek")).toBe("key");
+    expect(billingOf("claude")).toBe("key");
+    expect(billingOf("claude@lichno")).toBe("plan");
   });
 });
