@@ -321,6 +321,21 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
     if (said !== "" && text.trim() === "") setText(said);
     window.history.replaceState(null, "", "/");
   };
+  // D-803: Close of the interview sheet — the interview lives in this page's state (replaceState + follow), so a link to
+  // "/" kept it open; it ends here, and the task parked for the interview (D-600) comes back to the box
+  const closeInterview = () => {
+    reset();
+    setError(null);
+    window.history.replaceState(null, "", "/");
+    try {
+      const parked = sessionStorage.getItem(PARKED);
+      if (parked) {
+        setText(parked);
+        sessionStorage.removeItem(PARKED);
+      }
+    } catch { /* nothing parked */ }
+    router.refresh();
+  };
   // D-783: the list on the left is the server's; read it again when a conversation appears or its answer ends
   const seen = useRef<{ id: string; status: ConversationRow["status"] } | null>(chat ? { id: chat.row.id, status: chat.row.status } : null);
   useEffect(() => {
@@ -442,12 +457,13 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
   if (!interview) return <AgentNames agents={agents}>{form}{sheet}</AgentNames>;
   return (
     <AgentNames agents={agents}>
-    <div role="dialog" aria-modal="true" aria-label={t("interview.title")} className="fixed inset-0 z-30 flex items-stretch justify-center bg-scrim p-3 lg:p-8">
+    <div role="dialog" aria-modal="true" aria-label={t("interview.title")} className="fixed inset-0 z-30 flex items-stretch justify-center bg-scrim p-3 lg:p-8"
+      onKeyDown={(e) => { if (e.key === "Escape") closeInterview(); }}>
       <div className="flex w-full max-w-6xl flex-col overflow-hidden rounded-[16px] border border-line-strong bg-panel shadow-[0_30px_80px_rgb(0_0_0/0.5)]">
         <div className="flex items-center gap-3 border-b border-line px-5 py-3">
           <span aria-hidden="true" className="logo-mark inline-block size-6" />
           <p className="flex-1 text-[15px] font-semibold">{t("interview.title")}</p>
-          <Link href="/" className={btn.ghost}>{t("interview.close")}</Link>
+          <button type="button" className={btn.ghost} onClick={closeInterview}>{t("interview.close")}</button>
         </div>
         <div className="flex min-h-0 flex-1 flex-col gap-5 p-4 lg:flex-row lg:p-5">
           {form}

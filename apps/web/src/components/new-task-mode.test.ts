@@ -53,3 +53,17 @@ describe("the list by project (D-633)", () => {
     expect(html).not.toContain("group.waiting");
   });
 });
+
+// D-803 (Simo 28.11.2026): the interview's Close did nothing. It was a link to "/", but the interview is opened in the
+// page's own state (history.replaceState + follow), so the same page came back with the sheet still over it. Close is a
+// button that ends the conversation here (and Escape does the same).
+describe("the interview sheet closes (D-803)", () => {
+  it("Close is a button, not a link back to the same page", async () => {
+    const { NewTask } = await import("./workspace");
+    const conversation = { id: "c_i", agent: "claude@a", model: null, phase: "talk", status: "idle", usd: 0, budget_usd: 0.5, error: null, task_id: null, repo: projects[0]!.id, profile: "feature", unknown_axes: [], spec_hash: null, spec_ready: false, approved_spec_hash: null, purpose: "project", project_approved: false } as const;
+    const html = renderToStaticMarkup(createElement(NewTask, { agents, projects, canAct: true, initialChat: { conversation, turns: [] } }));
+    expect(html).toContain('aria-label="interview.title"');
+    expect(html).not.toMatch(/<a[^>]*href="\/"[^>]*>interview\.close<\/a>/);
+    expect(html).toMatch(/<button type="button"[^>]*>interview\.close<\/button>/);
+  });
+});
