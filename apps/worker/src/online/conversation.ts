@@ -193,8 +193,17 @@ const FIXABLE: readonly string[] = ["list_dir", "read_file", "grep", "propose_ax
 export type ParsedReply = { kind: "reply"; reply: ChatModelReply } | { kind: "badcall"; say: string; tool: FixableTool; note: string } | { kind: "prose"; say: string } | { kind: "garbled" };
 /** only say and call count: any other key of the reply (a "thought", a "reason") is dropped, not a reason to lose the call */
 /** the reply's own fields only (say, call and, D-599, a project note); anything else the model adds is dropped */
+/** the tools a reply may call (ChatToolCall) */
+const CALLABLE = new Set<string>(ChatToolCall.options.map((x) => x.shape.tool.value));
 const envelope = (o: unknown): unknown => {
-  if (typeof o !== "object" || o === null || typeof (o as { say?: unknown }).say !== "string") return o;
+  if (typeof o !== "object" || o === null) return o;
+  // D-804 (live test 28.11, Qwen3.6 on llama.cpp): a bare call {"tool": …, "path": …}, or one with its words beside it
+  const flat = o as Record<string, unknown>;
+  if (flat.call === undefined && typeof flat.tool === "string" && CALLABLE.has(flat.tool)) {
+    const { say, note, ...call } = flat;
+    return { say: typeof say === "string" ? say : "", call, ...(note !== undefined ? { note } : {}) };
+  }
+  if (typeof (o as { say?: unknown }).say !== "string") return o;
   const r = o as { say: string; call?: unknown; note?: unknown };
   return { say: r.say, call: r.call ?? null, ...(r.note !== undefined ? { note: r.note } : {}) };
 };

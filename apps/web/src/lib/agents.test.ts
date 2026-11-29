@@ -69,6 +69,11 @@ describe("taskAgents (D-393)", () => {
     expect(r.find((a) => a.id === "claude+ollama")?.label).toBe("Claude Code · Ollama");
     expect(r.find((a) => a.id === "claude+ollama")?.local).toBe(true);
   });
+  it("D-804: a llama.cpp connection runs with or without its (optional) key, as a local model", () => {
+    const l: Connection = { id: "llamacpp", provider: "llamacpp", label: "llama.cpp", baseUrl: "http://127.0.0.1:8080", models: ["qwen3.6-35b-a3b"], defaultModel: "qwen3.6-35b-a3b", hasKey: false };
+    const r = taskAgents({ accounts: [], keys: [], connections: [l], demo: false, preferred: null }, "en");
+    expect(r).toEqual([{ id: "claude+llamacpp", label: "Claude Code · llama.cpp", models: ["qwen3.6-35b-a3b"], defaultModel: "qwen3.6-35b-a3b", local: true }]);
+  });
   it("D-612: a subscription account says whose it is (its email) and until when it is out of its limit", () => {
     const withMail = [{ agent: "claude@lichno", loggedIn: true, email: "simo@example.com" }, { agent: "claude@lichno-2", loggedIn: true, email: null }];
     const r = taskAgents({ accounts: withMail, keys: [], connections: [], demo: false, preferred: null, limits: { "claude@lichno": "2026-11-26T09:00:00.000Z" } }, "en");

@@ -2,8 +2,9 @@ import { randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { ACCOUNT_NOT_RESPONDING, MandatError, ResearchRequest, TraceEvent, subscriptionLimitError } from "@mandat/contract";
-import type { ResearchReport, ResearchRequestInput } from "@mandat/contract";
+import { ACCOUNT_NOT_RESPONDING, MandatError, PROVIDERS, ResearchRequest, TraceEvent, subscriptionLimitError } from "@mandat/contract";
+import type { Connection, ResearchReport, ResearchRequestInput } from "@mandat/contract";
+import { ConnectionStore } from "@mandat/llm-proxy";
 import { RENDER_SCRIPT, cliStreamRow, demoWorld, dockerRenderer, reportHtml, reportMarkdown, usdText } from "@mandat/research";
 import type { Renderer } from "@mandat/research";
 import { SEARXNG_NAME, buildProfileArgs, buildRenderArgs, buildSearxngArgs, dockerText, ensureUpstreamNetwork, imageTags, profileVolume, uiImageTag } from "@mandat/sandbox";
@@ -109,6 +110,11 @@ export function researchAccounts(list: readonly Account[]): string[] {
   return list.filter((a) => a.cli === "claude" && a.loggedIn).map((a) => a.agent);
 }
 
+/** D-804: the saved connections to a model on this computer that Claude Code's format reaches (research asks them via the proxy) */
+export function researchLocalConnections(list: readonly Connection[]): { id: string; model: string }[] {
+  return list.filter((c) => PROVIDERS[c.provider].kind === "local" && PROVIDERS[c.provider].wire === "anthropic").map((c) => ({ id: c.id, model: c.defaultModel }));
+}
+
 /** the worker's research side: the proxy on loopback when it runs, subscriptions through Docker */
 export function researchDeps(o: { db: Db; io: Io; home: string; docker: DockerRunner; inferencePort: number; adminPort: number }): ResearchDeps {
   const secretPath = path.join(o.home, "proxy", "secret");
@@ -121,7 +127,14 @@ export function researchDeps(o: { db: Db; io: Io; home: string; docker: DockerRu
       const search = Array.isArray(health?.providers) ? health.providers.filter((p): p is string => typeof p === "string") : [];
       const renderer = await browserRenderer(o.docker, id).catch(() => null);
       const accounts = researchAccounts(await listAccounts({ docker: o.docker }).catch(() => []));
-      return hostResearchEnv({ db: o.db, env: o.io.env, proxy: health ? { url: `http://127.0.0.1:${o.inferencePort}`, secretPath, search } : null, profileExec: profilePrintExec(o.docker), accounts, renderer }, org, req, id);
+      const localConnections = researchLocalConnections((() => {
+        try {
+          return new ConnectionStore(o.home).list();
+        } catch {
+          return [];
+        }
+      })());
+      return hostResearchEnv({ db: o.db, env: o.io.env, proxy: health ? { url: `http://127.0.0.1:${o.inferencePort}`, secretPath, search } : null, profileExec: profilePrintExec(o.docker), accounts, localConnections, renderer }, org, req, id);
     },
   };
 }

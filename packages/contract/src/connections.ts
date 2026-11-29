@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { KeyCheckState, KeyHint, PROVIDERS, ProviderId, Wire } from "./provider-catalog.js";
+import { KeyCheckState, KeyHint, PROVIDERS, ProviderId, Wire, keyIsOptional } from "./provider-catalog.js";
 import type { Price } from "./provider-catalog.js";
 export * from "./provider-catalog.js";
 import { AgentCli, isKeyCli } from "./agent-cli.js";
@@ -83,7 +83,8 @@ export const AddConnectionBody = z.object({
 }).strict().superRefine((b, ctx) => {
   const info = PROVIDERS[b.provider];
   if (info.auth === "aws" || info.auth === "gcp") ctx.addIssue({ code: "custom", message: "cloud credentials, not a pasted key (Q-096)", path: ["provider"] });
-  const ownAddress = b.provider === "custom" || b.provider === "openai-compat";
+  // the person's own address may be keyless; so may a local server with an optional key (D-804)
+  const ownAddress = b.provider === "custom" || b.provider === "openai-compat" || keyIsOptional(b.provider);
   if (info.auth === "none" ? b.key !== undefined : b.key === undefined && !ownAddress) ctx.addIssue({ code: "custom", message: info.auth === "none" ? "no key for this provider" : "a key is needed", path: ["key"] });
   if (info.baseUrl === null && b.baseUrl === undefined) ctx.addIssue({ code: "custom", message: "an address is needed", path: ["baseUrl"] });
   if (b.baseUrl !== undefined && !upstreamUrl(b.baseUrl).ok) ctx.addIssue({ code: "custom", message: "https, or http on this computer", path: ["baseUrl"] });
@@ -103,7 +104,7 @@ export type AddConnectionReply = z.infer<typeof AddConnectionReply>;
 
 /** What `mandat local` finds on this computer for the first-run page: the servers that answer and their models. */
 export const DetectReply = z.object({
-  local: z.array(z.object({ provider: z.enum(["ollama", "lmstudio"]), models: z.array(ModelId).max(100) }).strict()).max(2),
+  local: z.array(z.object({ provider: z.enum(["ollama", "lmstudio", "llamacpp"]), models: z.array(ModelId).max(100) }).strict()).max(3),
   /** names of the environment variables that are set (never values) — "use the key you already have" */
   envKeys: z.array(z.enum(["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY"])).max(3),
 }).strict();

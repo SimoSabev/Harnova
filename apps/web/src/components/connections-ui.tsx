@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ModelId, PROVIDERS } from "@mandat/contract";
+import { ModelId, PROVIDERS, keyIsOptional } from "@mandat/contract";
 import type { Connection, DetectReply, ProviderId } from "@mandat/contract";
 import { useT } from "../i18n/client";
 import type { Key } from "../i18n/t";
@@ -21,12 +21,17 @@ const ERR: Record<string, Key> = {
   proxy_start_failed: "conn.err.proxy", control_unavailable: "error.keys_unavailable", keys_unavailable: "error.keys_unavailable", not_an_owner: "error.keys_not_an_owner",
 };
 // the first-run cards (each has its own title and hint in the catalog); every other provider is in Settings → API keys (D-475)
-type WelcomeId = "claude-sub" | "chatgpt-sub" | "anthropic" | "openai" | "gemini" | "deepseek" | "kimi" | "zai" | "custom" | "ollama" | "lmstudio";
-const GROUPS: { title: Key; ids: WelcomeId[] }[] = [
+type WelcomeId = "claude-sub" | "chatgpt-sub" | "anthropic" | "openai" | "gemini" | "deepseek" | "kimi" | "zai" | "custom" | "ollama" | "lmstudio" | "llamacpp";
+export const WELCOME_GROUPS: { title: Key; ids: WelcomeId[] }[] = [
   { title: "conn.group.subscription", ids: ["claude-sub", "chatgpt-sub"] },
   { title: "conn.group.key", ids: ["anthropic", "openai", "gemini", "deepseek", "kimi", "zai", "custom"] },
-  { title: "conn.group.local", ids: ["ollama", "lmstudio"] },
+  // D-804: llama.cpp's llama-server runs the GGUF models Ollama cannot (Qwen3.6)
+  { title: "conn.group.local", ids: ["ollama", "lmstudio", "llamacpp"] },
 ];
+const GROUPS = WELCOME_GROUPS;
+
+/** The key field of a connection: none (Ollama), optional (llama.cpp with --api-key, a custom address) or required. */
+export const keyFieldOf = (p: ProviderId): "none" | "required" | "optional" => (PROVIDERS[p].auth === "none" ? "none" : p === "custom" || keyIsOptional(p) ? "optional" : "required");
 const TIER: Record<"best" | "balanced" | "fast", Key> = { best: "conn.tier.best", balanced: "conn.tier.balanced", fast: "conn.tier.fast" };
 
 async function send(url: string, method: "PUT" | "DELETE", body?: unknown): Promise<{ status: number; body: Record<string, unknown> }> {
@@ -106,7 +111,7 @@ function KeyConnect({ provider, available, onSaved }: { provider: ProviderId; av
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-  const needsKey = info.auth !== "none" && provider !== "custom";
+  const needsKey = keyFieldOf(provider) === "required";
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -145,6 +150,7 @@ function KeyConnect({ provider, available, onSaved }: { provider: ProviderId; av
           <span className="font-medium">{t("conn.key")}</span>
           <input className={`${input} mt-1.5 font-mono`} type="password" aria-label={t("conn.key")} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} required={needsKey} minLength={20} maxLength={512} />
           <span className="mt-1 block text-xs text-mute">
+            {keyIsOptional(provider) && <>{t("conn.keyOptional")}{" "}</>}
             {t("conn.keyPrivacy")}{" "}
             {info.keyPage && <a href={info.keyPage} target="_blank" rel="noopener noreferrer" className="underline">{t("conn.getKey")}</a>}
           </span>
@@ -152,7 +158,7 @@ function KeyConnect({ provider, available, onSaved }: { provider: ProviderId; av
       )}
       <ModelPicker provider={provider} available={available} models={m.models} defaultModel={m.defaultModel} onChange={(models, defaultModel) => setM({ models, defaultModel })} />
       {!info.live && <p className="text-xs text-mute">{t("conn.unverified")} <a href={info.docs} target="_blank" rel="noopener noreferrer" className="underline">{t("conn.docs")}</a></p>}
-      <button type="submit" className={btn.primary} disabled={busy || m.models.length === 0}>{busy ? t("conn.checking") : t(info.auth === "none" ? "conn.save" : "conn.checkSave")}</button>
+      <button type="submit" className={btn.primary} disabled={busy || m.models.length === 0}>{busy ? t("conn.checking") : t(info.auth === "none" || (keyIsOptional(provider) && !key.trim()) ? "conn.save" : "conn.checkSave")}</button>
       {err && <p className="text-sm text-bad" role="alert">{err}</p>}
     </form>
   );
@@ -181,7 +187,7 @@ export function ConnectWizard({ connections, detect, agents, accountName, startA
   const router = useRouter();
   const [step, setStep] = useState<"pick" | "connect" | "default">(startAt);
   const found = (id: WelcomeId) => detect?.local.find((l) => l.provider === id)?.models ?? null;
-  const preselect = new Set<WelcomeId>(connections.length === 0 && agents.length === 0 ? ["claude-sub", ...(["ollama", "lmstudio"] as const).filter((p) => found(p) !== null)] : []);
+  const preselect = new Set<WelcomeId>(connections.length === 0 && agents.length === 0 ? ["claude-sub", ...(["ollama", "lmstudio", "llamacpp"] as const).filter((p) => found(p) !== null)] : []);
   const [picked, setPicked] = useState<Set<WelcomeId>>(preselect);
   const [choice, setChoice] = useState<{ agent: string; model: string | null }>({ agent: agents[0]?.id ?? "", model: agents[0]?.defaultModel ?? null });
   const [err, setErr] = useState<string | null>(null);
@@ -326,7 +332,7 @@ export function ConnectionsManager({ connections, agents, preferred }: { connect
             <div className="flex flex-wrap items-center gap-3">
               <h2 id={`c-${c.id}`} className="font-display text-base font-semibold">{c.label}</h2>
               <span className="text-xs text-mute">{info.label} · {t(kind)}</span>
-              {info.auth !== "none" && info.kind !== "subscription" && <StatusBadge tone={c.hasKey ? "green" : "amber"} label={t(c.hasKey ? "conn.keySaved" : "conn.keyMissing")} />}
+              {info.auth !== "none" && info.kind !== "subscription" && (c.hasKey || !keyIsOptional(c.provider)) && <StatusBadge tone={c.hasKey ? "green" : "amber"} label={t(c.hasKey ? "conn.keySaved" : "conn.keyMissing")} />}
               {c.baseUrl && <span className="truncate font-mono text-xs text-mute">{c.baseUrl}</span>}
               {info.kind !== "subscription" && <button type="button" className={`${btn.ghost} ml-auto`} onClick={() => void remove(c)}>{t("conn.remove")}</button>}
             </div>

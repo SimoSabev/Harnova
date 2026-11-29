@@ -1,4 +1,4 @@
-import { ModelId, PROVIDERS, SUBSCRIPTIONS, canSignIn, connectionLabel, isKeyCli, parseAgentRef } from "@mandat/contract";
+import { ModelId, PROVIDERS, SUBSCRIPTIONS, canSignIn, connectionLabel, isKeyCli, keyIsOptional, parseAgentRef } from "@mandat/contract";
 import type { AgentCli, ChannelRef, Connection } from "@mandat/contract";
 import { ALLOWED_MODELS } from "@mandat/llm-proxy";
 
@@ -37,7 +37,8 @@ export function routeOf(agent: string, model: string | null, conns: readonly Con
   const id = via.id;
   const c = conns.find((x) => x.id === id);
   const info = c ? PROVIDERS[c.provider] : null;
-  if (!c || !info || info.kind === "subscription" || (info.auth !== "none" && !c.hasKey)) return { ok: false, reason: "no_connection" };
+  // D-804: a local server with an optional key runs without one
+  if (!c || !info || info.kind === "subscription" || (info.auth !== "none" && !c.hasKey && !keyIsOptional(c.provider))) return { ok: false, reason: "no_connection" };
   // D-427, D-470: the CLI must speak the connection's format (Claude Code ↔ Anthropic, Codex ↔ OpenAI Responses, Gemini
   // CLI ↔ Gemini); a format no agent here speaks (agent null) never runs
   if (info.agent !== r.cli) return { ok: false, reason: "no_connection" };

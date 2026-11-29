@@ -7,7 +7,7 @@ import { demoEnv } from "@mandat/research";
 import type { DockerRunner } from "@mandat/sandbox";
 import { DEMO_ORG_ID, runResearchOnce, seedMinimal } from "@mandat/worker";
 import { pgliteDb } from "../../../apps/worker/src/online/pglite-db.test-helper.js";
-import { profilePrintExec, researchAccounts, researchAsk, researchDemo, researchEngine, traceLine } from "./commands/research.js";
+import { profilePrintExec, researchAccounts, researchAsk, researchLocalConnections, researchDemo, researchEngine, traceLine } from "./commands/research.js";
 import type { Io } from "./output.js";
 
 const io = () => {
@@ -187,5 +187,14 @@ describe("researchAccounts", () => {
   it("the signed-in Claude subscriptions, by their agent ref", () => {
     const a = (agent: string, cli: "claude" | "codex", loggedIn: boolean) => ({ name: agent.split("@")[1] ?? "", agent, cli, loggedIn, email: null, plan: null });
     expect(researchAccounts([a("claude@work", "claude", true), a("claude@out", "claude", false), a("codex@x", "codex", true)])).toEqual(["claude@work"]);
+  });
+});
+
+// D-804: a model on this computer saved as a connection is a research model too (through the proxy)
+describe("researchLocalConnections", () => {
+  it("the saved local connections Claude Code's format reaches, each with its default model; keys and subscriptions are not", () => {
+    const c = (id: string, provider: "llamacpp" | "ollama" | "deepseek" | "claude-sub", model: string) => ({ id, provider, label: id, baseUrl: null, models: [model], defaultModel: model, hasKey: false });
+    expect(researchLocalConnections([c("llamacpp", "llamacpp", "qwen3.6-35b-a3b"), c("ollama", "ollama", "qwen3:4b"), c("deepseek", "deepseek", "deepseek-v4-pro"), c("lichno", "claude-sub", "claude-opus-5-5")]))
+      .toEqual([{ id: "llamacpp", model: "qwen3.6-35b-a3b" }, { id: "ollama", model: "qwen3:4b" }]);
   });
 });

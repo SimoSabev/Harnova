@@ -55,8 +55,13 @@ describe("detectLocal (D-393)", () => {
   it("Ollama's /api/tags and LM Studio's /v1/models on this computer; silent servers are skipped", async () => {
     const f = fakeFetch((c) => (c.url === "http://127.0.0.1:11434/api/tags" ? { status: 200, json: { models: [{ name: "qwen3-coder:latest" }, { name: "bad name" }] } } : new Error("refused")));
     expect(await detectLocal(f.f)).toEqual([{ provider: "ollama", models: ["qwen3-coder:latest"] }]);
-    const both = fakeFetch((c) => (c.url.includes("11434") ? { status: 200, json: { models: [] } } : { status: 200, json: { data: [{ id: "qwen2.5-coder-7b" }] } }));
+    const both = fakeFetch((c) => (c.url.includes("11434") ? { status: 200, json: { models: [] } } : c.url.includes(":1234/") ? { status: 200, json: { data: [{ id: "qwen2.5-coder-7b" }] } } : new Error("refused")));
     expect(await detectLocal(both.f)).toEqual([{ provider: "ollama", models: [] }, { provider: "lmstudio", models: ["qwen2.5-coder-7b"] }]);
+  });
+  it("D-804: llama-server's /v1/models on 8080 (its --alias); one with --api-key answers 401 and is not shown", async () => {
+    const f = fakeFetch((c) => (c.url === "http://127.0.0.1:8080/v1/models" ? { status: 200, json: { object: "list", data: [{ id: "qwen3.6-35b-a3b" }] } } : new Error("refused")));
+    expect(await detectLocal(f.f)).toEqual([{ provider: "llamacpp", models: ["qwen3.6-35b-a3b"] }]);
+    expect(await detectLocal(fakeFetch((c) => (c.url.includes("8080") ? 401 : new Error("refused"))).f)).toEqual([]);
   });
 });
 
@@ -83,6 +88,19 @@ describe("Connections (D-393)", () => {
     expect(bad.restarts()).toBe(0);
     const gone = make(() => new Error("refused"));
     expect(await gone.c.add({ provider: "ollama", models: ["qwen3-coder"] })).toEqual({ ok: false, error: "unreachable" });
+  });
+  it("D-804: llama.cpp with no key (a bare llama-server) or with one (a shared server): only its models list is asked", async () => {
+    const m = make();
+    const r = await m.c.add({ provider: "llamacpp", models: ["qwen3.6-35b-a3b"] });
+    expect(r).toMatchObject({ ok: true, connection: { id: "llamacpp", baseUrl: "http://127.0.0.1:8080", hasKey: false, check: { status: "ok" } } });
+    expect(m.calls[0]).toMatchObject({ url: "http://127.0.0.1:8080/v1/models", method: "GET" });
+    expect(await m.c.check("llamacpp")).toMatchObject({ status: "ok" }); // no key saved → none needed
+    const h = await m.c.add({ provider: "llamacpp", id: "hermes", label: "Hermes", baseUrl: "http://127.0.0.1:18434", key: KEY, models: ["Qwen3.6-35B-A3B-UD-Q4_K_M"] });
+    expect(h).toMatchObject({ ok: true, connection: { id: "hermes", hasKey: true } });
+    expect(m.calls.at(-1)).toMatchObject({ url: "http://127.0.0.1:18434/v1/models", method: "GET", headers: { authorization: `Bearer ${KEY}` } });
+    expect(JSON.stringify(h)).not.toContain(KEY);
+    const refused = make(() => 401);
+    expect(await refused.c.add({ provider: "llamacpp", baseUrl: "http://127.0.0.1:18434", models: ["q"] })).toEqual({ ok: false, error: "bad_key" });
   });
   it("the provider keys keep their names (anthropic, openai) so `claude` and `codex` keep working", async () => {
     const m = make();

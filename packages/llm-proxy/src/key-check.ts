@@ -7,7 +7,8 @@ import type { ApiFormat, AuthStyle, KeyCheck } from "@mandat/contract";
 const TIMEOUT_MS = 15_000;
 const BODY_LIMIT = 4096;
 
-export interface CheckTarget { wire: ApiFormat; base: string; auth: AuthStyle; key: string; model: string }
+/** local: a server on this computer (D-804) — asked for its models list only, with its key when it has one */
+export interface CheckTarget { wire: ApiFormat; base: string; auth: AuthStyle; key: string; model: string; local?: boolean }
 
 function authHeaders(auth: AuthStyle, key: string): Record<string, string> {
   if (key === "") return {};
@@ -23,7 +24,7 @@ function request(t: CheckTarget): { url: string; init: RequestInit } {
   const json = { ...authHeaders(t.auth, t.key), "content-type": "application/json" };
   const post = (path: string, body: unknown, extra: Record<string, string> = {}) => ({ url: `${base}${path}`, init: { method: "POST", headers: { ...json, ...extra }, body: JSON.stringify(body) } });
   // a server on this computer has no key and no credit: is it there? (a 1-token message would load a big model)
-  if (t.auth === "none") return { url: `${base}/v1/models`, init: { method: "GET", headers: {} } };
+  if (t.auth === "none" || t.local === true) return { url: `${base}/v1/models`, init: { method: "GET", headers: authHeaders(t.auth, t.key) } };
   switch (t.wire) {
     case "anthropic":
       return post("/v1/messages", { model: t.model, max_tokens: 1, messages: [{ role: "user", content: "ping" }] }, { "anthropic-version": "2023-06-01" });
@@ -57,7 +58,8 @@ export async function checkKey(f: typeof fetch, t: CheckTarget, timeoutMs = TIME
   try {
     const r = await f(url, { ...init, signal: AbortSignal.timeout(timeoutMs), redirect: "error" });
     const body = (await r.text().catch(() => "")).slice(0, BODY_LIMIT);
-    if (t.auth === "none") return r.status < 500 ? "ok" : "unreachable";
+    // D-804: a local server that refuses (llama-server --api-key) wants a key; any other answer means it is there
+    if (t.auth === "none" || t.local === true) return r.status === 401 || r.status === 403 ? "bad_key" : r.status < 500 ? "ok" : "unreachable";
     return classifyCheck(r.status, body);
   } catch {
     return "unreachable";

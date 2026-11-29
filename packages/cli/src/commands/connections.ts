@@ -1,4 +1,4 @@
-import { AddConnectionBody, ModelId, ModelsBody, PROVIDERS, Preferences, SUBSCRIPTIONS, nextConnectionId, upstreamUrl } from "@mandat/contract";
+import { AddConnectionBody, ModelId, ModelsBody, PROVIDERS, Preferences, SUBSCRIPTIONS, connectionAuth, keyIsOptional, nextConnectionId, upstreamUrl } from "@mandat/contract";
 import type { AddConnectionReply, CheckKeyReply, Connection, ConnectionsReply, DetectReply, ProviderId, SubscriptionId } from "@mandat/contract";
 import { checkKey } from "@mandat/llm-proxy";
 import type { ConnectionStore } from "@mandat/llm-proxy";
@@ -11,7 +11,7 @@ type Fetch = typeof fetch;
 // D-472: the key check lives in @mandat/llm-proxy (one 1-token request in the provider's format, four results)
 export { checkKey };
 
-/** Ollama (/api/tags) and LM Studio (/v1/models) on this computer; a server that does not answer is left out. */
+/** Ollama (/api/tags), LM Studio and llama.cpp (/v1/models) on this computer; a server that does not answer is left out. */
 export async function detectLocal(f: Fetch): Promise<DetectReply["local"]> {
   const probe = async (url: string, pick: (j: unknown) => unknown[]): Promise<string[] | null> => {
     try {
@@ -23,11 +23,18 @@ export async function detectLocal(f: Fetch): Promise<DetectReply["local"]> {
     }
   };
   const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-  const [ollama, lmstudio] = await Promise.all([
+  const ids = (j: unknown) => arr((j as { data?: unknown }).data).map((m) => (m as { id?: unknown }).id);
+  const [ollama, lmstudio, llamacpp] = await Promise.all([
     probe("http://127.0.0.1:11434/api/tags", (j) => arr((j as { models?: unknown }).models).map((m) => (m as { name?: unknown }).name)),
-    probe("http://127.0.0.1:1234/v1/models", (j) => arr((j as { data?: unknown }).data).map((m) => (m as { id?: unknown }).id)),
+    probe("http://127.0.0.1:1234/v1/models", ids),
+    // D-804: llama-server's default port in its README; one started with --api-key answers 401 and is not shown
+    probe("http://127.0.0.1:8080/v1/models", ids),
   ]);
-  return [...(ollama ? [{ provider: "ollama" as const, models: ollama }] : []), ...(lmstudio ? [{ provider: "lmstudio" as const, models: lmstudio }] : [])];
+  return [
+    ...(ollama ? [{ provider: "ollama" as const, models: ollama }] : []),
+    ...(lmstudio ? [{ provider: "lmstudio" as const, models: lmstudio }] : []),
+    ...(llamacpp ? [{ provider: "llamacpp" as const, models: llamacpp }] : []),
+  ];
 }
 
 const recommended = (p: ProviderId, models: readonly string[]): string => PROVIDERS[p].models.find((m) => m.recommended && models.includes(m.id))?.id ?? (models[0] as string);
@@ -68,7 +75,7 @@ export class Connections {
     const baseUrl = b.data.baseUrl ?? info.baseUrl;
     if (baseUrl === null || !upstreamUrl(baseUrl).ok) return { ok: false, error: "bad_address" };
     const defaultModel = b.data.defaultModel ?? recommended(b.data.provider, b.data.models);
-    const check = await checkKey(this.d.fetch, { wire: info.wire, base: baseUrl, auth: b.data.key === undefined ? "none" : info.auth, key: b.data.key ?? "", model: defaultModel });
+    const check = await checkKey(this.d.fetch, { wire: info.wire, base: baseUrl, auth: b.data.key === undefined ? "none" : info.auth, key: b.data.key ?? "", model: defaultModel, local: info.kind === "local" });
     // D-472: a refused key or a silent server is not saved; a key without credit is (it works once topped up)
     if (check === "bad_key" || check === "unreachable") return { ok: false, error: check };
     let connection: Connection;
@@ -100,9 +107,9 @@ export class Connections {
       } catch {
         key = "";
       }
-      if (key === "") return { status: "bad_key", at: this.at() };
+      if (key === "" && !keyIsOptional(c.provider)) return { status: "bad_key", at: this.at() };
     }
-    const status = base === null ? "unreachable" : await checkKey(this.d.fetch, { wire: info.wire, base, auth: info.auth, key, model: c.defaultModel });
+    const status = base === null ? "unreachable" : await checkKey(this.d.fetch, { wire: info.wire, base, auth: connectionAuth(c.provider, key !== ""), key, model: c.defaultModel, local: info.kind === "local" });
     const state = { status, at: this.at() } as const;
     this.d.store.setCheck(id, state);
     return state;
