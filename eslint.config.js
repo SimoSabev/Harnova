@@ -12,7 +12,7 @@ const HTML_SINKS = [
 ];
 
 export default tseslint.config(
-  { ignores: ["**/dist/**", "**/coverage/**", "**/node_modules/**", "fixtures/**", ".mandat/**", "docs/spec/**", ".next/**", "**/.next/**", "apps/site/out/**", ".claude/**"] },
+  { ignores: ["**/dist/**", "**/coverage/**", "**/node_modules/**", "fixtures/**", ".mandat/**", "docs/spec/**", ".next/**", "**/.next/**", "apps/site/out/**", ".claude/**", "docs/competition/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
