@@ -7165,3 +7165,47 @@ Escape прави същото.
 „/“ водеше към същата страница, компонентът оставаше и листът стоеше отгоре — бутонът не правеше нищо.
 Тестове: web new-task-mode.test.ts (+1): в листа на интервюто „Затвори“ е `<button type="button">`, не `<a href="/">`.
 Статус: решено от кодера.
+## D-804 Локален модел през llama.cpp (`llama-server`): доставчик `llamacpp`, ключ по избор, ресърч и голо повикване (жив тест 28.11.2026)
+Решение: (1) Нов доставчик `llamacpp` в каталога: kind local, група local, Claude Code (`wire` anthropic), адрес по
+подразбиране `http://127.0.0.1:8080`, `auth` bearer, но ключът е по избор (`keyIsOptional` = local и auth ≠ none):
+голият `llama-server` е без ключ, споделеният (на Hermes Agent, `--api-key-file`) — с ключ. Без записан ключ проксито
+ходи без заглавка (`connectionAuth`, `ConnectionStore.upstreams`), работникът и полето за задача го пускат
+(`routeOf`, `taskAgents`). Цена 0, стълбата до ниво 1 (D-393 (4), спец. 5.3), спиране при `agent:no_tools` (D-422).
+(2) Проверката на локален сървър е само `GET /v1/models` (с ключа, ако има): едно съобщение с 1 токен зарежда 22 GB модел
+и изтича за 15 s. 401/403 от локален сървър = „иска ключ“ (`bad_key`), всичко друго под 500 = „има го“.
+(3) `/welcome` и „Настройки → Модели → Добави връзка“ имат карта „llama.cpp“; `detectLocal` пита и
+`127.0.0.1:8080/v1/models` (`--alias` на сървъра е името на модела); сървър с ключ отговаря 401 и не се показва.
+(4) Ресърчът ползва записаните локални връзки (Claude Code формат) през проксито с токен `u = <връзка>`
+(`localConnections` на `hostResearchEnv`, `researchLocalConnections` в CLI) — досега само `MANDAT_LOCAL_MODEL_URL`.
+(5) Разговорът приема голо повикване `{"tool": "read_file", "path": …}` (и `{"say": …, "tool": …}`) за повикване, ако
+инструментът е от `ChatToolCall`; непознат „tool“ остава нечетим.
+(6) Спрял разговор с `model endpoint answered 5xx` / `unreachable` казва, че сървърът на модела е паднал или не
+отговаря (`chat.modelError`), вместо „причината не е известна“.
+Защо: Симо иска неограничени живи тестове с модела, който вече има от Hermes Agent: `Qwen3.6-35B-A3B-UD-Q4_K_M.gguf`
+(22,7 GB) в `~/.hermes/models/`. Ollama не го пуска: Unsloth пише, че нито един Qwen3.6 GGUF не работи в Ollama
+заради отделния mmproj (https://unsloth.ai/docs/models/qwen3.6, четено 28.11.2026; [НП] с нашия Ollama). llama-server
+говори Anthropic Messages API (`/v1/messages`, `/v1/messages/count_tokens`) от 19.01.2026
+(https://huggingface.co/blog/ggml-org/anthropic-messages-api-in-llamacpp, PR https://github.com/ggml-org/llama.cpp/pull/17570,
+сървър: https://github.com/ggml-org/llama.cpp/tree/master/tools/server; четено 28.11.2026). Двоичният файл на Hermes
+(`~/.hermes/tools/llamacpp-metal-12144-darwin-arm64/llama-server`, build 12144, commit 69ee2ecc0) съдържа `/v1/messages`,
+`/v1/messages/count_tokens`, `/v1/models` и `X-Api-Key`; `--help` (28.11.2026): `-a/--alias`, `--api-key`, `--port`
+(по подразбиране 9931 в тази сборка — затова винаги `--port 8080`), `-c`, `-np`, `-fa`, `-ctk/-ctv`, `--jinja`,
+`--no-mmproj`, `--reasoning`, `--reasoning-budget`. `Authorization: Bearer` за `--api-key` [НП на живо: ключът на
+Hermes не е четен — отказано от класификатора на сесията]; рутерният режим на Hermes (`--models-preset`,
+`--models-autoload`) през Harnova [НП].
+На живо (28.11.2026, Apple M6, 32 GB): отделен `llama-server` на 8080 (същият GGUF, `-c 65536 -np 1 -fa on -ctk q8_0
+-ctv q8_0 --jinja --no-mmproj`) зарежда за ~23 s; ~810–910 ток/s за промпта, 35–41 ток/s генериране; моделът мисли по
+подразбиране (блок `thinking`). Пътят прокси → `host.docker.internal:8080` → llama-server работи (Docker Desktop).
+Разговор „Попитай първо“ с връзка LM Studio към 8080 (днешният код, без ключ): верен отговор на български за ~17 s.
+Задача на `local/bakery-shop` („Започни работа“ от разговора; formatPieces с тест): Claude Code в пясъчника → проксито →
+llama-server, **VERIFIED**, $0, 9,75 мин, `channel_kind` local (t_mx0wv1g54c28f563). Ollama (`claude+ollama`,
+`qwen3-4b-32k`) е същият път; Симо го ползва като агент по подразбиране — затова той пълни GPU паметта (по-долу).
+Намерени грешки: (а) Metal OOM (`kIOGPUCommandBufferCallbackErrorOutOfMemory`) — Ollama зареди `qwen3-4b-32k` (7,6 GB)
+за друг разговор с агента по подразбиране; двата модела не се побират, а llama-server след това не се възстановява без
+рестарт → ръководството (docs/setup/local-model.md) и текстът (6); (б) разговорът за задача падаше с „отговорът не
+може да се прочете“: Qwen върна `{"tool": "read_file", "path": "src/format.ts"}` без обвивка → (5).
+Тестове: contract connections.test.ts (+2); llm-proxy connections-store.test.ts (+1), key-check.test.ts (+1); cli
+connections.test.ts (+2), research.test.ts (+1); worker agent-route.test.ts (+1), research-host.test.ts (+1),
+conversation.test.ts (+1); web agents.test.ts (+1), connections-ui.test.ts (+2), chat.test.ts (+3 проверки).
+Статус: решено от кодера; картата „llama.cpp“, ресърчът и (5) на живо — след сливане и нова сборка на приложението
+(инсталираното е от основния клон).
