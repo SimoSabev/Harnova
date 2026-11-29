@@ -25,7 +25,7 @@ export interface HostResearchOptions {
   profileExec: ((profile: string, argv: string[], stdin: string, signal?: AbortSignal) => Promise<string>) | null;
   /** live test 28.11: the signed-in subscriptions of this computer (agent refs, e.g. claude@work) — each is a model too */
   accounts?: readonly string[];
-  /** D-803: the saved connections to a model on this computer (Claude Code's format) — each a research model via the proxy */
+  /** D-804: the saved connections to a model on this computer (Claude Code's format) — each a research model via the proxy */
   localConnections?: readonly { id: string; model: string }[];
   renderer?: Renderer | null;
   now?: () => number;
@@ -89,7 +89,7 @@ export async function hostResearchEnv(o: HostResearchOptions, org: string, req: 
     clients.set(ch.id, cliModel({ channel: ch, exec: (argv, stdin, signal) => run(name, argv, stdin, signal) }));
     channels.push(ch);
   }
-  // D-803: a saved local connection (llama.cpp, Ollama, LM Studio) answers through the proxy with its own upstream ($0)
+  // D-804: a saved local connection (llama.cpp, Ollama, LM Studio) answers through the proxy with its own upstream ($0)
   if (o.proxy && secret) {
     for (const [i, c] of (o.localConnections ?? []).entries()) {
       const label = connectionLabel(c.id);

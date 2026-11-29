@@ -70,7 +70,7 @@ describe("the host research environment (D-409)", () => {
     await e.clientOf(work).complete({ system: "s", user: "u", maxTokens: 10, json: false });
     expect(seen).toEqual(["work"]);
   });
-  // D-803: a model on this computer saved as a connection (llama.cpp, Ollama, LM Studio) answers research through the proxy
+  // D-804: a model on this computer saved as a connection (llama.cpp, Ollama, LM Studio) answers research through the proxy
   it("a saved local connection is a research model through the proxy: its own upstream in the token, $0; none without the proxy", async () => {
     const seenAuth: string[] = [];
     const { createServer } = await import("node:http");

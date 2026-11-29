@@ -73,7 +73,7 @@ describe("checkKey (D-472)", () => {
     expect(l.seen[0]).toMatchObject({ url: "http://127.0.0.1:11434/v1/models", method: "GET" }); // never loads a model
     expect(Object.keys(l.seen[0]?.headers ?? {}).some((h) => ["authorization", "x-api-key", "api-key", "x-goog-api-key"].includes(h))).toBe(false);
   });
-  it("D-803: a local server is only asked for its models list (a 1-token message would load the model), with its key when it has one; 401 = it wants a key", async () => {
+  it("D-804: a local server is only asked for its models list (a 1-token message would load the model), with its key when it has one; 401 = it wants a key", async () => {
     const k = fakeFetch({ status: 200 });
     expect(await checkKey(k.f, { wire: "anthropic", base: "http://127.0.0.1:18434", auth: "bearer", key: KEY, model: "q", local: true })).toBe("ok");
     expect(k.seen[0]).toMatchObject({ url: "http://127.0.0.1:18434/v1/models", method: "GET", headers: { authorization: `Bearer ${KEY}` } });

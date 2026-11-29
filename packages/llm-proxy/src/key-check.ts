@@ -7,7 +7,7 @@ import type { ApiFormat, AuthStyle, KeyCheck } from "@mandat/contract";
 const TIMEOUT_MS = 15_000;
 const BODY_LIMIT = 4096;
 
-/** local: a server on this computer (D-803) — asked for its models list only, with its key when it has one */
+/** local: a server on this computer (D-804) — asked for its models list only, with its key when it has one */
 export interface CheckTarget { wire: ApiFormat; base: string; auth: AuthStyle; key: string; model: string; local?: boolean }
 
 function authHeaders(auth: AuthStyle, key: string): Record<string, string> {
@@ -58,7 +58,7 @@ export async function checkKey(f: typeof fetch, t: CheckTarget, timeoutMs = TIME
   try {
     const r = await f(url, { ...init, signal: AbortSignal.timeout(timeoutMs), redirect: "error" });
     const body = (await r.text().catch(() => "")).slice(0, BODY_LIMIT);
-    // D-803: a local server that refuses (llama-server --api-key) wants a key; any other answer means it is there
+    // D-804: a local server that refuses (llama-server --api-key) wants a key; any other answer means it is there
     if (t.auth === "none" || t.local === true) return r.status === 401 || r.status === 403 ? "bad_key" : r.status < 500 ? "ok" : "unreachable";
     return classifyCheck(r.status, body);
   } catch {

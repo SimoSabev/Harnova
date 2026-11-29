@@ -27,7 +27,7 @@ export async function detectLocal(f: Fetch): Promise<DetectReply["local"]> {
   const [ollama, lmstudio, llamacpp] = await Promise.all([
     probe("http://127.0.0.1:11434/api/tags", (j) => arr((j as { models?: unknown }).models).map((m) => (m as { name?: unknown }).name)),
     probe("http://127.0.0.1:1234/v1/models", ids),
-    // D-803: llama-server's default port in its README; one started with --api-key answers 401 and is not shown
+    // D-804: llama-server's default port in its README; one started with --api-key answers 401 and is not shown
     probe("http://127.0.0.1:8080/v1/models", ids),
   ]);
   return [

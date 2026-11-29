@@ -110,7 +110,7 @@ export function researchAccounts(list: readonly Account[]): string[] {
   return list.filter((a) => a.cli === "claude" && a.loggedIn).map((a) => a.agent);
 }
 
-/** D-803: the saved connections to a model on this computer that Claude Code's format reaches (research asks them via the proxy) */
+/** D-804: the saved connections to a model on this computer that Claude Code's format reaches (research asks them via the proxy) */
 export function researchLocalConnections(list: readonly Connection[]): { id: string; model: string }[] {
   return list.filter((c) => PROVIDERS[c.provider].kind === "local" && PROVIDERS[c.provider].wire === "anthropic").map((c) => ({ id: c.id, model: c.defaultModel }));
 }

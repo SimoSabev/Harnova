@@ -228,7 +228,7 @@ export function stopOf(status: string, error: string | null): { key: StopKey; at
     const at = limitResetsAt(error);
     return at === null ? { key: "chat.limitUnknown" } : { key: limitLikely(error) ? "chat.limitLikely" : "chat.limit", at };
   }
-  // D-803: the model's own server failed or did not answer (a local server out of memory, stopped)
+  // D-804: the model's own server failed or did not answer (a local server out of memory, stopped)
   if (status === "failed" && error !== null && /^model endpoint (answered 5\d\d|unreachable)\b/.test(error)) return { key: "chat.modelError" };
   if (status === "failed") return { key: error === ACCOUNT_NOT_RESPONDING ? "chat.notResponding" : "chat.failed" };
   if (status === "overloaded" || status === "budget" || status === "expired") return { key: `chat.${status}` };

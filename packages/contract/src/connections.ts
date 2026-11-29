@@ -83,7 +83,7 @@ export const AddConnectionBody = z.object({
 }).strict().superRefine((b, ctx) => {
   const info = PROVIDERS[b.provider];
   if (info.auth === "aws" || info.auth === "gcp") ctx.addIssue({ code: "custom", message: "cloud credentials, not a pasted key (Q-096)", path: ["provider"] });
-  // the person's own address may be keyless; so may a local server with an optional key (D-803)
+  // the person's own address may be keyless; so may a local server with an optional key (D-804)
   const ownAddress = b.provider === "custom" || b.provider === "openai-compat" || keyIsOptional(b.provider);
   if (info.auth === "none" ? b.key !== undefined : b.key === undefined && !ownAddress) ctx.addIssue({ code: "custom", message: info.auth === "none" ? "no key for this provider" : "a key is needed", path: ["key"] });
   if (info.baseUrl === null && b.baseUrl === undefined) ctx.addIssue({ code: "custom", message: "an address is needed", path: ["baseUrl"] });

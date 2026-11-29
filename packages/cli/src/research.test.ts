@@ -190,7 +190,7 @@ describe("researchAccounts", () => {
   });
 });
 
-// D-803: a model on this computer saved as a connection is a research model too (through the proxy)
+// D-804: a model on this computer saved as a connection is a research model too (through the proxy)
 describe("researchLocalConnections", () => {
   it("the saved local connections Claude Code's format reaches, each with its default model; keys and subscriptions are not", () => {
     const c = (id: string, provider: "llamacpp" | "ollama" | "deepseek" | "claude-sub", model: string) => ({ id, provider, label: id, baseUrl: null, models: [model], defaultModel: model, hasKey: false });

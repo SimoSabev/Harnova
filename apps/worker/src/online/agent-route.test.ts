@@ -20,7 +20,7 @@ describe("routeOf (D-392)", () => {
     expect(routeOf("claude+deepseek", "claude-opus-5-5", conns)).toMatchObject({ ref: { model: "deepseek-v4-pro" } }); // not in its list → default
     expect(routeOf("claude+ollama", null, conns)).toMatchObject({ ref: { label: "conn-ollama", kind: "local", model: "qwen3-coder" }, local: true });
   });
-  it("D-803: llama.cpp without a key runs (its key is optional) as a local channel: ladder level 1, $0", () => {
+  it("D-804: llama.cpp without a key runs (its key is optional) as a local channel: ladder level 1, $0", () => {
     expect(routeOf("claude+llamacpp", null, conns)).toEqual({ ok: true, run: "claude", ref: { label: "conn-llamacpp", kind: "local", model: "qwen3.6-35b-a3b" }, account: null, local: true });
   });
   it("a connection that is gone, or needs a key it does not have → no_connection (the task waits, nothing runs)", () => {

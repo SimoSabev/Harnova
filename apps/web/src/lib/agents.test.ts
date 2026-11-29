@@ -69,7 +69,7 @@ describe("taskAgents (D-393)", () => {
     expect(r.find((a) => a.id === "claude+ollama")?.label).toBe("Claude Code · Ollama");
     expect(r.find((a) => a.id === "claude+ollama")?.local).toBe(true);
   });
-  it("D-803: a llama.cpp connection runs with or without its (optional) key, as a local model", () => {
+  it("D-804: a llama.cpp connection runs with or without its (optional) key, as a local model", () => {
     const l: Connection = { id: "llamacpp", provider: "llamacpp", label: "llama.cpp", baseUrl: "http://127.0.0.1:8080", models: ["qwen3.6-35b-a3b"], defaultModel: "qwen3.6-35b-a3b", hasKey: false };
     const r = taskAgents({ accounts: [], keys: [], connections: [l], demo: false, preferred: null }, "en");
     expect(r).toEqual([{ id: "claude+llamacpp", label: "Claude Code · llama.cpp", models: ["qwen3.6-35b-a3b"], defaultModel: "qwen3.6-35b-a3b", local: true }]);

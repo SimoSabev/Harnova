@@ -210,7 +210,7 @@ describe("a reply that is not one clean JSON object (D-533, live test)", () => {
     expect(parseReply('{"oops": ')).toEqual({ kind: "garbled" });
     expect(parseReply(say({ say: "<invoke name=\"x\"></invoke>Looking.", call: null }))).toEqual({ kind: "reply", reply: { say: "Looking.", call: null } });
   });
-  // D-803 (live test 28.11, Qwen3.6-35B-A3B on llama.cpp): a local model answered the bare call, without the envelope
+  // D-804 (live test 28.11, Qwen3.6-35B-A3B on llama.cpp): a local model answered the bare call, without the envelope
   it("a bare call ({tool, …}) or one with its words beside it is the call, not an unreadable answer", () => {
     expect(parseReply('{"tool": "read_file", "path": "src/format.ts"}')).toEqual({ kind: "reply", reply: { say: "", call: { tool: "read_file", path: "src/format.ts" } } });
     expect(parseReply('{"say": "Let me look.", "tool": "list_dir", "path": "src"}')).toEqual({ kind: "reply", reply: { say: "Let me look.", call: { tool: "list_dir", path: "src" } } });

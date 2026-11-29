@@ -121,7 +121,7 @@ export class ConnectionStore {
       if (!wire.success || info.auth === "aws" || info.auth === "gcp") continue;
       const u = upstreamUrl(c.baseUrl ?? info.baseUrl ?? "");
       const sealed = info.auth === "none" ? "" : this.keys().get(keyName(c));
-      // D-803: a local server with an optional key and none saved is reached without one
+      // D-804: a local server with an optional key and none saved is reached without one
       const auth: ProxyUpstream["auth"] = keyIsOptional(c.provider) && (sealed === null || sealed === "") ? "none" : info.auth;
       const key = auth === "none" ? "" : sealed;
       if (!u.ok || key === null) continue;

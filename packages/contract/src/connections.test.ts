@@ -71,9 +71,9 @@ describe("connections: ids, models, addresses (D-392)", () => {
   });
 });
 
-// D-803: llama.cpp's llama-server on this computer (the GGUF models Ollama cannot run, e.g. Qwen3.6): a local server, $0,
+// D-804: llama.cpp's llama-server on this computer (the GGUF models Ollama cannot run, e.g. Qwen3.6): a local server, $0,
 // ladder level 1; its key is optional — a bare server takes none, a shared one (Hermes Agent's) has its own --api-key
-describe("llama.cpp provider (D-803)", () => {
+describe("llama.cpp provider (D-804)", () => {
   it("local, Claude Code over /v1/messages, port 8080 by default, a Bearer key only when the person gives one", () => {
     expect(PROVIDERS.llamacpp).toMatchObject({ kind: "local", group: "local", agent: "claude", wire: "anthropic", baseUrl: "http://127.0.0.1:8080", auth: "bearer", keyPage: null });
     expect(PROVIDERS.llamacpp.docs).toMatch(/^https:\/\/github\.com\/ggml-org\/llama\.cpp/);

@@ -226,7 +226,7 @@ describe("stopOf: a stopped conversation says its cause (live test 27.11.2026, D
     expect(stopOf("limit", "subscription_limit resets 2026-11-27T18:00:00.000Z")).toEqual({ key: "chat.limit", at: "2026-11-27T18:00:00.000Z" });
     expect(stopOf("limit", "subscription_limit")).toEqual({ key: "chat.limitUnknown" });
     expect(stopOf("failed", "the subscription CLI timed out")).toEqual({ key: "chat.failed" });
-    // D-803 (live test 28.11): a local llama-server out of GPU memory answered 500 — the cause is known: the model's server
+    // D-804 (live test 28.11): a local llama-server out of GPU memory answered 500 — the cause is known: the model's server
     expect(stopOf("failed", "model endpoint answered 500")).toEqual({ key: "chat.modelError" });
     expect(stopOf("failed", "model endpoint unreachable")).toEqual({ key: "chat.modelError" });
     expect(stopOf("failed", "model endpoint answered 400")).toEqual({ key: "chat.failed" });

@@ -106,7 +106,7 @@ const ROWS: ProviderEntry[] = [
   row({ id: "ollama", label: "Ollama", kind: "local", group: "local", wire: "anthropic", baseUrl: "http://127.0.0.1:11434", auth: "none", keyPage: null, docs: "https://docs.ollama.com/api/anthropic-compatibility", checked: "2026-10-26", models: [{ id: "qwen3-coder", tier: "balanced", recommended: true }] }),
   // LM Studio's Anthropic-compatible endpoint: the models come from GET /v1/models of the running server
   row({ id: "lmstudio", label: "LM Studio", kind: "local", group: "local", wire: "anthropic", baseUrl: "http://127.0.0.1:1234", auth: "none", keyPage: null, docs: "https://lmstudio.ai/docs/developer/anthropic-compat" }),
-  // D-803: llama-server serves /v1/messages since 01.2026 (huggingface.co/blog/ggml-org/anthropic-messages-api-in-llamacpp,
+  // D-804: llama-server serves /v1/messages since 01.2026 (huggingface.co/blog/ggml-org/anthropic-messages-api-in-llamacpp,
   // PR ggml-org/llama.cpp#17570); --api-key is optional and read as `Authorization: Bearer` (build 12144, 28.11.2026)
   row({ id: "llamacpp", label: "llama.cpp", kind: "local", group: "local", wire: "anthropic", baseUrl: "http://127.0.0.1:8080", auth: "bearer", keyPage: null, docs: "https://github.com/ggml-org/llama.cpp/tree/master/tools/server", checked: "2026-11-28", live: true }),
   row({ id: "custom", label: "Anthropic-compatible address", kind: "api_key", group: "own", wire: "anthropic", baseUrl: null, auth: "x-api-key", keyPage: null, docs: "https://code.claude.com/docs/en/llm-gateway", checked: "2026-10-26" }),
@@ -181,7 +181,7 @@ export function nextConnectionId(provider: ProviderId, taken: readonly string[])
   }
   return `${provider.slice(0, 22)}-${Date.now().toString(36).slice(-8)}`;
 }
-/** D-803: a local server whose key the person may leave out (llama-server runs with or without --api-key). */
+/** D-804: a local server whose key the person may leave out (llama-server runs with or without --api-key). */
 export const keyIsOptional = (id: ProviderId): boolean => PROVIDERS[id].kind === "local" && PROVIDERS[id].auth !== "none";
 /** The auth the proxy uses for a saved connection: none for an optional key that was not given. */
 export const connectionAuth = (id: ProviderId, hasKey: boolean): AuthStyle => (keyIsOptional(id) && !hasKey ? "none" : PROVIDERS[id].auth);

@@ -83,7 +83,7 @@ export function taskAgents(o: { accounts: { agent: string; loggedIn: boolean; em
     const info = PROVIDERS[c.provider];
     // D-471: the first Anthropic / OpenAI key is the plain `claude` / `codex` above; D-470: no agent → not a choice
     const plain = (c.provider === "anthropic" || c.provider === "openai") && c.id === c.provider;
-    // D-803: a local server's key is optional
+    // D-804: a local server's key is optional
     if (info.kind === "subscription" || plain || info.agent === null || (info.auth !== "none" && !c.hasKey && !keyIsOptional(c.provider))) continue;
     const id = `${info.agent}+${c.id}`;
     out.push({ id, label: agentLabel(id, lang, c.label), models: c.models, defaultModel: c.defaultModel, local: info.kind === "local" });

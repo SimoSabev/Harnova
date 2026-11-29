@@ -13,8 +13,8 @@ describe("initialModels (D-393)", () => {
   });
 });
 
-// D-803: llama.cpp's llama-server — the GGUF models Ollama cannot run (Qwen3.6); its key only if it was started with one
-describe("llama.cpp on the first-run page (D-803)", () => {
+// D-804: llama.cpp's llama-server — the GGUF models Ollama cannot run (Qwen3.6); its key only if it was started with one
+describe("llama.cpp on the first-run page (D-804)", () => {
   it("a card among the local servers; the model it serves (its --alias) or one the person types", () => {
     expect(WELCOME_GROUPS.find((g) => g.title === "conn.group.local")?.ids).toEqual(["ollama", "lmstudio", "llamacpp"]);
     expect(initialModels("llamacpp", ["qwen3.6-35b-a3b"])).toEqual({ models: ["qwen3.6-35b-a3b"], defaultModel: "qwen3.6-35b-a3b" });

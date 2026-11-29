@@ -197,7 +197,7 @@ export type ParsedReply = { kind: "reply"; reply: ChatModelReply } | { kind: "ba
 const CALLABLE = new Set<string>(ChatToolCall.options.map((x) => x.shape.tool.value));
 const envelope = (o: unknown): unknown => {
   if (typeof o !== "object" || o === null) return o;
-  // D-803 (live test 28.11, Qwen3.6 on llama.cpp): a bare call {"tool": …, "path": …}, or one with its words beside it
+  // D-804 (live test 28.11, Qwen3.6 on llama.cpp): a bare call {"tool": …, "path": …}, or one with its words beside it
   const flat = o as Record<string, unknown>;
   if (flat.call === undefined && typeof flat.tool === "string" && CALLABLE.has(flat.tool)) {
     const { say, note, ...call } = flat;

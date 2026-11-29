@@ -108,7 +108,7 @@ describe("ConnectionStore: several keys, the hint and the check (D-471, D-472)",
     expect(s.get("cerebras")?.hasKey).toBe(true);
     expect(s.upstreams()).toEqual({});
   });
-  it("D-803: llama.cpp without a key is a keyless local upstream; with one (a shared llama-server) it sends Bearer", () => {
+  it("D-804: llama.cpp without a key is a keyless local upstream; with one (a shared llama-server) it sends Bearer", () => {
     const s = new ConnectionStore(home(), kek);
     s.put({ id: "llamacpp", provider: "llamacpp", label: "llama.cpp", baseUrl: "http://127.0.0.1:8080", models: ["qwen3.6-35b-a3b"], defaultModel: "qwen3.6-35b-a3b" });
     s.put({ id: "hermes", provider: "llamacpp", label: "Hermes", baseUrl: "http://127.0.0.1:18434", models: ["Qwen3.6-35B-A3B-UD-Q4_K_M"], defaultModel: "Qwen3.6-35B-A3B-UD-Q4_K_M" }, KEY);

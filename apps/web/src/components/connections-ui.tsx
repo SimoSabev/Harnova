@@ -25,7 +25,7 @@ type WelcomeId = "claude-sub" | "chatgpt-sub" | "anthropic" | "openai" | "gemini
 export const WELCOME_GROUPS: { title: Key; ids: WelcomeId[] }[] = [
   { title: "conn.group.subscription", ids: ["claude-sub", "chatgpt-sub"] },
   { title: "conn.group.key", ids: ["anthropic", "openai", "gemini", "deepseek", "kimi", "zai", "custom"] },
-  // D-803: llama.cpp's llama-server runs the GGUF models Ollama cannot (Qwen3.6)
+  // D-804: llama.cpp's llama-server runs the GGUF models Ollama cannot (Qwen3.6)
   { title: "conn.group.local", ids: ["ollama", "lmstudio", "llamacpp"] },
 ];
 const GROUPS = WELCOME_GROUPS;
