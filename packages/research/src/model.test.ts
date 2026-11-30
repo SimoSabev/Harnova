@@ -1,5 +1,7 @@
+import Anthropic from "@anthropic-ai/sdk";
 import { MandatError } from "@mandat/contract";
 import { createServer } from "node:http";
+import type { ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -10,6 +12,33 @@ import type { RouterChannel } from "./router.js";
 const ch = (id: string, kind: RouterChannel["kind"], model = "m"): RouterChannel => ({ id, label: id, kind, model, enabled: true, health: "ok", quality: 0.8, cost: 0.5 });
 
 let base = "";
+const ev = (type: string, data: Record<string, unknown>): string => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+function sse(res: ServerResponse, url: string): void {
+  // a server that sends nothing, headers included, until its first token (a model still loading, a queue ahead)
+  if (url.startsWith("/late")) return void setTimeout(() => sse(res, url.slice("/late".length)), 300);
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  res.write(ev("message_start", { message: { id: "msg_1", type: "message", role: "assistant", model: "m", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1000, output_tokens: 1, cache_read_input_tokens: 2000, cache_creation_input_tokens: 0 } } }));
+  // a server that goes silent after the start (a local model out of memory, a stuck queue)
+  if (url.startsWith("/stall")) return;
+  // a model that thinks until its token limit and writes no answer (Qwen thinks by default)
+  if (url.startsWith("/thinker")) {
+    res.write(ev("content_block_start", { index: 0, content_block: { type: "thinking", thinking: "", signature: "" } }));
+    res.write(ev("content_block_delta", { index: 0, delta: { type: "thinking_delta", thinking: "hmm" } }));
+    res.write(ev("content_block_stop", { index: 0 }));
+    res.write(ev("message_delta", { delta: { stop_reason: "max_tokens", stop_sequence: null }, usage: { output_tokens: 10 } }));
+    return void res.end(ev("message_stop", {}));
+  }
+  res.write(ev("content_block_start", { index: 0, content_block: { type: "thinking", thinking: "", signature: "" } }));
+  res.write(ev("content_block_delta", { index: 0, delta: { type: "thinking_delta", thinking: "Read the cart " } }));
+  res.write(ev("content_block_delta", { index: 0, delta: { type: "thinking_delta", thinking: "first." } }));
+  res.write(ev("content_block_stop", { index: 0 }));
+  res.write(ev("content_block_start", { index: 1, content_block: { type: "text", text: "" } }));
+  res.write(ev("content_block_delta", { index: 1, delta: { type: "text_delta", text: "h" } }));
+  res.write(ev("content_block_delta", { index: 1, delta: { type: "text_delta", text: "i" } }));
+  res.write(ev("content_block_stop", { index: 1 }));
+  res.write(ev("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 100 } }));
+  res.end(ev("message_stop", {}));
+}
 const seen: { path: string; headers: Record<string, unknown>; body: Record<string, unknown> }[] = [];
 const server = createServer((req, res) => {
   let b = "";
@@ -17,6 +46,8 @@ const server = createServer((req, res) => {
   req.on("end", () => {
     const body = JSON.parse(b) as Record<string, unknown>;
     seen.push({ path: req.url ?? "", headers: req.headers, body });
+    // D-808: the SDK's stream asks with stream: true and reads server-sent events
+    if (body.stream === true && req.url?.endsWith("/v1/messages")) return sse(res, req.url);
     res.setHeader("content-type", "application/json");
     if (req.url === "/v1/messages") res.end(JSON.stringify({ content: [{ type: "text", text: "hi" }], usage: { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 2000 } }));
     else if (req.url === "/v1/responses") res.end(JSON.stringify({ output: [{ type: "message", content: [{ type: "output_text", text: "{\"a\":1}" }] }], usage: { input_tokens: 50, output_tokens: 5, input_tokens_details: { cached_tokens: 0 } } }));
@@ -44,6 +75,31 @@ describe("model clients (D-404)", () => {
     expect(last.headers.authorization).toBe("Bearer mdt_test");
     expect(JSON.stringify(last.body.system)).toContain("ephemeral");
   });
+  it("D-808: anthropic streams — the thinking and the words reach onLive as they come; the reply is the text", async () => {
+    const m = proxyModel({ channel: ch("s", "api_key", "claude-haiku-5-5"), baseUrl: base, token: "mdt_test", provider: "anthropic" });
+    const live: { kind: string; text: string }[] = [];
+    const r = await m.complete({ system: "sys", user: "u", maxTokens: 50, json: true, onLive: (l) => live.push(l) });
+    expect(r.text).toBe("hi");
+    expect(r.inputTokens).toBe(3000);
+    expect(r.outputTokens).toBe(100);
+    expect(r.usd).toBeGreaterThan(0);
+    expect(seen.at(-1)!.body.stream).toBe(true);
+    expect(live).toContainEqual({ kind: "thinking", text: "Read the cart first." });
+    expect(live.at(-1)).toEqual({ kind: "writing", text: "hi" });
+  });
+  it("D-808: a stream that goes silent ends with its own cause, not a hang", async () => {
+    const m = proxyModel({ channel: ch("s", "api_key", "m"), baseUrl: `${base}/stall`, token: "mdt_test", provider: "anthropic", idleMs: 150 });
+    await expect(m.complete({ system: "s", user: "u", maxTokens: 10, json: false, onLive: () => undefined })).rejects.toThrow(/^model endpoint went silent$/);
+  });
+  it("D-810: the wait for the first byte is the silence watchdog's, not the SDK's short timeout (and no retry behind itself)", async () => {
+    const client = new Anthropic({ apiKey: "mdt_test", baseURL: `${base}/late`, timeout: 100, maxRetries: 0 });
+    const m = proxyModel({ channel: ch("s", "api_key", "m"), baseUrl: `${base}/late`, token: "mdt_test", provider: "anthropic", client, idleMs: 2000 });
+    expect((await m.complete({ system: "s", user: "u", maxTokens: 10, json: false })).text).toBe("hi");
+  });
+  it("D-810: a model that thinks until its token limit and writes nothing says so (not an unreadable answer)", async () => {
+    const m = proxyModel({ channel: ch("s", "api_key", "m"), baseUrl: `${base}/thinker`, token: "mdt_test", provider: "anthropic" });
+    await expect(m.complete({ system: "s", user: "u", maxTokens: 10, json: true })).rejects.toThrow(/^the model thought until its token limit$/);
+  });
   it("openai responses through the proxy asks for a JSON object when json is set", async () => {
     const m = proxyModel({ channel: ch("o", "api_key", "gpt-x"), baseUrl: base, token: "mdt_o", provider: "openai", openaiPrices: { "gpt-x": { input: 1, cached_input: 0.1, output: 2 } } });
     const r = await m.complete({ system: "sys", user: "u", maxTokens: 50, json: true });
@@ -67,6 +123,18 @@ describe("model clients (D-404)", () => {
     expect(stdin).toBe("the question");
     const bad = cliModel({ channel: ch("max", "cli_profile"), exec: async () => JSON.stringify({ is_error: true, subtype: "error_max_turns" }) });
     await expect(bad.complete({ system: "s", user: "u", maxTokens: 1, json: false })).rejects.toThrow(/error_max_turns/);
+  });
+  it("D-808: a subscription's stream rows give the thinking and the words as they come", async () => {
+    const delta = (d: Record<string, unknown>) => JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: d } });
+    const rows = [JSON.stringify({ type: "system", subtype: "init" }), delta({ type: "thinking_delta", thinking: "Plan " }), delta({ type: "thinking_delta", thinking: "it." }), delta({ type: "text_delta", text: "hel" }), delta({ type: "text_delta", text: "lo" }), JSON.stringify({ type: "result", is_error: false, result: "hello", usage: {} })];
+    const m = cliModel({ channel: ch("max", "cli_profile"), exec: async (_argv, _stdin, _signal, onLine) => {
+      for (const l of rows) onLine?.(l);
+      return rows.join("\n");
+    } });
+    const live: { kind: string; text: string }[] = [];
+    expect((await m.complete({ system: "s", user: "u", maxTokens: 10, json: false, onLive: (l) => live.push(l) })).text).toBe("hello");
+    expect(live).toContainEqual({ kind: "thinking", text: "Plan it." });
+    expect(live.at(-1)).toEqual({ kind: "writing", text: "hello" });
   });
   it("live test 27.11 (D-780): a stream row is a sign of life, except the CLI's own api_retry (it waits, the model does not answer)", () => {
     expect(cliStreamRow(JSON.stringify({ type: "system", subtype: "init" }))).toEqual({ kind: "progress" });

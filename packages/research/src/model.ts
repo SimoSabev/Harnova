@@ -18,6 +18,8 @@ export interface ModelRequest {
   json: boolean;
   /** how hard the model thinks (Anthropic output_config.effort); per-page roles use low */
   effort?: "low" | "medium" | "high";
+  /** D-808: what the model does while it answers — its thinking so far, or its words so far (whole snapshots) */
+  onLive?: (l: { kind: "thinking" | "writing"; text: string }) => void;
 }
 export interface ModelReply {
   text: string;
@@ -46,21 +48,43 @@ async function postJson(url: string, headers: Record<string, string>, body: unkn
 const num = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) ? x : 0);
 const obj = (x: unknown): Record<string, unknown> => (typeof x === "object" && x !== null ? (x as Record<string, unknown>) : {});
 
-/** the official SDK against llm-proxy: the mdt_ token is the "key", the proxy holds the real one (AGENTS.md rule 2) */
+/** the official SDK against llm-proxy: the mdt_ token is the "key", the proxy holds the real one (AGENTS.md rule 2).
+ * D-808: the SDK's timeout covers the wait for the response's headers only; a streamed answer has them at once */
 export function anthropicViaProxy(baseUrl: string, token: string): Anthropic {
   return new Anthropic({ apiKey: token, baseURL: baseUrl, maxRetries: 2, timeout: TIMEOUT_MS });
 }
 
+/** D-808: how long a streamed answer may stay silent (no event at all) before it is given up — under Node fetch's own
+ * 300 s body timeout, so the cause is ours and clear. A slow local model (≈40 tokens/s) sends an event per token. */
+export const STREAM_IDLE_MS = 240_000;
+export const STALLED = "model endpoint went silent";
+
 /** Anthropic Messages or OpenAI Responses through llm-proxy; the system prompt is cached (it repeats per page). */
-export function proxyModel(o: { channel: RouterChannel; baseUrl: string; token: string; provider: "anthropic" | "openai"; openaiPrices?: Record<string, OpenAiRate>; client?: Anthropic }): ModelClient {
+// D-808 (live test 29.11.2026): every Anthropic call streams. Without a stream a slow local model (llama.cpp, ≈40 tokens/s)
+// sends its headers only with the whole answer: past the SDK's 120 s the call was cut, retried twice behind the first
+// (one slot) and the conversation failed as "unreachable". A stream has its headers at once; a watchdog ends a stream
+// with no event for idleMs; the thinking and the words go to onLive as they come.
+export function proxyModel(o: { channel: RouterChannel; baseUrl: string; token: string; provider: "anthropic" | "openai"; openaiPrices?: Record<string, OpenAiRate>; client?: Anthropic; idleMs?: number }): ModelClient {
   const anthropic = o.provider === "anthropic" ? (o.client ?? anthropicViaProxy(o.baseUrl, o.token)) : null;
+  const idleMs = o.idleMs ?? STREAM_IDLE_MS;
   return {
     channel: o.channel,
     async complete(r, signal) {
       if (anthropic) {
         let msg: Anthropic.Message;
+        const quiet = new AbortController();
+        let silent = false;
+        let idle: ReturnType<typeof setTimeout> | undefined;
+        const alive = () => {
+          clearTimeout(idle);
+          idle = setTimeout(() => {
+            silent = true;
+            quiet.abort();
+          }, idleMs);
+        };
         try {
-          msg = await anthropic.messages.create(
+          alive();
+          const stream = anthropic.messages.stream(
             {
               model: o.channel.model,
               max_tokens: r.maxTokens,
@@ -68,14 +92,29 @@ export function proxyModel(o: { channel: RouterChannel; baseUrl: string; token: 
               messages: [{ role: "user", content: r.user }],
               output_config: { effort: r.effort ?? "medium" },
             },
-            signal ? { signal } : undefined,
+            // D-810: the SDK's timeout (headers only) must not cut a model still loading or queued behind another call
+            // (a local server with one slot): the silence watchdog decides, with its own cause, and is never retried
+            { signal: signal ? AbortSignal.any([signal, quiet.signal]) : quiet.signal, timeout: idleMs + 60_000 },
           );
+          stream.on("streamEvent", alive);
+          const live = r.onLive;
+          if (live) {
+            stream.on("thinking", (_delta, snapshot) => live({ kind: "thinking", text: snapshot }));
+            stream.on("text", (_delta, snapshot) => live({ kind: "writing", text: snapshot }));
+          }
+          msg = await stream.finalMessage();
         } catch (e) {
+          if (silent) throw new MandatError("E_RESEARCH_MODEL", STALLED);
+          if (signal?.aborted) throw new MandatError("E_INTERRUPTED", "the call was stopped");
           // the SDK's message may quote the endpoint's body; keep only the status (AGENTS.md rule 5)
-          throw new MandatError("E_RESEARCH_MODEL", e instanceof Anthropic.APIError ? `model endpoint answered ${String(e.status)}` : "model endpoint unreachable");
+          throw new MandatError("E_RESEARCH_MODEL", e instanceof Anthropic.APIError && e.status !== undefined ? `model endpoint answered ${String(e.status)}` : "model endpoint unreachable");
+        } finally {
+          clearTimeout(idle);
         }
         if (msg.stop_reason === "refusal") throw new MandatError("E_RESEARCH_MODEL", "the model declined");
         const text = msg.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+        // D-810: all of max_tokens went to thinking (a local model that thinks by default) — its own cause, not garble
+        if (msg.stop_reason === "max_tokens" && text.trim() === "") throw new MandatError("E_RESEARCH_MODEL", "the model thought until its token limit");
         const u = msg.usage;
         const usage = { input_tokens: u.input_tokens, output_tokens: u.output_tokens, cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0, cache_read_input_tokens: u.cache_read_input_tokens ?? 0 };
         return { text, inputTokens: usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens, outputTokens: usage.output_tokens, usd: costUsd(o.channel.model, usage) ?? 0 };
@@ -151,14 +190,42 @@ export function cliStreamRow(line: string): CliStreamRow {
   const error = typeof o.error === "string" && /^[a-z_]{1,40}$/.test(o.error) ? o.error : null;
   return { kind: "retry", status, error };
 }
-/** the worker runs argv in the profile's sandbox and returns stdout */
-export type CliExec = (argv: string[], stdin: string, signal?: AbortSignal) => Promise<string>;
+/** the worker runs argv in the profile's sandbox and returns stdout; D-808: onLine gets each stdout line as it comes */
+export type CliExec = (argv: string[], stdin: string, signal?: AbortSignal, onLine?: (line: string) => void) => Promise<string>;
+
+/** D-808: one stream row of the CLI as a piece of the answer — a thinking or a text delta; anything else is null */
+export function cliDelta(line: string): { kind: "thinking" | "writing"; text: string } | null {
+  const t = line.trim();
+  if (!t.startsWith("{")) return null;
+  let o: Record<string, unknown>;
+  try {
+    o = obj(JSON.parse(t));
+  } catch {
+    return null;
+  }
+  const e = obj(o.event);
+  if (o.type !== "stream_event" || e.type !== "content_block_delta") return null;
+  const d = obj(e.delta);
+  if (d.type === "thinking_delta" && typeof d.thinking === "string") return { kind: "thinking", text: d.thinking };
+  if (d.type === "text_delta" && typeof d.text === "string") return { kind: "writing", text: d.text };
+  return null;
+}
 /** D-647: onWindows gets the subscription's windows (5 h, week, …) as the stream last reported them, never the answer */
 export function cliModel(o: { channel: RouterChannel; exec: CliExec; onWindows?: (w: LimitWindow[]) => void }): ModelClient {
   return {
     channel: o.channel,
     async complete(r, signal) {
-      const out = await o.exec(cliArgv(o.channel.model, r.system), r.user, signal);
+      const live = r.onLive;
+      const so = { thinking: "", writing: "" };
+      const onLine = live
+        ? (line: string) => {
+            const d = cliDelta(line);
+            if (!d) return;
+            so[d.kind] += d.text;
+            live({ kind: d.kind, text: so[d.kind] });
+          }
+        : undefined;
+      const out = await o.exec(cliArgv(o.channel.model, r.system), r.user, signal, onLine);
       const rows = streamRows(out);
       const windows = rows.map((x) => claudeLimitWindows(x)).findLast((w) => w !== null);
       if (windows) o.onWindows?.(windows);

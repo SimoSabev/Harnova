@@ -1,7 +1,7 @@
 export { Budget } from "./budget.js";
 export { claimAsOf, claimVerdict, lintSynthesis, siteOf } from "./judge.js";
 export type { ClaimEvidence, LintResult } from "./judge.js";
-export { RoleModels, cliArgv, cliModel, cliStreamRow, fakeModel, localModel, parseJsonLoose, proxyModel } from "./model.js";
+export { RoleModels, STALLED, STREAM_IDLE_MS, cliArgv, cliDelta, cliModel, cliStreamRow, fakeModel, localModel, parseJsonLoose, proxyModel } from "./model.js";
 export type { CallRecord, CliExec, CliStreamRow, ModelClient, ModelReply, ModelRequest } from "./model.js";
 export { locateQuote } from "./quotes.js";
 export type { LocatedQuote } from "./quotes.js";
