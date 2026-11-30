@@ -34,7 +34,8 @@ const GREETING_WAIT_MS = 30_000;
 const REPLY_WAIT_MS = 12_000;
 const START_WAIT_MS = 120_000;
 const FOCUS_WAIT_MS = 4000;
-const SETTLE_MS = 900;
+const SETTLE_MS = 1200;
+const NAV_WAIT_MS = 8000;
 
 // 10 ms windows of the microphone: the loudest sample and the rms (an AudioWorklet runs even while the window is behind
 // the slides; the CSP allows blob: scripts for Nova's own worklets, D-580)
@@ -93,10 +94,13 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
   const [problems, setProblems] = useState<Key[] | null>(null);
   const [armed, setArmed] = useState<"off" | "mic" | "keys">("off");
   const [running, setRunning] = useState(false);
+  // the clamp on stage is a layer that follows the marked card (a class on the card itself is lost when React renders it again)
+  const [mark, setMark] = useState<StageTarget | null>(null);
+  const [box, setBox] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const mic = useRef<{ stop(): void } | null>(null);
   const woken = useRef(false);
   // the director's live state (refs: the loop reads them while it runs)
-  const ctl = useRef({ aborted: false, skip: null as null | (() => void), engine: "nova" as "nova" | "browser", session: null as StageSession | null, starts: 0, ends: 0, endsAtHeard: -1, heard: false, clamp: null as HTMLElement | null });
+  const ctl = useRef({ aborted: false, skip: null as null | (() => void), engine: "nova" as "nova" | "browser", session: null as StageSession | null, starts: 0, ends: 0, endsAtHeard: -1, heard: false });
 
   useEffect(() => {
     setS(load());
@@ -208,8 +212,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
 
   const focus = useCallback(async (target: StageTarget | null): Promise<void> => {
     const c = ctl.current;
-    c.clamp?.classList.remove("clamp");
-    c.clamp = null;
+    setMark(null);
     if (!target) {
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
@@ -223,13 +226,27 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     if (!el) return;
     if (el instanceof HTMLDetailsElement) el.open = true;
     el.scrollIntoView({ behavior: "smooth", block: "center" });
-    el.classList.add("clamp");
-    c.clamp = el;
+    setMark(target);
   }, []);
+
+  useEffect(() => {
+    if (!mark) {
+      setBox(null);
+      return;
+    }
+    const follow = () => {
+      const el = Array.from(document.querySelectorAll<HTMLElement>(`[data-stage="${mark}"]`)).at(-1);
+      const r = el?.getBoundingClientRect();
+      setBox(r && r.width > 0 ? { top: r.top, left: r.left, width: r.width, height: r.height } : null);
+    };
+    follow();
+    const id = window.setInterval(follow, 120);
+    return () => window.clearInterval(id);
+  }, [mark]);
 
   const run = useCallback(async (st: Settings) => {
     const c = ctl.current;
-    Object.assign(c, { aborted: false, skip: null, engine: "nova", session: null, starts: 0, ends: 0, endsAtHeard: -1, heard: false, clamp: null });
+    Object.assign(c, { aborted: false, skip: null, engine: "nova", session: null, starts: 0, ends: 0, endsAtHeard: -1, heard: false });
     setRunning(true);
     void desktopBridge()?.call("stageFront", {});
     router.push("/");
@@ -264,8 +281,11 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       if (c.aborted) break;
       const to = go(step, st);
       if (to !== path) {
+        setMark(null);
         router.push(to);
         path = to;
+        // the new page first (its cards, not the old page's), then a moment to settle
+        await waitFor(() => `${window.location.pathname}${window.location.search}` === to, NAV_WAIT_MS, 100);
         await sleep(SETTLE_MS);
       }
       await focus(step.focus);
@@ -287,7 +307,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         }, START_WAIT_MS, 1500);
       }
     }
-    c.clamp?.classList.remove("clamp");
+    setMark(null);
     await c.session?.end();
     c.session = null;
     nova.idle();
@@ -379,7 +399,12 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
   useEffect(() => () => stopMic(), []);
 
   if (running) {
-    return <p className="pointer-events-none fixed bottom-2 left-3 z-50 text-[11px] text-faint">{t("stage.running")}</p>;
+    return (
+      <>
+        {box && <div aria-hidden="true" className="clamp pointer-events-none z-40 transition-all duration-300" style={{ position: "fixed", top: box.top, left: box.left, width: box.width, height: box.height }} />}
+        <p className="pointer-events-none fixed bottom-2 left-3 z-50 text-[11px] text-faint">{t("stage.running")}</p>
+      </>
+    );
   }
   if (!open) {
     return armed === "off" ? null : (
