@@ -23,13 +23,34 @@ describe("the task box has no mode (D-630)", () => {
 });
 
 // D-631: on a phone the two queues of the start page grew as wide as their longest title (one row of 42 873px), so the
-// page dragged sideways. Their grid has a column that may shrink below its content.
+// page dragged sideways. Their grid has a column that may shrink below its content. D-809: the queues are on Home now.
+const home = { stats: { waiting: 2, running: 1, projects: 1, noBrief: 0 }, say: { key: "home.say.calm" as const, params: { n: 0 } }, actions: [], queue: { counts: { waiting: 2, running: 1, done: 3 }, waiting: [], running: [] } };
 describe("the start page fits a phone (D-631)", () => {
   it("the queues' grid has one shrinkable column on a narrow screen", async () => {
-    const { NewTask } = await import("./workspace");
-    const home = { stats: { waiting: 0, running: 0, projects: 1, noBrief: 0 }, say: { key: "home.say.calm" as const, params: { n: 0 } }, actions: [], queue: { counts: { waiting: 0, running: 0, done: 0 }, waiting: [], running: [] } };
-    const html = renderToStaticMarkup(createElement(NewTask, { agents, projects, canAct: true, home }));
+    const { HomeDashboard } = await import("./home-dashboard");
+    const html = renderToStaticMarkup(createElement(HomeDashboard, { home, agent: "claude@a", model: "m1" }));
     expect(html).toContain("grid-cols-[minmax(0,1fr)]");
+  });
+});
+
+// D-809 (Simo 30.11.2026): the dashboard and a new task looked like one crowded page. Home is the dashboard; a new task is
+// a clean chat — a greeting and the box in the middle, nothing else until the person writes.
+describe("Home and a new task are two pages (D-809)", () => {
+  it("Home has the day's tiles and a way to a new task", async () => {
+    const { HomeDashboard } = await import("./home-dashboard");
+    const html = renderToStaticMarkup(createElement(HomeDashboard, { home, agent: "claude@a", model: "m1" }));
+    expect(html).toContain("home.tile.waiting");
+    expect(html).toContain("home.tile.done");
+    expect(html).toContain('href="/"');
+    expect(html).toContain("ws.new");
+  });
+  it("a new task is a chat: a greeting and the box, no tiles or queues", async () => {
+    const { NewTask } = await import("./workspace");
+    const html = renderToStaticMarkup(createElement(NewTask, { agents, projects, canAct: true }));
+    expect(html).toContain("ws.greeting");
+    expect(html).toContain("chat.placeholder");
+    expect(html).not.toContain("home.tile.");
+    expect(html).not.toContain("home.queue.");
   });
 });
 

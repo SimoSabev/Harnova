@@ -19,8 +19,8 @@ import { agentsView } from "../lib/server/connections";
 import { canAct, pageCtx, requestList } from "../lib/server/page";
 import { repos, taskDetail } from "../lib/server/queries";
 import { twinView } from "../lib/server/twin";
-import { accountLimits, conversationFeed, projectBriefs } from "../lib/server/conversation";
-import { homeBrief, homeQueue } from "../lib/home";
+import { accountLimits, conversationFeed } from "../lib/server/conversation";
+import { homeQueue } from "../lib/home";
 import { sessionOf } from "../lib/server/workbench";
 import { taskProjects } from "../lib/projects";
 import { showChat } from "../lib/chat";
@@ -33,8 +33,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: pageTitle(c.waiting, t.lang) };
 }
 
-// The workspace (chat-first start page): the tasks on the left like conversations; the chosen one in the middle — the one
-// page of a task (D-386: /tasks/:id redirects here); no task chosen → one box to start a new one. The overview is at /overview.
+// The workspace (chat-first): the tasks on the left like conversations; the chosen one in the middle — the one page of a
+// task (D-386: /tasks/:id redirects here); no task chosen → a clean new chat (D-809: the dashboard is on Home, /home).
 export default async function WorkspacePage({ searchParams }: { searchParams: Promise<{ task?: string | string[]; text?: string | string[]; chat?: string | string[] }> }) {
   const c = await pageCtx();
   const t = await getT();
@@ -45,20 +45,18 @@ export default async function WorkspacePage({ searchParams }: { searchParams: Pr
   const selected = typeof q === "string" && /^t_[a-z0-9_]{1,40}$/.test(q) ? q : null;
   // D-531: the open conversation of "Ask first" (?chat=c_…) survives a reload
   const chatId = !selected && typeof sp.chat === "string" && /^c_[a-z0-9_]{1,40}$/.test(sp.chat) ? sp.chat : null;
-  const [projects, initial, d, sess, twin, chat, briefs] = await Promise.all([
+  const [projects, initial, d, sess, twin, chat] = await Promise.all([
     repos(db(), c.uid, c.org),
     selected ? taskFeed(db(), c.uid, c.org, selected, -1) : null,
     selected ? taskDetail(db(), c.uid, c.org, c.role, selected) : null,
     selected ? sessionOf(db(), c.uid, c.org, selected) : null,
     selected ? twinView(db(), c.uid, c.org, selected) : null,
     chatId ? conversationFeed(db(), c.uid, c.org, chatId, -1) : null,
-    projectBriefs(db(), c.org),
   ]);
   // D-624: the list is built once per request; the frame's badge counts its waiting rows
   const tasks = await requestList(c.uid, c.org, t.lang);
-  // D-619: the dashboard counts the list's own groups, so its numbers are the ones the side bar shows
+  // D-619: the side bar's badge counts the list's own groups; D-809: the dashboard itself is on Home
   const queue = homeQueue(tasks);
-  const home = { ...homeBrief({ waiting: queue.counts.waiting, running: queue.counts.running, projects: briefs, firstWaiting: queue.waiting[0]?.href ?? null, firstReview: canAct(c.role) ? (tasks.find((x) => x.review)?.href ?? null) : null }), queue };
   const side = parseSide((await cookies()).get(SIDE_COOKIE)?.value);
   // D-393: the remembered default first; nothing can run yet and the first-run page was never finished → open it
   let preferredModel: string | null = null;
@@ -91,7 +89,7 @@ export default async function WorkspacePage({ searchParams }: { searchParams: Pr
               view={{ evidence: d.evidence, diff: c.role === "viewer" ? null : d.diff, diffOmitted: c.role === "viewer" ? null : d.diffOmitted, asks: d.asks, repoId: d.task.repo_id, twin, untested: untestedOf(d.evidence) }}
               shots={<TaskShots d={d} />} details={<TaskDetails d={d} sess={sess} agentName={agentName(d.task.agent, agents, t.lang)} />} switchTo={switchTo} />
           ) : (
-            <NewTask key={chatId ?? "new"} agents={agents} preferredModel={preferredModel} projects={taskProjects(projects, process.env.MANDAT_DEMO_AGENTS === "1")} canAct={canAct(c.role)} initialText={prefill} initialChat={showChat(chat)} home={home} localApproval={authMode() === "local"} />
+            <NewTask key={chatId ?? "new"} agents={agents} preferredModel={preferredModel} projects={taskProjects(projects, process.env.MANDAT_DEMO_AGENTS === "1")} canAct={canAct(c.role)} initialText={prefill} initialChat={showChat(chat)} localApproval={authMode() === "local"} />
           )}
         </div>
       </div>

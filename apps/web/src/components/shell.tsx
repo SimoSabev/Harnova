@@ -20,6 +20,7 @@ export const HEALTH: Record<Health, { mark: string; text: string; label: Key }> 
 
 /** D-600: one line icon per place (1.75 px, the brand kit's iconography) */
 const ICON: Record<(typeof NAV)[number]["id"], string> = {
+  home: "M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10",
   tasks: "M4 5h16v11H9l-5 4z",
   research: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.3-4.3",
   projects: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
@@ -52,7 +53,7 @@ export async function Shell({ current, waiting, wide = false, full = false, chil
           <aside className="relative z-40 border-b border-line bg-panel lg:sticky lg:top-0 lg:h-screen lg:w-[68px] lg:shrink-0 lg:border-b-0 lg:border-r">
             <div className="flex h-full items-center gap-1 px-2 py-2 lg:flex-col lg:px-0 lg:py-3">
               <Tip side="rail" label={HARNESS || t("nav.tip.home")}>
-                <Link href="/" className="flex size-11 shrink-0 items-center justify-center">
+                <Link href="/home" className="flex size-11 shrink-0 items-center justify-center">
                   <span aria-hidden="true" className="logo-mark inline-block size-7" />
                   <span className="sr-only">{HARNESS || t("shell.home")}</span>
                 </Link>

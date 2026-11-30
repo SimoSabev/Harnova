@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { NAV, navActive, taskHref } from "./nav";
 
 describe("the side bar (D-384, D-409, D-403)", () => {
-  it("has five sections: tasks, research, projects, memory, settings", () => {
-    expect(NAV.map((n) => [n.id, n.href])).toEqual([["tasks", "/"], ["research", "/research"], ["projects", "/harness"], ["memory", "/memory"], ["settings", "/settings"]]);
+  // D-809 (Simo 30.11.2026): the dashboard is its own page, Home; a new task is a clean chat on the tasks page
+  it("has six sections: home, tasks, research, projects, memory, settings", () => {
+    expect(NAV.map((n) => [n.id, n.href])).toEqual([["home", "/home"], ["tasks", "/"], ["research", "/research"], ["projects", "/harness"], ["memory", "/memory"], ["settings", "/settings"]]);
+    expect(navActive("home")).toBe("home");
     expect(navActive("research")).toBe("research");
     expect(navActive("memory")).toBe("memory");
   });

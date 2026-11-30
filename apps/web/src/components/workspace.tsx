@@ -20,11 +20,8 @@ import type { AddedProject } from "./add-project-form";
 import { isAnswering } from "../lib/conversation-types";
 import type { ConversationFeed, ConversationRow } from "../lib/conversation-types";
 import { BringReply } from "@mandat/contract";
-import type { HomeBrief, HomeQueue } from "../lib/home";
 import { composerHeight } from "../lib/side-pane";
 
-/** D-619: the start — Harnova's line and the dashboard of the list */
-export type HomeView = HomeBrief & { queue: HomeQueue<WsTask> };
 
 
 // The workspace's left column (the tasks, like the chats of an assistant) and the empty state: one box to start a task.
@@ -131,7 +128,7 @@ const CHAT_ERRORS = { answering: "chat.err.answering", work_started: "chat.err.w
 const ENDED = ["budget", "expired"];
 const PARKED = "harnova.parkedTask";
 
-export function NewTask({ agents, preferredModel = null, projects: given, canAct, initialText = "", initialChat = null, home = null, localApproval = false }: { agents: WsAgent[]; preferredModel?: string | null; projects: { id: string; full_name: string }[]; canAct: boolean; initialText?: string; initialChat?: ConversationFeed | null; home?: HomeView | null; /** D-710: this computer approves by presence */ localApproval?: boolean }) {
+export function NewTask({ agents, preferredModel = null, projects: given, canAct, initialText = "", initialChat = null, localApproval = false }: { agents: WsAgent[]; preferredModel?: string | null; projects: { id: string; full_name: string }[]; canAct: boolean; initialText?: string; initialChat?: ConversationFeed | null; /** D-710: this computer approves by presence */ localApproval?: boolean }) {
   const t = useT();
   const router = useRouter();
   const [text, setText] = useState(initialText);
@@ -215,17 +212,6 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
     setBusy(false);
     window.history.replaceState(null, "", `/?chat=${r.body.id}`);
     follow(r.body.id);
-  };
-  // D-600: a button of Harnova's first message opens a project's interview
-  const meet = async (repoId: string) => {
-    setBusy(true);
-    setError(null);
-    const i = await postJson("/api/conversations", { text: t("home.meetText"), agent, ...pick, repo: repoId, purpose: "project" });
-    if (i.status !== 201 || typeof i.body.id !== "string") return fail(i);
-    reset();
-    setBusy(false);
-    window.history.replaceState(null, "", `/?chat=${i.body.id}`);
-    follow(i.body.id);
   };
   // D-600: the task parked for the interview comes back to an empty box
   useEffect(() => {
@@ -385,13 +371,11 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
           onRecheckJob={(h) => void oracleCall(`/api/conversations/${chat.row.id}/job/recheck`, { seal_hash: h }, 200)}
           onBring={() => void bring()} brought={brought} localApproval={localApproval} />
       ) : (
-        <div className="relative min-h-0 flex-1 overflow-y-auto">
-          {home ? <HomeDashboard home={home} onMeet={(r) => void meet(r)} busy={busy} /> : (
-            <div className="flex h-full flex-col items-center justify-center gap-2 py-10">
-              <h1 className="text-center font-display text-3xl font-semibold tracking-tight">{t("ws.ask")}</h1>
-              <p className="text-center text-sm text-mute">{t("chat.askFirstHint")}</p>
-            </div>
-          )}
+        // D-809: a new task is a clean chat — a greeting over the box, both in the middle; the dashboard lives on Home
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-end gap-2 px-2 pb-4">
+          <span aria-hidden="true" className="logo-mark inline-block size-9" />
+          <h1 className="mt-2 text-center font-display text-[28px] font-semibold tracking-tight">{t("ws.greeting")}</h1>
+          <p className="max-w-md text-center text-sm text-mute">{t("chat.askFirstHint")}</p>
         </div>
       )}
       {!interview && asked !== null && later === asked.seq && (
@@ -399,7 +383,7 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
       )}
       {/* D-621: the box sits at the bottom like in any chat — one line that grows with the text; the mode, the agent,
           the model and the project are small chips in its bar, the send button is round */}
-      <div ref={composer} data-composer className={`sticky bottom-0 z-10 mx-auto w-full max-w-3xl bg-canvas pb-3 ${questions ? "hidden" : ""}`}>
+      <div ref={composer} data-composer className={`sticky bottom-0 z-10 mx-auto w-full max-w-3xl bg-canvas pb-3 ${questions ? "hidden" : ""} ${thread ? "" : "mb-[22vh]"}`}>
         <div className="rounded-[18px] border border-line-strong bg-panel shadow-[0_10px_30px_rgb(0_0_0/0.22)] transition focus-within:border-accent/60 focus-within:shadow-[0_0_0_3px_var(--accent-soft),0_10px_30px_rgb(0_0_0/0.22)]">
           <textarea ref={box} data-voice="prompt" value={text} onChange={(e) => { setText(e.target.value); setError(null); }} rows={1} maxLength={4000} aria-label={t("newTask.what")} placeholder={t("chat.placeholder")} autoFocus
             onKeyDown={(e) => { if (sendsOnEnter({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing })) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
@@ -472,87 +456,5 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
       </div>
     </div>
     </AgentNames>
-  );
-}
-
-/** D-619: the start is a small dashboard — Harnova's line and its next step, four tiles (what waits for you, what runs,
- * what is done, the projects) and the first rows of what needs you and of what runs now. The numbers are the list's own. */
-function HomeDashboard({ home, onMeet, busy }: { home: HomeView; onMeet: (repo: string) => void; busy: boolean }) {
-  const t = useT();
-  const { counts, waiting, running } = home.queue;
-  const total = counts.waiting + counts.running + counts.done;
-  const firstRunning = running[0]?.href ?? null;
-  const pct = (n: number) => (total > 0 ? Math.round((n / total) * 100) : 0);
-  const tile = (o: { n: number; label: string; sub: string; tone: string; bar: string; shape: string; href: string | null; fill: number }) => {
-    const body = (
-      <>
-        <span className="flex items-center justify-between">
-          <span className="text-xs font-medium text-mute">{o.label}</span>
-          <span aria-hidden="true" className={`${o.shape} inline-block size-2.5 ${o.n > 0 ? o.bar : "bg-line-strong"}`} />
-        </span>
-        <span className={`mt-1.5 block text-[28px] font-semibold leading-none tabular-nums ${o.n > 0 ? o.tone : "text-ink"}`}>{o.n}</span>
-        <span className="mt-1.5 block truncate text-xs text-faint">{o.sub}</span>
-        <span aria-hidden="true" className="mt-3 block h-1 overflow-hidden rounded-full bg-raised">
-          <span className={`block h-full rounded-full ${o.bar} transition-[width] duration-700`} style={{ width: `${o.fill}%` }} />
-        </span>
-      </>
-    );
-    const cls = "group rounded-[14px] border border-line bg-panel p-3.5 text-left shadow-[0_1px_2px_rgb(0_0_0/0.15)] transition duration-200";
-    return o.href ? <Link href={o.href} className={`${cls} hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_10px_24px_rgb(0_0_0/0.25)]`}>{body}</Link> : <div className={cls}>{body}</div>;
-  };
-  const share = (n: number) => t("home.tile.share", { n, of: total });
-  const row = (x: WsTask, live: boolean) => (
-    <li key={x.id}>
-      <Link href={x.href} className="group flex items-center gap-3 rounded-[10px] px-3 py-2.5 transition hover:bg-raised">
-        {live ? <span aria-hidden="true" className="relative flex size-2.5 shrink-0"><span className="absolute inset-0 animate-ping rounded-full bg-info opacity-40" /><span className="relative size-2.5 rounded-full bg-info" /></span> : <Hex tone={x.tone} className="size-2.5" />}
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm text-ink">{cleanTitle(x.text)}</span>
-          <span className="block truncate text-xs text-mute">{x.label} · {x.ago}</span>
-        </span>
-        <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4 shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>
-      </Link>
-    </li>
-  );
-  const interviews = home.actions.filter((a) => a.kind === "interview");
-  // D-709: a finished job waiting for review is the next step, before any interview
-  const review = home.actions.find((a) => a.kind === "link" && a.label.key === "home.act.review");
-  return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 pb-6 pt-2">
-      <header className="flex items-start gap-3">
-        <span aria-hidden="true" className="logo-mark mt-1 inline-block size-6 shrink-0" />
-        <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-semibold tracking-[-0.01em]">{t("home.dash.title")}</h1>
-          <p className="mt-0.5 text-sm leading-relaxed text-mute">{t(home.say.key, home.say.params)}</p>
-        </div>
-      </header>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {tile({ n: counts.waiting, label: t("home.tile.waiting"), sub: share(counts.waiting), tone: "text-warn", bar: "bg-warn", shape: "sig-diamond", href: waiting[0]?.href ?? null, fill: pct(counts.waiting) })}
-        {tile({ n: counts.running, label: t("home.tile.running"), sub: share(counts.running), tone: "text-info", bar: "bg-info", shape: "rounded-full", href: firstRunning, fill: pct(counts.running) })}
-        {tile({ n: counts.done, label: t("home.tile.done"), sub: share(counts.done), tone: "text-ok", bar: "bg-ok", shape: "rounded-full", href: null, fill: pct(counts.done) })}
-        {tile({ n: home.stats.projects, label: t("home.tile.projects"), sub: home.stats.noBrief > 0 ? t("home.tile.noBrief", { n: home.stats.noBrief }) : t("home.tile.allBriefs"), tone: "text-ink", bar: home.stats.noBrief > 0 ? "bg-warn" : "bg-accent", shape: "rounded-[3px]", href: "/harness", fill: home.stats.projects > 0 ? Math.round(((home.stats.projects - home.stats.noBrief) / home.stats.projects) * 100) : 0 })}
-      </div>
-      {(review || interviews.length > 0) && (
-        <section aria-label={t("home.next")} className="flex flex-wrap items-center gap-3 rounded-[14px] border border-warn/40 bg-warn-soft px-4 py-3">
-          <Hex tone="amber" className="size-3" />
-          <p className="min-w-0 flex-1 text-sm"><span className="font-medium text-warn">{t("home.next")}</span></p>
-          {review?.kind === "link" && <Link href={review.href} className={`${btn.primary} rounded-full py-1.5`}>{t(review.label.key, review.label.params)}</Link>}
-          {interviews.map((a) => a.kind === "interview" && (
-            <button key={a.repo} type="button" disabled={busy} onClick={() => onMeet(a.repo)} className={`${review ? btn.secondary : btn.primary} rounded-full py-1.5`}>{t(a.label.key, a.label.params)}</button>
-          ))}
-        </section>
-      )}
-      {/* D-631: one column that may shrink below its titles on a phone; two side by side from tablet width */}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <section aria-label={t("home.queue.waiting")} className="rounded-[14px] border border-line bg-panel p-1.5">
-          <p className="flex items-center gap-2 px-3 pb-1 pt-2 text-xs font-medium text-warn">{t("home.queue.waiting")}<span className="tabular-nums text-faint">{counts.waiting}</span></p>
-          {waiting.length > 0 ? <ul>{waiting.map((x) => row(x, false))}</ul> : <p className="px-3 pb-3 pt-1 text-sm text-mute">{t("home.queue.calm")}</p>}
-          {counts.waiting > waiting.length && <p className="px-3 pb-2 pt-1 text-xs text-faint">{t("home.queue.more", { n: counts.waiting - waiting.length })}</p>}
-        </section>
-        <section aria-label={t("home.queue.running")} className="rounded-[14px] border border-line bg-panel p-1.5">
-          <p className="flex items-center gap-2 px-3 pb-1 pt-2 text-xs font-medium text-info">{t("home.queue.running")}<span className="tabular-nums text-faint">{counts.running}</span></p>
-          {running.length > 0 && <ul>{running.map((x) => row(x, true))}</ul>}
-        </section>
-      </div>
-    </div>
   );
 }

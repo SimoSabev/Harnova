@@ -68,7 +68,7 @@ export default async function HarnessPage() {
               {st && <StatusBadge tone={st.tone} label={st.label} />}
               {r.harness_stale && <StatusBadge tone="red" label={t("harness.stale")} />}
               {briefs.get(r.id) ? <StatusBadge tone="green" label={t("harness.briefOk")} /> : <StatusBadge tone="amber" label={t("harness.briefMissing")} />}
-              {!briefs.get(r.id) && <Link href="/" className={`${btn.primary} ml-auto`}>{t("home.act.meet", { name: r.full_name })}</Link>}
+              {!briefs.get(r.id) && <Link href="/home" className={`${btn.primary} ml-auto`}>{t("home.act.meet", { name: r.full_name })}</Link>}
             </div>
             <p className="mt-1 text-sm text-mute">
               {t("harness.version", { v: r.config_version })}

@@ -136,7 +136,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
   };
 
   // ---------- the director ----------
-  const go = useCallback((step: StageStep, st: Settings): string => (step.screen === "home" ? "/" : `/?chat=${step.screen === "live" ? st.live.trim() : st.done.trim()}`), []);
+  const go = useCallback((step: StageStep, st: Settings): string => (step.screen === "home" ? "/home" : `/?chat=${step.screen === "live" ? st.live.trim() : st.done.trim()}`), []);
 
   const say = useCallback(async (line: string): Promise<void> => {
     const c = ctl.current;
@@ -249,7 +249,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     Object.assign(c, { aborted: false, skip: null, engine: "nova", session: null, starts: 0, ends: 0, endsAtHeard: -1, heard: false });
     setRunning(true);
     void desktopBridge()?.call("stageFront", {});
-    router.push("/");
+    router.push("/home");
     // Nova's own voice, on stage: her greeting, then Simo's go-ahead and her one sentence back
     let mode: "speaking" | "listening" = "listening";
     const session = await nova.start({
@@ -276,7 +276,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       await say(STAGE_GO_AHEAD_BG);
     }
     const done = await readFeed(st.done.trim());
-    let path = "/";
+    let path = "/home";
     for (const step of STAGE_STEPS) {
       if (c.aborted) break;
       const to = go(step, st);
