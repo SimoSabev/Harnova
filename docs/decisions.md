@@ -7327,3 +7327,12 @@ cli research.test.ts (+1), web conversation.test.ts (+1), conversation-live.test
 - Админ (находка 10): `revoke` и `usage` към проксито имат 10 s (`ADMIN_MS`) и свои думи (`the proxy did not answer`).
 Тестове: channels.test.ts (+1), research model.test.ts (+5, 1 обновен), engine.test.ts (+1), worker job.test.ts (+1),
 conversation.test.ts (+2; паралелният пада с изтичане на времето без поправката). Статус: решено от кодера.
+
+## D-812 Името на агента казва какво работи, не кой CLI го кара (Симо, 30.11.2026)
+Решение: всеки агент тук е Claude Code, Codex или Gemini CLI, затова „Claude Code · …“ навсякъде не казваше нищо.
+Абонамент: доставчик, план и имейл от `auth status` на CLI-то („Claude Max · simo@…“, „ChatGPT · …“); без имейл —
+името на акаунта („Claude · lichno“). Ключ или връзка: името на връзката („llama.cpp“, „Ollama“, „xAI Grok“); ключ с
+име, дадено от човека, пази и доставчика („Anthropic API · Work“); първите ключове — „Anthropic API“ / „OpenAI API“.
+Две връзки с едно име (втори llama.cpp) се различават по id: „llama.cpp (llamacpp-2)“. Моделът е до името в полето.
+Марките идват от каталозите на договора (`SUBSCRIPTIONS`, `PROVIDERS`), не от езиковия каталог; ключовете
+`agent.account/via/email…` са махнати. Тестове: web agents.test.ts (+1, 7 обновени). Статус: решено от кодера.
