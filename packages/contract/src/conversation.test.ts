@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Brief, CHAT_QUESTIONS_LIMIT, CHAT_TOOLS, ChatApproveBody, ChatMessageBody, ChatModelReply, ChatTurn, ConversationId, ConversationStatus, SessionPhase, briefText, capQuestions, ACCOUNT_NOT_RESPONDING, limitLikely, limitResetsAt, specHash, specText, subscriptionLimitError } from "./index.js";
+import { Brief, CHAT_LIVE_MAX, CHAT_QUESTIONS_LIMIT, CHAT_TOOLS, ChatApproveBody, ChatLive, ChatMessageBody, ChatModelReply, ChatTurn, ConversationId, ConversationStatus, SessionPhase, briefText, capQuestions, ACCOUNT_NOT_RESPONDING, limitLikely, limitResetsAt, liveTail, partialSay, specHash, specText, subscriptionLimitError } from "./index.js";
 import type { Spec } from "./index.js";
 
 // E10а ф. 1 (D-531): a conversation before work — the turns, the phase of the session and the three tools.
@@ -113,5 +113,36 @@ describe("questions with choices (D-600)", () => {
   it("the assistant turn keeps the choices", () => {
     const t = { seq: 1, at: "2026-11-24T10:00:00.000Z", kind: "assistant", text: "", questions: ["Кой ползва магазина?"], choices: [{ options: ["Клиенти", "Персонал"], multi: true }], brief: null, model: "m", usd: 0 };
     expect(ChatTurn.safeParse(t).success).toBe(true);
+  });
+});
+
+// D-808: while the worker answers, the screen shows what the model is doing — its thinking, or its words as written
+describe("the live answer (D-808)", () => {
+  it("is thinking or writing, with a bounded text", () => {
+    expect(ChatLive.safeParse({ kind: "thinking", text: "Reading the cart first." }).success).toBe(true);
+    expect(ChatLive.safeParse({ kind: "writing", text: "" }).success).toBe(true);
+    expect(ChatLive.safeParse({ kind: "tool", text: "x" }).success).toBe(false);
+    expect(ChatLive.safeParse({ kind: "thinking", text: "x".repeat(CHAT_LIVE_MAX + 1) }).success).toBe(false);
+  });
+  it("keeps the tail of a long text, starting at a word", () => {
+    const long = `${"alpha ".repeat(400)}the end`;
+    const tail = liveTail(long, 100);
+    expect(tail.length).toBeLessThanOrEqual(100);
+    expect(tail.endsWith("the end")).toBe(true);
+    expect(tail.startsWith("…")).toBe(true);
+    expect(liveTail("short", 100)).toBe("short");
+  });
+  it("reads the words of a half-written JSON answer", () => {
+    expect(partialSay('{"say": "Здравей! Ще прочета')).toBe("Здравей! Ще прочета");
+    expect(partialSay('{"say":"a \\"quoted\\" word\\nnext')).toBe('a "quoted" word\nnext');
+    // an escape cut in the middle waits for its end
+    expect(partialSay('{"say": "line\\')).toBe("line");
+    expect(partialSay('{"say": "caf\\u00e')).toBe("caf");
+    expect(partialSay('{"say": "caf\\u00e9 done", "call": null}')).toBe("café done");
+    // the call before the words: nothing to show yet
+    expect(partialSay('{"call": {"tool": "read_file", "path": "src/a.ts"}')).toBeNull();
+    expect(partialSay("")).toBeNull();
+    // plain words with no protocol are the words
+    expect(partialSay("Hello there")).toBe("Hello there");
   });
 });

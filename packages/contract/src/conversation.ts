@@ -155,6 +155,53 @@ export const ChatTurn = z.discriminatedUnion("kind", [
 ]);
 export type ChatTurn = z.infer<typeof ChatTurn>;
 
+/** D-808 (live test 29.11.2026: a local model took 6 minutes behind "Harnova is answering"): what the model does right
+ * now while the worker answers — its thinking, or the words of its answer as they are written. Kept on the conversation
+ * only while the answer runs (the worker clears it at the end); never logged (rule 5). */
+export const CHAT_LIVE_MAX = 1500;
+export const ChatLive = z.object({ kind: z.enum(["thinking", "writing"]), text: z.string().max(CHAT_LIVE_MAX) }).strict();
+export type ChatLive = z.infer<typeof ChatLive>;
+
+/** the end of a growing text, at most max characters, starting at a word ("…" marks the cut) */
+export function liveTail(text: string, max: number = CHAT_LIVE_MAX): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(text.length - (max - 1));
+  const space = cut.search(/\s/);
+  return `…${space >= 0 && space < 40 ? cut.slice(space + 1) : cut}`;
+}
+
+const ESCAPES: Record<string, string> = { '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+/** D-808: the words of a half-written protocol answer ({"say": "…) as far as they are written; plain words with no
+ * protocol are the words; null while nothing readable is written yet (the call first, or an empty answer) */
+export function partialSay(text: string): string | null {
+  const m = /"say"\s*:\s*"/.exec(text);
+  if (!m) {
+    const plain = text.trim();
+    return plain !== "" && !/[{}<]/.test(plain) ? plain : null;
+  }
+  let out = "";
+  for (let i = m.index + m[0].length; i < text.length; i++) {
+    const ch = text[i] as string;
+    if (ch === '"') break;
+    if (ch !== "\\") {
+      out += ch;
+      continue;
+    }
+    const next = text[i + 1];
+    if (next === undefined) break;
+    if (next === "u") {
+      const hex = text.slice(i + 2, i + 6);
+      if (!/^[0-9a-fA-F]{4}$/.test(hex)) break;
+      out += String.fromCharCode(parseInt(hex, 16));
+      i += 5;
+      continue;
+    }
+    out += ESCAPES[next] ?? next;
+    i += 1;
+  }
+  return out;
+}
+
 /** POST /api/conversations: a new conversation, or the next message of one */
 export const ChatMessageBody = z
   .object({
