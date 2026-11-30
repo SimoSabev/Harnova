@@ -225,15 +225,36 @@ describe("stopOf: a stopped conversation says its cause (live test 27.11.2026, D
     expect(stopOf("limit", "subscription_limit likely resets 2026-11-27T18:00:00.000Z")).toEqual({ key: "chat.limitLikely", at: "2026-11-27T18:00:00.000Z" });
     expect(stopOf("limit", "subscription_limit resets 2026-11-27T18:00:00.000Z")).toEqual({ key: "chat.limit", at: "2026-11-27T18:00:00.000Z" });
     expect(stopOf("limit", "subscription_limit")).toEqual({ key: "chat.limitUnknown" });
-    expect(stopOf("failed", "the subscription CLI timed out")).toEqual({ key: "chat.failed" });
+    expect(stopOf("failed", "the subscription CLI timed out")).toEqual({ key: "chat.cliStopped" });
     // D-804 (live test 28.11): a local llama-server out of GPU memory answered 500 — the cause is known: the model's server
     expect(stopOf("failed", "model endpoint answered 500")).toEqual({ key: "chat.modelError" });
     expect(stopOf("failed", "model endpoint unreachable")).toEqual({ key: "chat.modelError" });
-    expect(stopOf("failed", "model endpoint answered 400")).toEqual({ key: "chat.failed" });
+    expect(stopOf("failed", "model endpoint answered 400")).toEqual({ key: "chat.modelRefused" });
+    expect(stopOf("failed", "something nobody expected")).toEqual({ key: "chat.failed" });
     expect(stopOf("overloaded", null)).toEqual({ key: "chat.overloaded" });
     expect(stopOf("expired", null)).toEqual({ key: "chat.expired" });
     expect(stopOf("idle", null)).toBeNull();
     expect(stopOf("running", null)).toBeNull();
+  });
+});
+
+// D-810 (audit 30.11.2026): most stops said "the cause is not known" although the worker knew it
+describe("stopOf: every known cause has its own words (D-810)", () => {
+  it("the model's server: silent, refused, no access, no such model, thought until its limit", () => {
+    expect(stopOf("failed", "model endpoint went silent")).toEqual({ key: "chat.modelSilent" });
+    expect(stopOf("failed", "model endpoint answered 413")).toEqual({ key: "chat.modelRefused" });
+    expect(stopOf("failed", "model endpoint answered 401")).toEqual({ key: "chat.modelAccess" });
+    expect(stopOf("failed", "model endpoint answered 403")).toEqual({ key: "chat.modelAccess" });
+    expect(stopOf("failed", "model endpoint answered 404")).toEqual({ key: "chat.modelMissing" });
+    expect(stopOf("failed", "the model thought until its token limit")).toEqual({ key: "chat.modelThoughtOut" });
+  });
+  it("the subscription's CLI in its container, Docker, the proxy and the worker", () => {
+    expect(stopOf("failed", "the subscription CLI exited 1")).toEqual({ key: "chat.cliStopped" });
+    expect(stopOf("failed", "the CLI reported an error (error_during_execution)")).toEqual({ key: "chat.cliStopped" });
+    expect(stopOf("failed", "the subscription CLI ran out of memory")).toEqual({ key: "chat.cliMemory" });
+    expect(stopOf("failed", "docker could not start the container")).toEqual({ key: "chat.docker" });
+    expect(stopOf("failed", "the proxy is not running")).toEqual({ key: "chat.proxyDown" });
+    expect(stopOf("failed", "the worker stopped")).toEqual({ key: "chat.workerStopped" });
   });
 });
 

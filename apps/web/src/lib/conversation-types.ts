@@ -1,6 +1,6 @@
 import type { Key } from "../i18n/t";
 import type { GateRow } from "./job-strategy";
-import type { AxisName, ChatTurn, ConversationStatus, JobStatus, OracleAdvice, OracleProblem, OracleReviewStatus, OracleStatus, OracleTitle, SealPolicy, SessionPhase, TaskProfileId, UntestedLine, VerdictResult } from "@mandat/contract";
+import type { AxisName, ChatLive, ChatTurn, ConversationStatus, JobStatus, OracleAdvice, OracleProblem, OracleReviewStatus, OracleStatus, OracleTitle, SealPolicy, SessionPhase, TaskProfileId, UntestedLine, VerdictResult } from "@mandat/contract";
 
 // D-531: the shapes the conversation shares between the server (lib/server/conversation.ts) and the task box.
 export interface ConversationRow {
@@ -25,6 +25,8 @@ export interface ConversationRow {
   purpose: "task" | "project";
   /** D-557: whether the project brief of this interview is approved on the repo */
   project_approved: boolean;
+  /** D-808: what the model does while the worker answers — its thinking or its words so far; null otherwise */
+  live: ChatLive | null;
 }
 /** D-534: the latest oracle of the approved spec (counts, criterion ids and, D-730, the tests' masked titles; never a path or content) */
 export interface OracleView {

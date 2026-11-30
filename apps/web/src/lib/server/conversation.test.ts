@@ -167,6 +167,27 @@ describe("the conversation in the web (D-531)", () => {
   });
 });
 
+// D-808 (live test 29.11.2026): a local model thought for minutes behind "Harnova is answering"
+describe("the live answer (D-808)", () => {
+  it("the feed carries what the model thinks or writes while it answers; a new one alone is a new frame; nonsense reads as none", async () => {
+    const id = String((await sendMessage(db, { uid: U.approver, org: DEMO_ORG_ID, body: msg })).body.id);
+    const set = (status: string, live: unknown) => asService(db, (sql) => sql.query("update public.conversations set status = $2, live = $3::jsonb where id = $1", [id, status, live === null ? null : JSON.stringify(live)]));
+    await set("running", { kind: "thinking", text: "Reading the cart" });
+    expect((await conversationFeed(db, U.viewer, DEMO_ORG_ID, id, -1))?.conversation.live).toEqual({ kind: "thinking", text: "Reading the cart" });
+    const stream = await streamConversation(get(`/api/conversations/${id}/stream`), deps, id, { intervalMs: 15, maxMs: 2000 });
+    const reading = stream.text();
+    await new Promise((r) => setTimeout(r, 120));
+    await set("running", { kind: "writing", text: "Здра" });
+    await new Promise((r) => setTimeout(r, 120));
+    await set("idle", null);
+    const feeds = (await reading).split("\n\n").filter((b) => b.startsWith("event: feed")).map((b) => JSON.parse(/^data: (.*)$/m.exec(b)?.[1] ?? "null") as { conversation: { live: unknown } });
+    expect(feeds.map((f) => f.conversation.live)).toEqual([{ kind: "thinking", text: "Reading the cart" }, { kind: "writing", text: "Здра" }, null]);
+    await set("running", { kind: "tool", text: 1 });
+    expect((await conversationFeed(db, U.viewer, DEMO_ORG_ID, id, -1))?.conversation.live).toBeNull();
+    await set("idle", null);
+  });
+});
+
 // D-533 (М1 Х2): a proposed spec, approved only by a person (approve.level1), its hash in the ledger and in the task.
 const known = { code: "existing", reference: "none", divisible: "no", proof: ["tests"], risk: { level: "low", outward: false }, size: "m" };
 const spec = {

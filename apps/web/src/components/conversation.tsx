@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Brief, ChatTurn } from "@mandat/contract";
+import type { Brief, ChatLive, ChatTurn } from "@mandat/contract";
 import { ORACLE_NOTE_MAX } from "@mandat/contract";
 import { useT } from "../i18n/client";
 import { pathOf } from "../lib/task-path";
@@ -366,6 +366,32 @@ function Runner({ agent, model, t }: { agent: string; model: string | null; t: T
   );
 }
 
+/** D-808: what the model does right now — its thinking (the end of it, fading in from the top), or the words of its
+ * answer as they are written, with a caret */
+function LiveAnswer({ live, t }: { live: ChatLive; t: T }) {
+  if (live.kind === "writing") {
+    return (
+      <div className="max-w-[46rem] space-y-1.5" aria-live="off">
+        <p className="text-[11px] font-medium text-mute">{t("chat.live.writing")}</p>
+        {live.text === "" ? <p className="text-sm text-mute">{t("chat.live.writingStart")}</p> : (
+          <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{live.text}<span aria-hidden="true" className="ml-0.5 inline-block h-[1.05em] w-[2px] translate-y-[3px] animate-pulse bg-accent" /></p>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="max-w-[46rem] rounded-[12px] border border-line bg-panel/60 px-4 py-3" aria-live="off">
+      <p className="flex items-center gap-2 text-[11px] font-medium text-mute">
+        <span aria-hidden="true" className="relative flex size-2"><span className="absolute inset-0 animate-ping rounded-full bg-accent opacity-50" /><span className="relative size-2 rounded-full bg-accent" /></span>
+        {t("chat.live.thinking")}
+      </p>
+      <div className="mt-1.5 flex max-h-40 flex-col justify-end overflow-hidden [mask-image:linear-gradient(to_bottom,transparent,black_2.5rem)]">
+        <p className="whitespace-pre-wrap text-[13px] italic leading-relaxed text-mute">{live.text}</p>
+      </div>
+    </div>
+  );
+}
+
 /** D-730: the approved spec's criteria in words, shown next to the titles of their hidden tests */
 function approvedCriteria(chat: Chat): { id: string; text: string }[] {
   const turn = chat.turns.find((x): x is Extract<ChatTurn, { kind: "spec" }> => x.kind === "spec" && x.hash === chat.row.approved_spec_hash);
@@ -396,11 +422,14 @@ export function ChatThread({ chat, onRetry, onNew, busy, canApprove = false, onA
       {chat.row.approved_spec_hash !== null && chat.oracleRequired && <OracleCard oracle={chat.oracle ?? null} criteria={approvedCriteria(chat)} t={t} a={{ canApprove, busy, onBuild: onBuildOracle, onApprove: onApproveOracle, jobParked: chat.job?.status === "parked", jobDecided: chat.job !== undefined && chat.job !== null && ["sealed", "approved", "delivered"].includes(chat.job.status) }} />}
       {chat.job && <JobCard job={chat.job} t={t} conversation={chat.row.id} a={{ canApprove, busy, onApprove: onApproveJob, brought, localApproval, ...(onBring ? { onBring } : {}), ...(onRecheckJob ? { onRecheck: onRecheckJob } : {}) }} />}
       {isAnswering(chat.row.status) && (
-        <p className="flex items-center gap-2 text-sm text-mute">
-          <span aria-hidden="true" className="inline-flex gap-1"><span className="size-1.5 animate-bounce rounded-full bg-mute" /><span className="size-1.5 animate-bounce rounded-full bg-mute [animation-delay:150ms]" /><span className="size-1.5 animate-bounce rounded-full bg-mute [animation-delay:300ms]" /></span>
-          {/* D-599: what it answers, never only "Thinking…" */}
-          {(() => { const l = answeringLine(chat.turns); return t(l.key, l.params); })()}
-        </p>
+        <div className="space-y-2">
+          <p className="flex items-center gap-2 text-sm text-mute">
+            <span aria-hidden="true" className="inline-flex gap-1"><span className="size-1.5 animate-bounce rounded-full bg-mute" /><span className="size-1.5 animate-bounce rounded-full bg-mute [animation-delay:150ms]" /><span className="size-1.5 animate-bounce rounded-full bg-mute [animation-delay:300ms]" /></span>
+            {/* D-599: what it answers, never only "Thinking…" */}
+            {(() => { const l = answeringLine(chat.turns); return t(l.key, l.params); })()}
+          </p>
+          {chat.row.live && <LiveAnswer live={chat.row.live} t={t} />}
+        </div>
       )}
       {stop && (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">

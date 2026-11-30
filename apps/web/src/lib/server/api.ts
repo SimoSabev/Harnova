@@ -883,7 +883,8 @@ export async function streamConversation(req: Request, d: ApiDeps, id: string, o
     ...o,
     load: (a) => conversationFeed(d.db, c.uid, c.org, id, a),
     cursorOf: (f) => f.turns.at(-1)?.seq ?? null,
-    sig: (f) => JSON.stringify([f.conversation.status, f.conversation.usd, f.conversation.phase, f.conversation.spec_hash, f.conversation.approved_spec_hash, f.oracle?.status ?? null, f.oracle?.oracle_hash ?? null]),
+    // D-808: a new piece of the model's thinking or words is a new frame
+    sig: (f) => JSON.stringify([f.conversation.status, f.conversation.usd, f.conversation.phase, f.conversation.spec_hash, f.conversation.approved_spec_hash, f.oracle?.status ?? null, f.oracle?.oracle_hash ?? null, f.conversation.live]),
     hasNews: (f) => f.turns.length > 0,
     // D-534: an oracle being built keeps the feed open until it is ready, not ready or failed
     done: (f) => !isFollowing(f),

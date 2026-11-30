@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { CHAT_BUDGET_USD, CHAT_MINUTES, CHAT_TEXT_MAX, ChatApproveBody, ChatMessageBody, ChatRetryBody, ChatTurn, ORACLE_ADVICE_MAX, OracleAdvice, OracleApproveBody, OracleBuildBody, OracleManifest, OracleProblem, OracleReviewStatus, OracleStatus, PROFILES_NEED_TESTS, Spec, SurvivedMutant, TaskAxes, briefText, jcs, oracleHash, oracleTaskText, personNote, sha256Tag, specHash, specText, survivedNote, limitResetsAt, newestWindows, spentUntil } from "@mandat/contract";
+import { CHAT_BUDGET_USD, CHAT_MINUTES, CHAT_TEXT_MAX, ChatApproveBody, ChatLive, ChatMessageBody, ChatRetryBody, ChatTurn, ORACLE_ADVICE_MAX, OracleAdvice, OracleApproveBody, OracleBuildBody, OracleManifest, OracleProblem, OracleReviewStatus, OracleStatus, PROFILES_NEED_TESTS, Spec, SurvivedMutant, TaskAxes, briefText, jcs, oracleHash, oracleTaskText, personNote, sha256Tag, specHash, specText, survivedNote, limitResetsAt, newestWindows, spentUntil } from "@mandat/contract";
 import { deriveProfile, unreadableCriteria } from "@mandat/core";
 import type { Brief } from "@mandat/contract";
 import { canAct, createTask } from "./actions";
@@ -23,7 +23,7 @@ export type { ConversationFeed, ConversationRow, OracleView };
 
 const err = (status: number, error: string): Result => ({ status, body: { error } });
 const TS = (c: string) => `to_char(${c} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
-const COLS = "c.id, c.agent, c.model, c.phase, c.status, c.usd::float8 as usd, c.budget_usd::float8 as budget_usd, c.error, c.task_id, c.repo_id::text as repo, c.profile, c.unknown_axes, c.spec_hash, c.spec_ready, c.approved_spec_hash, c.purpose, (c.purpose = 'project' and c.project_brief_hash is not null and exists (select 1 from public.repos r where r.id = c.repo_id and r.brief_hash = c.project_brief_hash and r.brief_approved_at is not null)) as project_approved";
+const COLS = "c.id, c.agent, c.model, c.phase, c.status, c.usd::float8 as usd, c.budget_usd::float8 as budget_usd, c.error, c.task_id, c.repo_id::text as repo, c.profile, c.unknown_axes, c.spec_hash, c.spec_ready, c.approved_spec_hash, c.purpose, c.live, (c.purpose = 'project' and c.project_brief_hash is not null and exists (select 1 from public.repos r where r.id = c.repo_id and r.brief_hash = c.project_brief_hash and r.brief_approved_at is not null)) as project_approved";
 /** a stop the person cannot send past: a new conversation starts instead */
 const ENDED = ["budget", "expired"];
 /** D-782 (live test 27.11.2026): a failed turn does not burn the conversation — the next try gets the full time again
@@ -347,8 +347,10 @@ export async function openConversations(db: Db, uid: string, org: string): Promi
 
 export async function conversationFeed(db: Db, uid: string, org: string, id: string, after: number): Promise<ConversationFeed | null> {
   return asUser(db, uid, async (sql) => {
-    const conversation = (await sql.query<ConversationRow>(`select ${COLS} from public.conversations c where c.id = $1 and c.org_id = $2::uuid`, [id, org])).rows[0];
-    if (!conversation) return null;
+    const row = (await sql.query<ConversationRow>(`select ${COLS} from public.conversations c where c.id = $1 and c.org_id = $2::uuid`, [id, org])).rows[0];
+    if (!row) return null;
+    // D-808: what the model does right now, only in the contract's shape
+    const conversation: ConversationRow = { ...row, live: ChatLive.safeParse(row.live).data ?? null };
     const turns = parseTurns((await sql.query<TurnRow>(TURNS, [id, after])).rows);
     // D-534: the oracle of the approved spec (its status, criterion ids and counts; never the tests)
     const a = (await sql.query<{ axes: unknown; approved_spec: unknown }>("select axes, approved_spec from public.conversations where id = $1", [id])).rows[0];
