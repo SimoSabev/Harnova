@@ -26,6 +26,7 @@ function handlers(over: Partial<DesktopHandlers> = {}): DesktopHandlers {
     updatesGet: nr,
     updatesSet: nr,
     diagnosticReport: nr,
+    stageFront: nr,
     ...over,
   };
 }

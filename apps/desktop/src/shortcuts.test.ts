@@ -1,6 +1,6 @@
 import { DesktopCommand } from "@mandat/contract";
 import { describe, expect, it } from "vitest";
-import { QUICK_ENTRY, acceleratorLabel, shortcutMap, shortcutsText } from "./shortcuts.js";
+import { QUICK_ENTRY, STAGE_WAKE, acceleratorLabel, shortcutMap, shortcutsText } from "./shortcuts.js";
 
 // E9g A2 (AC-12.7): the keyboard map is one pure list; the File menu, the help box and main's registration read it.
 describe("the keyboard map (AC-12.7)", () => {
@@ -43,5 +43,15 @@ describe("the keyboard map (AC-12.7)", () => {
     expect(en).toContain("⌘N  New task");
     expect(en).toContain("⇧⌘Space  Quick entry (from anywhere)");
     expect(bg).toContain("Ctrl+N  Нова задача");
+  });
+});
+
+// D-807 (Simo 30.11.2026): on stage, a second system-wide shortcut wakes Nova if the double clap is not heard. It is not
+// in the menu or the help box (the stage is not an everyday feature) and differs from every listed accelerator.
+describe("the stage shortcut (D-807)", () => {
+  it("is ⌥⌘N / Ctrl+Alt+N and clashes with nothing in the map", () => {
+    expect(STAGE_WAKE).toBe("CommandOrControl+Alt+N");
+    expect(shortcutMap().map((s) => s.accelerator)).not.toContain(STAGE_WAKE);
+    expect(acceleratorLabel(STAGE_WAKE, "darwin")).toBe("⌥⌘N");
   });
 });

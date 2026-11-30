@@ -27,7 +27,7 @@ import { ptyEnv, shellArgs, shellFor, terminalSessions } from "./terminal-sessio
 import type { SpawnPty } from "./terminal-sessions.js";
 import { appMenu, toTemplate, trayMenu, trayState } from "./menu.js";
 import type { MenuAction } from "./menu.js";
-import { QUICK_ENTRY, shortcutsText } from "./shortcuts.js";
+import { QUICK_ENTRY, STAGE_WAKE, shortcutsText } from "./shortcuts.js";
 import type { DesktopKey, Lang } from "./i18n.js";
 import { allowPermission, attachGuards, secureWebPreferences, withCsp } from "./window-guard.js";
 
@@ -247,6 +247,15 @@ const handlers: DesktopHandlers = {
     if (req.auto_check) startUpdates();
     return Promise.resolve({ ok: true, value: updatesState() });
   },
+  // D-807: Nova wakes on stage — the window comes forward, over the slides, full screen
+  stageFront: () => {
+    if (!win || win.isDestroyed()) return Promise.resolve({ ok: false, error: { code: "not_ready", message: "no window" } });
+    win.show();
+    app.focus({ steal: true });
+    win.focus();
+    win.setFullScreen(true);
+    return Promise.resolve({ ok: true, value: {} });
+  },
   diagnosticReport: async () => {
     // D-752: the same anonymous report as `mandat doctor --report`, plus app facts and the crash log's tail
     const r = await runNode([layout.cliMain, "--json", "doctor", "--report"], DOCTOR_TIMEOUT_MS);
@@ -403,6 +412,8 @@ function openWindow(): void {
   // E9g A2: the one system-wide shortcut — quick entry of a new task from anywhere. If another app holds it, the
   // menu items and the window shortcuts still work.
   globalShortcut.register(QUICK_ENTRY, () => toWeb({ command: "new_task" }));
+  // D-807: on stage, ⌥⌘N wakes Nova from anywhere (the slides have the focus); the page brings itself forward
+  globalShortcut.register(STAGE_WAKE, () => toWeb({ command: "stage_wake" }));
 }
 
 /**

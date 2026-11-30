@@ -10,6 +10,8 @@ import type { DesktopKey, Lang } from "./i18n.js";
 
 /** Electron accelerator syntax (https://www.electronjs.org/docs/latest/api/accelerator, see D-372). */
 export const QUICK_ENTRY = "CommandOrControl+Shift+Space";
+/** D-807: the system-wide stage shortcut that wakes Nova (not in the menu or the help box) */
+export const STAGE_WAKE = "CommandOrControl+Alt+N";
 
 export interface Shortcut {
   id: string;
