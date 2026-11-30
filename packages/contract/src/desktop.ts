@@ -75,6 +75,9 @@ export const DESKTOP_METHODS = {
   updatesSet: { request: z.object({ auto_check: z.boolean() }).strict(), response: UpdatesState },
   // D-752: the anonymized report (no paths, user name, IPs, env, keys) the person copies from Settings
   diagnosticReport: { request: Empty, response: z.object({ text: z.string().max(64_000) }).strict() },
+  // D-807 (Simo 30.11.2026): Nova on stage — the window comes to the front, full screen, when the double clap wakes her
+  // (the slides run in another app until then). Nothing else: no page, no data.
+  stageFront: { request: Empty, response: Empty },
 } as const;
 
 export type DesktopMethod = keyof typeof DESKTOP_METHODS;
@@ -136,6 +139,8 @@ export const DesktopCommand = z.discriminatedUnion("command", [
   z.object({ command: z.literal("approve") }).strict(),
   z.object({ command: z.literal("view"), view: DesktopView }).strict(),
   z.object({ command: z.literal("open_task"), task_id: TaskId }).strict(),
+  /** D-807: the stage shortcut (⌥⌘N) wakes Nova when the double clap is not heard */
+  z.object({ command: z.literal("stage_wake") }).strict(),
   // E9g A4 (AC-12.8): the host terminal's output, its end, and each line the person typed (→ task_activities)
   z.object({ command: z.literal("terminal_output"), id: TerminalId, data: z.string().max(65_536) }).strict(),
   z.object({ command: z.literal("terminal_exit"), id: TerminalId, code: z.number().int().nullable() }).strict(),

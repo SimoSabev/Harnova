@@ -27,7 +27,7 @@ import {
 // E9g A1 (D-371): the only messages between the Electron main process and the web UI.
 describe("desktop bridge contract (D-371)", () => {
   it("one channel per method, all under harness:; anything else is not a desktop channel", () => {
-    expect(DESKTOP_METHOD_NAMES).toEqual(["pickFolder", "grantsList", "grant", "revoke", "openInEditor", "applyLocal", "notify", "badge", "inboxCount", "terminalOpen", "terminalWrite", "terminalResize", "terminalClose", "updatesGet", "updatesSet", "diagnosticReport"]);
+    expect(DESKTOP_METHOD_NAMES).toEqual(["pickFolder", "grantsList", "grant", "revoke", "openInEditor", "applyLocal", "notify", "badge", "inboxCount", "terminalOpen", "terminalWrite", "terminalResize", "terminalClose", "updatesGet", "updatesSet", "diagnosticReport", "stageFront"]);
     for (const m of DESKTOP_METHOD_NAMES) {
       expect(desktopChannel(m)).toBe(`harness:${m}`);
       expect(desktopMethodOf(desktopChannel(m))).toBe(m);
@@ -87,7 +87,7 @@ describe("desktop bridge contract (D-371)", () => {
   });
 
   it("commands from main to the UI: menu items, the three sections, open a task card (D-384)", () => {
-    for (const c of [{ command: "new_task" }, { command: "approve" }, { command: "view", view: "tasks" }, { command: "view", view: "projects" }, { command: "view", view: "settings" }, { command: "open_task", task_id: "t_1" }])
+    for (const c of [{ command: "new_task" }, { command: "approve" }, { command: "view", view: "tasks" }, { command: "view", view: "projects" }, { command: "view", view: "settings" }, { command: "open_task", task_id: "t_1" }, { command: "stage_wake" }])
       expect(DesktopCommand.safeParse(c).success, JSON.stringify(c)).toBe(true);
     for (const c of [{ command: "view", view: "board" }, { command: "open_project", index: 1 }, { command: "search" }, { command: "shortcuts" }, { command: "view", view: "settings/../x" }, { command: "eval", code: "1" }, { command: "new_task", x: 1 }])
       expect(DesktopCommand.safeParse(c).success, JSON.stringify(c)).toBe(false);
