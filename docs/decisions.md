@@ -7316,7 +7316,14 @@ cli research.test.ts (+1), web conversation.test.ts (+1), conversation-live.test
   (`postStream`, 240 s без байт → `model endpoint went silent`), дават мисленето и думите на `onLive`, казват „мислене до
   лимита“ (`finish_reason: length` / `incomplete_details.max_output_tokens` без текст) и спиране = E_INTERRUPTED. Сървър,
   който пренебрегне `stream: true` и върне един JSON, пак се чете. [НП] Името на полето на мисленето в потока:
-  `reasoning_content` (llama.cpp) или `reasoning` (Ollama) — четат се и двете; спайк: един жив разговор с всеки сървър.
+  `reasoning_content` (llama.cpp) или `reasoning` (Ollama) — четат се и двете. llama.cpp проверено на живо 30.11.2026
+(build 12144 на Hermes, Qwen3.6-35B-A3B на 8080): мисленето идва като `reasoning_content`, а `stream_options.include_usage`
+дава usage в края; Ollama остава [НП].
+На живо 30.11.2026 (новата сборка, разговор „Попитай първо“ през `claude+llamacpp-2` → проксито → llama-server): картата
+„What it is thinking“ се пълни с мисленето на модела и се сменя с всяко повикване; между повикванията се виждат ходовете
+(`list_dir`, `read_file`); после „Writing the answer“ с думите на отговора; накрая отговорът на български, разговорът
+чака човека и `live` е изчистено. Преди това същият разговор спря за 5 ms с 502 („сървърът на модела не отговори“):
+на 8080 нямаше сървър — причината на екрана беше вярната (D-810).
 - Админ (находка 10): `revoke` и `usage` към проксито имат 10 s (`ADMIN_MS`) и свои думи (`the proxy did not answer`).
 Тестове: channels.test.ts (+1), research model.test.ts (+5, 1 обновен), engine.test.ts (+1), worker job.test.ts (+1),
 conversation.test.ts (+2; паралелният пада с изтичане на времето без поправката). Статус: решено от кодера.
