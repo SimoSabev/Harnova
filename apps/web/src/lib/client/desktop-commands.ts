@@ -11,6 +11,8 @@ import { taskHref } from "../nav";
 export type CommandAction =
   | { kind: "navigate"; href: string }
   | { kind: "click"; selector: string }
+  /** D-807: a page event a component listens for (the stage wakes Nova) */
+  | { kind: "event"; name: "harnova:stage-wake" }
   | { kind: "none" };
 
 const VIEW_HREF: Record<DesktopView, string> = { tasks: "/", projects: "/harness", memory: "/memory", settings: "/settings" };
@@ -29,6 +31,8 @@ export function commandAction(cmd: DesktopCommand, ctx: { typing: boolean }): Co
       return ctx.typing ? { kind: "none" } : { kind: "click", selector: "[data-desktop-approve]" };
     case "apply_locally":
       return { kind: "click", selector: "[data-desktop-apply]" };
+    case "stage_wake":
+      return { kind: "event", name: "harnova:stage-wake" };
     // E9g A4: the host terminal's events go to its panel (host-terminal.tsx), not to the page
     case "terminal_output":
     case "terminal_exit":
@@ -55,6 +59,8 @@ export function isTyping(el: FocusedLike | null | undefined): boolean {
 
 export interface CommandDocument {
   querySelector(selector: string): { click(): void; focus(): void; disabled?: boolean } | null;
+  /** D-807: fires a page event (window.dispatchEvent in the browser) */
+  dispatch?(name: string): void;
 }
 
 export function runCommandAction(a: CommandAction, doc: CommandDocument, push: (href: string) => void): void {
@@ -62,5 +68,5 @@ export function runCommandAction(a: CommandAction, doc: CommandDocument, push: (
   else if (a.kind === "click") {
     const el = doc.querySelector(a.selector);
     if (el && el.disabled !== true) el.click();
-  }
+  } else if (a.kind === "event") doc.dispatch?.(a.name);
 }

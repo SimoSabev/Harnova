@@ -80,3 +80,19 @@ describe("runCommandAction", () => {
     expect(els["[data-desktop-approve]"]).toEqual({ disabled: true });
   });
 });
+
+// D-807: the stage shortcut wakes Nova through a page event the stage listens for; no navigation, no click
+describe("the stage command (D-807)", () => {
+  it("stage_wake becomes the page event, also while typing", () => {
+    expect(commandAction({ command: "stage_wake" }, { typing: false })).toEqual({ kind: "event", name: "harnova:stage-wake" });
+    expect(commandAction({ command: "stage_wake" }, { typing: true })).toEqual({ kind: "event", name: "harnova:stage-wake" });
+  });
+
+  it("an event action dispatches the event and neither clicks nor navigates", () => {
+    const fired: string[] = [];
+    const pushed: string[] = [];
+    runCommandAction({ kind: "event", name: "harnova:stage-wake" }, { querySelector: () => null, dispatch: (n) => fired.push(n) }, (h) => pushed.push(h));
+    expect(fired).toEqual(["harnova:stage-wake"]);
+    expect(pushed).toEqual([]);
+  });
+});

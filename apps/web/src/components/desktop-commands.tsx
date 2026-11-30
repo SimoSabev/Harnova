@@ -13,7 +13,7 @@ export function DesktopCommands() {
     if (!bridge) return;
     return bridge.onCommand((cmd) => {
       const typing = isTyping(document.activeElement as HTMLElement | null);
-      runCommandAction(commandAction(cmd, { typing }), { querySelector: (s) => document.querySelector<HTMLElement>(s) }, (href) => router.push(href));
+      runCommandAction(commandAction(cmd, { typing }), { querySelector: (s) => document.querySelector<HTMLElement>(s), dispatch: (n) => window.dispatchEvent(new Event(n)) }, (href) => router.push(href));
     });
   }, [router]);
   return null;
