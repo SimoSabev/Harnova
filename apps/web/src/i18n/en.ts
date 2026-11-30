@@ -1907,7 +1907,7 @@ export const en = {
   "chat.unreadable": "The model's answer could not be read. Send your message again, or pick another model.",
   // D-556: the voice of the product; D-596: its name is Nova
   "stage.title": "Stage",
-  "stage.hint": "Nova's part of the demo. Fill in both tasks, check, then arm: a double clap, ⌥⌘N or the clicker wakes her.",
+  "stage.hint": "Nova's part of the demo. It fills itself with your newest ready tasks; check, then arm: a double clap, ⌥⌘N or the clicker wakes her.",
   "stage.live": "Live task — conversation (c_…) with an approved plan and a ready oracle",
   "stage.done": "Finished task — conversation (c_…) with a verified result",
   "stage.useOpen": "Use the open conversation",
@@ -1915,6 +1915,8 @@ export const en = {
   "stage.project": "The project in a few words (optional)",
   "stage.wait": "Seconds to wait for the live verdict",
   "stage.check": "Check",
+  "stage.fill": "Fill in for me",
+  "stage.filling": "Looking…",
   "stage.ready": "Ready.",
   "stage.arm": "Arm",
   "stage.disarm": "Disarm",

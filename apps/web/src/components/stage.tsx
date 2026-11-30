@@ -126,12 +126,33 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
 
   const openChat = (): string => new URLSearchParams(window.location.search).get("chat") ?? "";
 
-  const check = async (): Promise<boolean> => {
-    const [live, done] = await Promise.all([readFeed(s.live.trim()), readFeed(s.done.trim())]);
-    const p = stagePreflight({ task: s.task, live, done });
+  const check = async (st: Settings = s): Promise<boolean> => {
+    const [live, done] = await Promise.all([readFeed(st.live.trim()), readFeed(st.done.trim())]);
+    const p = stagePreflight({ task: st.task, live, done });
     setProblems(p);
     return p.length === 0;
   };
+
+  // D-814: the panel fills itself — the newest live task ready to start, the newest VERIFIED one and, for a new live
+  // task, its goal in words — then checks; anything it could not find stays as it was and the check says what is missing
+  const [filling, setFilling] = useState(false);
+  const fill = async (): Promise<void> => {
+    setFilling(true);
+    try {
+      const r = await fetch("/api/stage", { credentials: "same-origin", cache: "no-store" }).then((x) => (x.ok ? (x.json() as Promise<{ live: string | null; done: string | null; task: string }>) : null)).catch(() => null);
+      const cur = load();
+      const next: Settings = { ...cur, ...(r?.live ? { live: r.live } : {}), ...(r?.done ? { done: r.done } : {}), ...(r?.live && r.task && (r.live !== cur.live || !cur.task.trim()) ? { task: r.task } : {}) };
+      update(next);
+      await check(next);
+    } finally {
+      setFilling(false);
+    }
+  };
+  useEffect(() => {
+    if (!open) return;
+    const cur = load();
+    if (!cur.live.trim() || !cur.done.trim()) void fill();
+  }, [open]);
 
   const stopMic = () => {
     mic.current?.stop();
@@ -448,6 +469,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       </div>
       {problems && (problems.length === 0 ? <p className="text-ok">{t("stage.ready")}</p> : <ul className="list-disc space-y-0.5 pl-5 text-warn">{problems.map((k) => <li key={k}>{t(k)}</li>)}</ul>)}
       <div className="flex flex-wrap gap-2">
+        <button type="button" className={btn.secondary} disabled={filling} onClick={() => void fill()}>{t(filling ? "stage.filling" : "stage.fill")}</button>
         <button type="button" className={btn.secondary} onClick={() => void check()}>{t("stage.check")}</button>
         {armed === "off" ? <button type="button" className={btn.primary} onClick={() => void arm()}>{t("stage.arm")}</button> : <button type="button" className={btn.secondary} onClick={disarm}>{t("stage.disarm")}</button>}
         {armed !== "off" && <button type="button" className={btn.secondary} onClick={wake}>{t("stage.wake")}</button>}

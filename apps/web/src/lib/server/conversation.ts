@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { CHAT_BUDGET_USD, CHAT_MINUTES, CHAT_TEXT_MAX, ChatApproveBody, ChatLive, ChatMessageBody, ChatRetryBody, ChatTurn, ORACLE_ADVICE_MAX, OracleAdvice, OracleApproveBody, OracleBuildBody, OracleManifest, OracleProblem, OracleReviewStatus, OracleStatus, PROFILES_NEED_TESTS, Spec, SurvivedMutant, TaskAxes, briefText, jcs, oracleHash, oracleTaskText, personNote, sha256Tag, specHash, specText, survivedNote, limitResetsAt, newestWindows, spentUntil } from "@mandat/contract";
 import { deriveProfile, unreadableCriteria } from "@mandat/core";
-import type { Brief } from "@mandat/contract";
+import type { Brief, StageFeed } from "@mandat/contract";
+import { stageFeedOf } from "../stage";
 import { canAct, createTask } from "./actions";
 import { hasCap } from "./roles";
 import type { Result } from "./actions";
@@ -370,4 +371,19 @@ function oracleView(o: OracleDbRow, spec: Spec): OracleView {
   const red = Array.isArray(o.red_on_base) ? (o.red_on_base as { criterion_id: unknown; red: unknown }[]).flatMap((x) => (typeof x.criterion_id === "string" && typeof x.red === "boolean" ? [{ criterion_id: x.criterion_id, red: x.red }] : [])) : [];
   // D-730/D-731: the titles under each criterion (from the manifest the person approves) and the second reader's advice
   return { id: o.id, status: OracleStatus.catch("failed").parse(o.status), spec_hash: o.spec_hash, oracle_hash: o.oracle_hash, problems, red_on_base: red, tests: m.success ? m.data.hidden_tests.length : 0, titles: m.success ? (m.data.titles ?? []) : [], unreadable: m.success && m.data.titles ? unreadableCriteria(spec, m.data.titles) : [], review: OracleReviewStatus.catch("none").parse(o.review_status), advice: adviceOf(o.advice) };
+}
+
+/** D-814: the stage's candidates — the newest 20 conversations of the org (as the person, RLS), each with its stage view
+ * and its approved goal (the live task in words); the choice itself is pickStage (pure) */
+export async function stageCandidates(db: Db, uid: string, org: string): Promise<{ id: string; feed: StageFeed; goal: string | null }[]> {
+  const rows = await asUser(db, uid, async (sql) => (await sql.query<{ id: string; goal: string | null }>(
+    "select c.id, left(c.approved_spec->>'goal', 400) as goal from public.conversations c where c.org_id = $1::uuid order by c.updated_at desc limit 20",
+    [org],
+  )).rows);
+  const out: { id: string; feed: StageFeed; goal: string | null }[] = [];
+  for (const r of rows) {
+    const f = await conversationFeed(db, uid, org, r.id, 999_999);
+    if (f) out.push({ id: r.id, feed: stageFeedOf(f), goal: r.goal });
+  }
+  return out;
 }

@@ -31,7 +31,8 @@ import { AskDecisionBody, PermissionBody, decideAsk, setPermission } from "./per
 import { consolidateMemoryWeb, createMemoryWeb, deleteMemoryWeb, memoryHistoryWeb, memoryOverview, patchMemoryWeb } from "./memory";
 import type { Db } from "./sql";
 import { createResearch, researchFeed, researchReport, stopResearch } from "./research";
-import { approveAndStart, approveOracle, approvePlan, approveSpec, briefApproved, buildOracle, conversationFeed, retryConversation, sendMessage, startWork } from "./conversation";
+import { approveAndStart, approveOracle, approvePlan, approveSpec, briefApproved, buildOracle, conversationFeed, retryConversation, sendMessage, stageCandidates, startWork } from "./conversation";
+import { pickStage } from "../stage";
 import { approveProject } from "./project-interview";
 import { approveJob, bringJob, jobDiff, recheckJob } from "./job";
 import { isFollowing } from "../conversation-types";
@@ -382,6 +383,13 @@ export async function postVoiceAgent(req: Request, d: ApiDeps): Promise<Response
   const b = VoiceAgentBody.safeParse(p.body);
   if (!b.success) return json(400, { error: "bad_body" });
   return voiceAnswer(await d.keys.voiceAgent(b.data.voice_id));
+}
+
+/** D-814: what the stage panel fills itself with — the live task, the finished one and the live task in words */
+export async function getStagePick(req: Request, d: ApiDeps): Promise<Response> {
+  const c = await ctx(req, d);
+  if (c instanceof Response) return c;
+  return json(200, pickStage(await stageCandidates(d.db, c.uid, c.org)));
 }
 
 export async function postVoiceSession(req: Request, d: ApiDeps): Promise<Response> {

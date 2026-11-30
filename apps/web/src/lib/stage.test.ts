@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StageFeed } from "@mandat/contract";
-import { stageFeedOf, stagePreflight } from "./stage";
+import { pickStage, stageFeedOf, stagePreflight } from "./stage";
 import type { ConversationFeed } from "./conversation-types";
 
 // D-807 (Simo 30.11.2026): before the show the stage checks the two tasks it will show; the feed gives it the numbers.
@@ -30,5 +30,28 @@ describe("the stage's view of a conversation (D-807)", () => {
     } as unknown as ConversationFeed;
     expect(stageFeedOf(f)).toEqual({ criteria: 2, tests: 9, job: { status: "sealed", verdict: "VERIFIED", gates: [{ id: "D5.hidden", status: "pass" }] } });
     expect(stageFeedOf(null)).toEqual({ criteria: 0, tests: 0, job: null });
+  });
+});
+
+// D-814 (Simo 30.11.2026: "make it easier for me"): the panel fills itself — the newest conversation that is ready to go
+// live, the newest VERIFIED one, and the live task's goal in words; a conversation is never both.
+describe("the stage fills itself (D-814)", () => {
+  const c = (id: string, f: StageFeed, goal: string | null = null) => ({ id, feed: f, goal });
+  it("newest first: the live task is ready (oracle, no job), the finished one VERIFIED; the goal is the task in words", () => {
+    const r = pickStage([
+      c("c_new", feed({ tests: 0 })), // no oracle yet: not live
+      c("c_live2", feed(), "Безплатна доставка над 50 €"),
+      c("c_live1", feed(), "по-старата"),
+      c("c_failed", feed({ job: { status: "sealed", verdict: "FAILED", gates: [] } })),
+      c("c_done", feed({ job: verified })),
+    ]);
+    expect(r).toEqual({ live: "c_live2", done: "c_done", task: "Безплатна доставка над 50 €" });
+  });
+  it("nothing ready: empty, so the check says what to prepare", () => {
+    expect(pickStage([c("c_x", feed({ tests: 0 }))])).toEqual({ live: null, done: null, task: "" });
+  });
+  it("the goal is cut to one short sentence", () => {
+    const r = pickStage([c("c_l", feed(), `Безплатна доставка над 50 €. ${"дълго ".repeat(60)}`)]);
+    expect(r.task).toBe("Безплатна доставка над 50 €");
   });
 });
