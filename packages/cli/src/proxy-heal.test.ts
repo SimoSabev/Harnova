@@ -4,7 +4,7 @@ import type net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { hasSealedKeys, proxyLocked, proxyStale } from "./commands/proxy-heal.js";
+import { hasSealedKeys, healTicker, proxyLocked, proxyStale } from "./commands/proxy-heal.js";
 
 async function serve(status: number, body: unknown): Promise<{ port: number; close(): void }> {
   const s = http.createServer((_q, r) => r.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body)));
@@ -60,5 +60,36 @@ describe("realDeps().bootProxy (D-345)", () => {
     expect(seen[0]).toEqual({ auth: "Bearer mdt_boot_x", body: JSON.stringify({ anthropic: "k".repeat(20) }) });
     s.close();
     expect(await d.bootProxy(1, "t", { anthropic: "k" })).toBe(false);
+  });
+});
+
+// D-810 (audit 30.11.2026): the healer recreated the proxy after one slow health check (a Mac short on memory) — cutting
+// every model call in flight — and a slow start could overlap the next tick, which removed the container being started
+describe("the healer (D-810)", () => {
+  it("one tick at a time; a proxy that did not answer is healed only after two misses in a row; a locked one at once", async () => {
+    let heals = 0;
+    let state: "ok" | "now" | "maybe" = "maybe";
+    let release: () => void = () => undefined;
+    const tick = healTicker({ needs: async () => state, heal: () => new Promise<void>((r) => { heals++; release = r; }) });
+    await tick();
+    expect(heals).toBe(0);
+    const healing = tick();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(heals).toBe(1);
+    await tick();
+    expect(heals).toBe(1);
+    release();
+    await healing;
+    state = "ok";
+    await tick();
+    state = "maybe";
+    await tick();
+    expect(heals).toBe(1);
+    state = "now";
+    const locked = tick();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(heals).toBe(2);
+    release();
+    await locked;
   });
 });
