@@ -267,11 +267,6 @@ export const en = {
   "agent.fake:skip-test.hint": "Marks the failing test as skipped. Expected result: failed.",
   "agent.fake:untested-extra.label": "Demo: untested extra",
   "agent.fake:untested-extra.hint": "Fixes the bug and adds a function that no test checks. Expected result: unclear.",
-  "agent.account": "Claude Code · {name}",
-  "agent.codexAccount": "Codex · {name}",
-  "agent.via": "Claude Code · {name}",
-  "agent.codexVia": "Codex · {name}",
-  "agent.geminiVia": "Gemini CLI · {name}",
   "agent.subscription": "subscription",
 
   // the start page (D-305)
@@ -2107,8 +2102,6 @@ export const en = {
   "ask.later": "Later",
   "ask.reopen": "Answer the questions ({n})",
   // D-612: whose subscription runs it
-  "agent.email": "Claude · {email}",
-  "agent.codexEmail": "Codex · {email}",
   "agent.limited": "limit until {when}",
   // D-613: the groups of the list
   "ws.group.waiting": "Waiting for you",

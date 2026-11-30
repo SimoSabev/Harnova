@@ -259,11 +259,6 @@ export const bg: Record<Key, string> = {
   "agent.fake:skip-test.hint": "Маркира падащия тест като skip. Очакван резултат: провал.",
   "agent.fake:untested-extra.label": "Демо: добавка без тест",
   "agent.fake:untested-extra.hint": "Поправя бъга и добавя функция, която никой тест не проверява. Очакван резултат: неясно.",
-  "agent.account": "Claude Code · {name}",
-  "agent.codexAccount": "Codex · {name}",
-  "agent.via": "Claude Code · {name}",
-  "agent.codexVia": "Codex · {name}",
-  "agent.geminiVia": "Gemini CLI · {name}",
   "agent.subscription": "абонамент",
 
   "overview.word.bad": "{n} с провал",
@@ -2083,8 +2078,6 @@ export const bg: Record<Key, string> = {
   "ask.later": "По-късно",
   "ask.reopen": "Отговори на въпросите ({n})",
   // D-612: whose subscription runs it
-  "agent.email": "Claude · {email}",
-  "agent.codexEmail": "Codex · {email}",
   "agent.limited": "лимит до {when}",
   // D-613: the groups of the list
   "ws.group.waiting": "Чака теб",

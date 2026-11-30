@@ -28,7 +28,7 @@ describe("agents (D-292)", () => {
   it("D-295: claude@<account> is accepted; a bad account name is not", () => {
     expect(CreateTaskBody.safeParse({ type: "bugfix", agent: "claude@work", text: "x" }).success).toBe(true);
     for (const agent of ["claude@", "claude@Work", "claude@a b", "gemini@x"]) expect(CreateTaskBody.safeParse({ type: "bugfix", agent, text: "x" }).success).toBe(false);
-    expect(agentLabel("claude@work")).toBe("Claude Code · work");
+    expect(agentLabel("claude@work")).toBe("Claude · work");
   });
   it("agentLabel: known → label, unknown → the id itself", () => {
     expect(agentLabel("fake:delete-test")).toBe("Demo: deletes a test");
@@ -66,19 +66,32 @@ describe("taskAgents (D-393)", () => {
     expect(r.map((a) => [a.id, a.defaultModel, a.models.length])).toEqual([
       ["claude@lichno", "claude-opus-5-5", 2], ["codex@rabota", "gpt-5-codex", 1], ["claude", "claude-haiku-5-5", 1], ["claude+deepseek", "deepseek-v4-pro", 2], ["claude+ollama", "qwen3-coder", 1],
     ]);
-    expect(r.find((a) => a.id === "claude+ollama")?.label).toBe("Claude Code · Ollama");
+    expect(r.find((a) => a.id === "claude+ollama")?.label).toBe("Ollama");
     expect(r.find((a) => a.id === "claude+ollama")?.local).toBe(true);
   });
   it("D-804: a llama.cpp connection runs with or without its (optional) key, as a local model", () => {
     const l: Connection = { id: "llamacpp", provider: "llamacpp", label: "llama.cpp", baseUrl: "http://127.0.0.1:8080", models: ["qwen3.6-35b-a3b"], defaultModel: "qwen3.6-35b-a3b", hasKey: false };
     const r = taskAgents({ accounts: [], keys: [], connections: [l], demo: false, preferred: null }, "en");
-    expect(r).toEqual([{ id: "claude+llamacpp", label: "Claude Code · llama.cpp", models: ["qwen3.6-35b-a3b"], defaultModel: "qwen3.6-35b-a3b", local: true }]);
+    expect(r).toEqual([{ id: "claude+llamacpp", label: "llama.cpp", models: ["qwen3.6-35b-a3b"], defaultModel: "qwen3.6-35b-a3b", local: true }]);
   });
   it("D-612: a subscription account says whose it is (its email) and until when it is out of its limit", () => {
     const withMail = [{ agent: "claude@lichno", loggedIn: true, email: "simo@example.com" }, { agent: "claude@lichno-2", loggedIn: true, email: null }];
     const r = taskAgents({ accounts: withMail, keys: [], connections: [], demo: false, preferred: null, limits: { "claude@lichno": "2026-11-26T09:00:00.000Z" } }, "en");
     expect(r.find((a) => a.id === "claude@lichno")).toMatchObject({ label: "Claude · simo@example.com", limitedUntil: "2026-11-26T09:00:00.000Z" });
-    expect(r.find((a) => a.id === "claude@lichno-2")).toMatchObject({ label: "Claude Code · lichno-2", limitedUntil: null });
+    expect(r.find((a) => a.id === "claude@lichno-2")).toMatchObject({ label: "Claude · lichno-2", limitedUntil: null });
+  });
+  it("D-812: a name says what runs, not the CLI — a subscription its provider, plan and email; a connection its own name", () => {
+    const subs = [{ agent: "claude@lichno", loggedIn: true, email: "simo@example.com", plan: "Max" }, { agent: "codex@rabota", loggedIn: true, email: "s@example.com", plan: null }];
+    const two: Connection[] = [
+      { id: "llamacpp", provider: "llamacpp", label: "llama.cpp", baseUrl: "http://127.0.0.1:8080", models: ["q"], defaultModel: "q", hasKey: false },
+      { id: "llamacpp-2", provider: "llamacpp", label: "llama.cpp", baseUrl: "http://127.0.0.1:8081", models: ["q"], defaultModel: "q", hasKey: false },
+    ];
+    const r = taskAgents({ accounts: subs, keys: ["openai"], connections: two, demo: false, preferred: null }, "bg");
+    expect(r.map((a) => a.label)).toEqual(["Claude Max · simo@example.com", "ChatGPT · s@example.com", "OpenAI API", "llama.cpp", "llama.cpp (llamacpp-2)"]);
+    expect(r.map((a) => a.label).join(" ")).not.toMatch(/Claude Code|Codex|Gemini CLI/);
+    expect(agentLabel("claude")).toBe("Anthropic API");
+    expect(agentLabel("codex@rabota")).toBe("ChatGPT · rabota");
+    expect(agentLabel("claude+llamacpp-2")).toBe("llamacpp-2");
   });
   it("the remembered default comes first; a gone default changes nothing", () => {
     expect(taskAgents({ accounts, keys: [], connections: conns, demo: false, preferred: "claude+deepseek" }, "en")[0]?.id).toBe("claude+deepseek");
@@ -87,9 +100,9 @@ describe("taskAgents (D-393)", () => {
   it("D-427: a Google Gemini connection with its key → gemini+<id> (Gemini CLI); without a key it is not offered", () => {
     const g: Connection = { id: "gemini", provider: "gemini", label: "Google Gemini", baseUrl: null, models: ["gemini-3.8-flash", "gemini-4-argon"], defaultModel: "gemini-3.8-flash", hasKey: true };
     const r = taskAgents({ accounts: [], keys: [], connections: [g], demo: false, preferred: null }, "en");
-    expect(r.map((a) => [a.id, a.label, a.defaultModel, a.local])).toEqual([["gemini+gemini", "Gemini CLI · Google Gemini", "gemini-3.8-flash", false]]);
+    expect(r.map((a) => [a.id, a.label, a.defaultModel, a.local])).toEqual([["gemini+gemini", "Google Gemini", "gemini-3.8-flash", false]]);
     expect(taskAgents({ accounts: [], keys: [], connections: [{ ...g, hasKey: false }], demo: false, preferred: null }, "bg")).toEqual([]);
-    expect(agentLabel("gemini+gemini", "bg", "Google Gemini")).toBe("Gemini CLI · Google Gemini");
+    expect(agentLabel("gemini+gemini", "bg", "Google Gemini")).toBe("Google Gemini");
     expect(CreateTaskBody.safeParse({ type: "free", agent: "gemini+gemini", model: "gemini-4-argon", text: "x" }).success).toBe(true);
     expect(CreateTaskBody.safeParse({ type: "free", agent: "gemini@lichno", text: "x" }).success).toBe(false);
   });
@@ -113,9 +126,9 @@ describe("taskAgents: keys become models (D-471, D-473)", () => {
   it("a second Anthropic key is its own Claude Code choice; xAI runs on Codex; Cerebras (Chat Completions only) is not offered", () => {
     const r = taskAgents({ accounts: [], keys: ["anthropic"], connections: conns, demo: false, preferred: null }, "en");
     expect(r.map((a) => [a.id, a.label, a.defaultModel])).toEqual([
-      ["claude", "Claude Code", "claude-sonnet-5-5"],
-      ["claude+anthropic-2", "Claude Code · Work", "claude-opus-5-5"],
-      ["codex+xai", "Codex · xAI Grok", "grok-x"],
+      ["claude", "Anthropic API", "claude-sonnet-5-5"],
+      ["claude+anthropic-2", "Anthropic API · Work", "claude-opus-5-5"],
+      ["codex+xai", "xAI Grok", "grok-x"],
     ]);
   });
   it("apiKeyUse says honestly which agent can use a provider's key", () => {

@@ -1,4 +1,4 @@
-import { PROVIDERS, SUBSCRIPTIONS, agentFor, canSignIn, keyIsOptional, parseAgentRef } from "@mandat/contract";
+import { PROVIDERS, SUBSCRIPTIONS, SubscriptionId, agentFor, canSignIn, keyIsOptional, parseAgentRef } from "@mandat/contract";
 import type { Connection, KeyCli, ProviderId } from "@mandat/contract";
 import { translate } from "../i18n/t";
 import type { Lang } from "../i18n/t";
@@ -27,11 +27,28 @@ export const CONNECTION_AGENT = /^(claude|codex|gemini)\+[a-z0-9][a-z0-9-]{0,31}
 
 const isAgentId = (id: string): id is AgentId => AGENTS.some((a) => a.id === id);
 
+// D-812 (Simo, 30.11.2026): a name says what runs, not which CLI drives it — every agent here is Claude Code, Codex or
+// Gemini CLI, so "Claude Code · …" told nothing. A subscription is its provider, plan and email (or the account's name);
+// a key or a connection is its own name (a local model's server, a provider, a named key with its provider); the model
+// is beside it in the box. Brand names come from the contract's catalogs, not the language catalog.
+const subName = (cli: string, who: string, plan?: string | null): string => {
+  const sub = SubscriptionId.safeParse(cli);
+  return `${sub.success ? SUBSCRIPTIONS[sub.data].label : cli}${plan ? ` ${plan}` : ""} · ${who}`;
+};
+
 export function agentLabel(id: string, lang: Lang = "en", connLabel?: string): string {
   const r = parseAgentRef(id);
-  if (r && "via" in r && r.via.kind === "account") return translate(lang, r.cli === "codex" ? "agent.codexAccount" : "agent.account", { name: r.via.name });
-  if (r && "via" in r && r.via.kind === "connection") return translate(lang, r.cli === "codex" ? "agent.codexVia" : r.cli === "gemini" ? "agent.geminiVia" : "agent.via", { name: connLabel ?? r.via.id });
+  if (r && "via" in r && r.via.kind === "account") return subName(r.cli, r.via.name);
+  if (r && "via" in r && r.via.kind === "connection") return connLabel ?? r.via.id;
+  if (id === "claude") return PROVIDERS.anthropic.label;
+  if (id === "codex") return PROVIDERS.openai.label;
   return isAgentId(id) ? translate(lang, `agent.${id}.label`) : id;
+}
+
+/** D-812: a connection's name — its own label; a label the person gave (not the provider's) keeps the provider */
+function connName(c: Connection): string {
+  const provider = PROVIDERS[c.provider].label;
+  return c.label === provider || PROVIDERS[c.provider].kind === "local" ? c.label : `${provider} · ${c.label}`;
 }
 
 /** D-785 (live test 27.11.2026): an agent's one name on every page — the one the box shows (the account's email, D-612) —
@@ -61,7 +78,7 @@ const catalog = (p: keyof typeof PROVIDERS): string[] => PROVIDERS[p].models.map
 const rec = (p: keyof typeof PROVIDERS): string | null => PROVIDERS[p].models.find((m) => m.recommended)?.id ?? PROVIDERS[p].models[0]?.id ?? null;
 
 /** Signed-in accounts, the provider keys, every usable saved connection, then (with the switch) the demo agents; the remembered default first. */
-export function taskAgents(o: { accounts: { agent: string; loggedIn: boolean; email?: string | null }[]; keys: string[]; connections: Connection[]; demo: boolean; preferred: string | null; limits?: Record<string, string> }, lang: Lang): TaskAgent[] {
+export function taskAgents(o: { accounts: { agent: string; loggedIn: boolean; email?: string | null; plan?: string | null }[]; keys: string[]; connections: Connection[]; demo: boolean; preferred: string | null; limits?: Record<string, string> }, lang: Lang): TaskAgent[] {
   const saved = (id: string) => o.connections.find((c) => c.id === id);
   const out: TaskAgent[] = [];
   for (const a of o.accounts.filter((x) => x.loggedIn)) {
@@ -72,7 +89,7 @@ export function taskAgents(o: { accounts: { agent: string; loggedIn: boolean; em
     if (p === null) continue;
     const c = saved(r.via.name);
     // D-612: whose subscription it is — the account's email when known — and until when it is out of its limit
-    const label = a.email ? translate(lang, r.cli === "codex" ? "agent.codexEmail" : "agent.email", { email: a.email }) : agentLabel(a.agent, lang);
+    const label = subName(r.cli, a.email ?? r.via.name, a.plan);
     out.push({ id: a.agent, label, models: c ? c.models : catalog(p), defaultModel: c ? c.defaultModel : rec(p), local: false, limitedUntil: o.limits?.[a.agent] ?? null });
   }
   for (const [cli, p] of [["claude", "anthropic"], ["codex", "openai"]] as const) {
@@ -86,7 +103,13 @@ export function taskAgents(o: { accounts: { agent: string; loggedIn: boolean; em
     // D-804: a local server's key is optional
     if (info.kind === "subscription" || plain || info.agent === null || (info.auth !== "none" && !c.hasKey && !keyIsOptional(c.provider))) continue;
     const id = `${info.agent}+${c.id}`;
-    out.push({ id, label: agentLabel(id, lang, c.label), models: c.models, defaultModel: c.defaultModel, local: info.kind === "local" });
+    out.push({ id, label: connName(c), models: c.models, defaultModel: c.defaultModel, local: info.kind === "local" });
+  }
+  // D-812: two connections with one name (a second llama.cpp server) are told apart by their id
+  const seen = new Set<string>();
+  for (const a of out) {
+    if (seen.has(a.label)) a.label = `${a.label} (${a.id.split("+")[1] ?? a.id})`;
+    seen.add(a.label);
   }
   if (o.demo) for (const a of AGENTS.filter((x) => !x.needsKey)) out.push({ id: a.id, label: agentLabel(a.id, lang), models: [], defaultModel: null, local: false });
   const i = out.findIndex((a) => a.id === o.preferred);
