@@ -33,21 +33,72 @@ export interface ModelClient {
 }
 
 const TIMEOUT_MS = 120_000;
-async function postJson(url: string, headers: Record<string, string>, body: unknown, signal?: AbortSignal): Promise<unknown> {
-  const t = AbortSignal.timeout(TIMEOUT_MS);
-  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body), signal: signal ? AbortSignal.any([signal, t]) : t });
-  const text = await res.text();
-  // never the body of an error into a message: it may echo the prompt (AGENTS.md rule 5)
-  if (!res.ok) throw new MandatError("E_RESEARCH_MODEL", `model endpoint answered ${res.status}`);
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    throw new MandatError("E_RESEARCH_MODEL", "model endpoint answered with no JSON");
-  }
-}
 const num = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) ? x : 0);
 const obj = (x: unknown): Record<string, unknown> => (typeof x === "object" && x !== null ? (x as Record<string, unknown>) : {});
+const parseData = (d: string): Record<string, unknown> | null => {
+  try {
+    return obj(JSON.parse(d));
+  } catch {
+    return null;
+  }
+};
 
+/** D-811: one streamed POST to a model endpoint. Server-sent events go to onData as they come (data and event name); a
+ * watchdog ends a stream with no byte for idleMs (STALLED) — a slow local model sends a byte per token, so only real
+ * silence ends it, and the wait for the first byte is the watchdog's too. A server that ignores `stream: true` and
+ * answers with one JSON body: that body is returned. The body of an error never leaves (it may echo the prompt, rule 5). */
+async function postStream(url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal | undefined, idleMs: number, onData: (data: string, event: string | null) => void): Promise<unknown> {
+  const quiet = new AbortController();
+  let silent = false;
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  const alive = () => {
+    clearTimeout(idle);
+    idle = setTimeout(() => {
+      silent = true;
+      quiet.abort();
+    }, idleMs);
+  };
+  try {
+    alive();
+    const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "text/event-stream", ...headers }, body: JSON.stringify(body), signal: signal ? AbortSignal.any([signal, quiet.signal]) : quiet.signal });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new MandatError("E_RESEARCH_MODEL", `model endpoint answered ${res.status}`);
+    }
+    if (!String(res.headers.get("content-type") ?? "").includes("text/event-stream")) {
+      const text = await res.text();
+      try {
+        return JSON.parse(text) as unknown;
+      } catch {
+        throw new MandatError("E_RESEARCH_MODEL", "model endpoint answered with no JSON");
+      }
+    }
+    if (!res.body) throw new MandatError("E_RESEARCH_MODEL", "model endpoint answered with no body");
+    const dec = new TextDecoder();
+    let buf = "";
+    let event: string | null = null;
+    for await (const part of res.body) {
+      alive();
+      buf += dec.decode(part, { stream: true });
+      for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
+        const line = buf.slice(0, i).replace(/\r$/, "");
+        buf = buf.slice(i + 1);
+        if (line === "") event = null;
+        else if (line.startsWith("event:")) event = line.slice(6).trim();
+        else if (line.startsWith("data:")) onData(line.slice(5).trim(), event);
+      }
+    }
+    return null;
+  } catch (e) {
+    if (silent) throw new MandatError("E_RESEARCH_MODEL", STALLED);
+    if (signal?.aborted) throw new MandatError("E_INTERRUPTED", "the call was stopped");
+    if (e instanceof MandatError) throw e;
+    throw new MandatError("E_RESEARCH_MODEL", "model endpoint unreachable");
+  } finally {
+    clearTimeout(idle);
+  }
+}
+const THOUGHT_OUT = "the model thought until its token limit";
 /** the official SDK against llm-proxy: the mdt_ token is the "key", the proxy holds the real one (AGENTS.md rule 2).
  * D-808: the SDK's timeout covers the wait for the response's headers only; a streamed answer has them at once */
 export function anthropicViaProxy(baseUrl: string, token: string): Anthropic {
@@ -114,16 +165,34 @@ export function proxyModel(o: { channel: RouterChannel; baseUrl: string; token: 
         if (msg.stop_reason === "refusal") throw new MandatError("E_RESEARCH_MODEL", "the model declined");
         const text = msg.content.map((b) => (b.type === "text" ? b.text : "")).join("");
         // D-810: all of max_tokens went to thinking (a local model that thinks by default) — its own cause, not garble
-        if (msg.stop_reason === "max_tokens" && text.trim() === "") throw new MandatError("E_RESEARCH_MODEL", "the model thought until its token limit");
+        if (msg.stop_reason === "max_tokens" && text.trim() === "") throw new MandatError("E_RESEARCH_MODEL", THOUGHT_OUT);
         const u = msg.usage;
         const usage = { input_tokens: u.input_tokens, output_tokens: u.output_tokens, cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0, cache_read_input_tokens: u.cache_read_input_tokens ?? 0 };
         return { text, inputTokens: usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens, outputTokens: usage.output_tokens, usd: costUsd(o.channel.model, usage) ?? 0 };
       }
-      const j = obj(await postJson(`${o.baseUrl}/v1/responses`, { authorization: `Bearer ${o.token}` }, { model: o.channel.model, instructions: r.system, input: r.user, max_output_tokens: r.maxTokens, ...(r.json ? { text: { format: { type: "json_object" } } } : {}) }, signal));
-      const text = (Array.isArray(j.output) ? j.output : [])
+      // D-811: the Responses API streams too (the proxy reads its usage from the stream, like Codex's): the reasoning
+      // summary and the words reach onLive; the whole response comes with response.completed (or .incomplete)
+      const live = r.onLive;
+      const so = { thinking: "", writing: "" };
+      let done: Record<string, unknown> | null = null;
+      const whole = await postStream(`${o.baseUrl}/v1/responses`, { authorization: `Bearer ${o.token}` }, { model: o.channel.model, instructions: r.system, input: r.user, max_output_tokens: r.maxTokens, stream: true, ...(r.json ? { text: { format: { type: "json_object" } } } : {}) }, signal, idleMs, (data) => {
+        const e = parseData(data);
+        if (!e) return;
+        const kind = e.type === "response.reasoning_summary_text.delta" ? "thinking" : e.type === "response.output_text.delta" ? "writing" : null;
+        if (kind && typeof e.delta === "string") {
+          so[kind] += e.delta;
+          live?.({ kind, text: so[kind] });
+        } else if (e.type === "response.completed" || e.type === "response.incomplete") done = obj(e.response);
+        else if (e.type === "response.failed" || e.type === "error") throw new MandatError("E_RESEARCH_MODEL", "the model endpoint reported an error");
+      });
+      const j: Record<string, unknown> = whole !== null ? obj(whole) : (done ?? {});
+      if (whole === null && done === null) throw new MandatError("E_RESEARCH_MODEL", "the model's stream ended before its answer");
+      const fromOutput = (Array.isArray(j.output) ? j.output : [])
         .flatMap((it) => (Array.isArray(obj(it).content) ? (obj(it).content as unknown[]) : []))
         .map((c) => (obj(c).type === "output_text" ? String(obj(c).text ?? "") : ""))
         .join("");
+      const text = fromOutput || so.writing;
+      if (obj(j.incomplete_details).reason === "max_output_tokens" && text.trim() === "") throw new MandatError("E_RESEARCH_MODEL", THOUGHT_OUT);
       const u = obj(j.usage);
       const usage = { input_tokens: num(u.input_tokens), cached_tokens: num(obj(u.input_tokens_details).cached_tokens), output_tokens: num(u.output_tokens), reasoning_tokens: num(obj(u.output_tokens_details).reasoning_tokens) };
       const rate = o.openaiPrices?.[o.channel.model];
@@ -132,22 +201,52 @@ export function proxyModel(o: { channel: RouterChannel; baseUrl: string; token: 
   };
 }
 
-/** an OpenAI-compatible chat endpoint on the person's machine or network; no key, no cost */
-export function localModel(o: { channel: RouterChannel; baseUrl: string }): ModelClient {
+/** an OpenAI-compatible chat endpoint on the person's machine or network; no key, no cost.
+ * D-811: it streams like the rest — a local model is the slowest of all, and its thinking is what the person waits on.
+ * The reasoning arrives as `reasoning_content` (llama.cpp) or `reasoning` (Ollama) [НП: field names per server]. */
+export function localModel(o: { channel: RouterChannel; baseUrl: string; idleMs?: number }): ModelClient {
+  const idleMs = o.idleMs ?? STREAM_IDLE_MS;
   return {
     channel: o.channel,
     async complete(r, signal) {
-      const j = obj(
-        await postJson(
-          `${o.baseUrl.replace(/\/+$/, "")}/chat/completions`,
-          {},
-          { model: o.channel.model, max_tokens: r.maxTokens, temperature: 0.2, messages: [{ role: "system", content: r.system }, { role: "user", content: r.user }], ...(r.json ? { response_format: { type: "json_object" } } : {}) },
-          signal,
-        ),
+      const live = r.onLive;
+      const so = { thinking: "", writing: "" };
+      let finish: unknown = null;
+      let usage: Record<string, unknown> = {};
+      const whole = await postStream(
+        `${o.baseUrl.replace(/\/+$/, "")}/chat/completions`,
+        {},
+        { model: o.channel.model, max_tokens: r.maxTokens, temperature: 0.2, stream: true, stream_options: { include_usage: true }, messages: [{ role: "system", content: r.system }, { role: "user", content: r.user }], ...(r.json ? { response_format: { type: "json_object" } } : {}) },
+        signal,
+        idleMs,
+        (data) => {
+          if (data === "[DONE]") return;
+          const j = parseData(data);
+          if (!j) return;
+          if (j.error !== undefined) throw new MandatError("E_RESEARCH_MODEL", "the model endpoint reported an error");
+          if (j.usage) usage = obj(j.usage);
+          const c = obj(Array.isArray(j.choices) ? j.choices[0] : undefined);
+          const d = obj(c.delta);
+          const think = typeof d.reasoning_content === "string" ? d.reasoning_content : typeof d.reasoning === "string" ? d.reasoning : "";
+          if (think) {
+            so.thinking += think;
+            live?.({ kind: "thinking", text: so.thinking });
+          }
+          if (typeof d.content === "string" && d.content) {
+            so.writing += d.content;
+            live?.({ kind: "writing", text: so.writing });
+          }
+          if (typeof c.finish_reason === "string") finish = c.finish_reason;
+        },
       );
-      const first = obj(Array.isArray(j.choices) ? j.choices[0] : undefined);
-      const u = obj(j.usage);
-      return { text: String(obj(first.message).content ?? ""), inputTokens: num(u.prompt_tokens), outputTokens: num(u.completion_tokens), usd: 0 };
+      if (whole !== null) {
+        const j = obj(whole);
+        const first = obj(Array.isArray(j.choices) ? j.choices[0] : undefined);
+        const u = obj(j.usage);
+        return { text: String(obj(first.message).content ?? ""), inputTokens: num(u.prompt_tokens), outputTokens: num(u.completion_tokens), usd: 0 };
+      }
+      if (finish === "length" && so.writing.trim() === "") throw new MandatError("E_RESEARCH_MODEL", THOUGHT_OUT);
+      return { text: so.writing, inputTokens: num(usage.prompt_tokens), outputTokens: num(usage.completion_tokens), usd: 0 };
     },
   };
 }

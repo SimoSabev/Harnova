@@ -39,6 +39,42 @@ function sse(res: ServerResponse, url: string): void {
   res.write(ev("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 100 } }));
   res.end(ev("message_stop", {}));
 }
+// D-811: an OpenAI-compatible chat stream (llama.cpp, Ollama, LM Studio): reasoning, then words, then usage, then [DONE]
+const chunk = (d: Record<string, unknown>): string => `data: ${JSON.stringify(d)}\n\n`;
+function chatSse(res: ServerResponse, url: string): void {
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  res.write(chunk({ choices: [{ index: 0, delta: { role: "assistant", content: "" } }] }));
+  if (url.startsWith("/stall")) return;
+  if (url.startsWith("/thinker")) {
+    res.write(chunk({ choices: [{ index: 0, delta: { reasoning_content: "hmm" } }] }));
+    res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: "length" }] }));
+    return void res.end("data: [DONE]\n\n");
+  }
+  res.write(chunk({ choices: [{ index: 0, delta: { reasoning_content: "Look at " } }] }));
+  res.write(chunk({ choices: [{ index: 0, delta: { reasoning: "it." } }] }));
+  res.write(chunk({ choices: [{ index: 0, delta: { content: "lo" } }] }));
+  res.write(chunk({ choices: [{ index: 0, delta: { content: "cal" }, finish_reason: "stop" }] }));
+  res.write(chunk({ choices: [], usage: { prompt_tokens: 7, completion_tokens: 2 } }));
+  res.end("data: [DONE]\n\n");
+}
+// D-811: the Responses API stream (through the proxy, like Codex): a reasoning summary, the words, then the whole response
+function responsesSse(res: ServerResponse, url: string): void {
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  const e = (type: string, d: Record<string, unknown>) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`);
+  e("response.created", { response: { id: "resp_1", status: "in_progress" } });
+  if (url.startsWith("/stall")) return;
+  if (url.startsWith("/thinker")) {
+    e("response.reasoning_summary_text.delta", { delta: "hmm" });
+    e("response.incomplete", { response: { status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, output: [], usage: { input_tokens: 50, output_tokens: 5 } } });
+    return void res.end();
+  }
+  e("response.reasoning_summary_text.delta", { delta: "Plan " });
+  e("response.reasoning_summary_text.delta", { delta: "it." });
+  e("response.output_text.delta", { delta: "{\"a\"" });
+  e("response.output_text.delta", { delta: ":1}" });
+  e("response.completed", { response: { status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: "{\"a\":1}" }] }], usage: { input_tokens: 50, output_tokens: 5, input_tokens_details: { cached_tokens: 0 } } } });
+  res.end();
+}
 const seen: { path: string; headers: Record<string, unknown>; body: Record<string, unknown> }[] = [];
 const server = createServer((req, res) => {
   let b = "";
@@ -48,10 +84,13 @@ const server = createServer((req, res) => {
     seen.push({ path: req.url ?? "", headers: req.headers, body });
     // D-808: the SDK's stream asks with stream: true and reads server-sent events
     if (body.stream === true && req.url?.endsWith("/v1/messages")) return sse(res, req.url);
+    // D-811: a server that ignores stream: true and answers with one JSON body (still read)
+    if (body.stream === true && req.url?.endsWith("/v1/chat/completions") && !req.url.startsWith("/plain")) return chatSse(res, req.url);
+    if (body.stream === true && req.url?.endsWith("/v1/responses")) return responsesSse(res, req.url);
     res.setHeader("content-type", "application/json");
     if (req.url === "/v1/messages") res.end(JSON.stringify({ content: [{ type: "text", text: "hi" }], usage: { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 2000 } }));
     else if (req.url === "/v1/responses") res.end(JSON.stringify({ output: [{ type: "message", content: [{ type: "output_text", text: "{\"a\":1}" }] }], usage: { input_tokens: 50, output_tokens: 5, input_tokens_details: { cached_tokens: 0 } } }));
-    else if (req.url === "/v1/chat/completions") res.end(JSON.stringify({ choices: [{ message: { content: "local" } }], usage: { prompt_tokens: 7, completion_tokens: 2 } }));
+    else if (req.url?.endsWith("/v1/chat/completions")) res.end(JSON.stringify({ choices: [{ message: { content: "local" } }], usage: { prompt_tokens: 7, completion_tokens: 2 } }));
     else {
       res.statusCode = 500;
       res.end(JSON.stringify({ error: { message: "echo of the secret prompt" } }));
@@ -107,9 +146,42 @@ describe("model clients (D-404)", () => {
     expect(seen.at(-1)!.body.text).toEqual({ format: { type: "json_object" } });
     expect(r.usd).toBeCloseTo(0.00006, 8);
   });
+  it("D-811: openai responses stream — the reasoning summary and the words reach onLive; silence and a token limit have their causes", async () => {
+    const prices = { "gpt-x": { input: 1, cached_input: 0.1, output: 2 } };
+    const m = proxyModel({ channel: ch("o", "api_key", "gpt-x"), baseUrl: base, token: "mdt_o", provider: "openai", openaiPrices: prices });
+    const live: { kind: string; text: string }[] = [];
+    const r = await m.complete({ system: "sys", user: "u", maxTokens: 50, json: true, onLive: (l) => live.push(l) });
+    expect(seen.at(-1)!.body.stream).toBe(true);
+    expect(r).toMatchObject({ text: '{"a":1}', inputTokens: 50, outputTokens: 5 });
+    expect(live).toContainEqual({ kind: "thinking", text: "Plan it." });
+    expect(live.at(-1)).toEqual({ kind: "writing", text: '{"a":1}' });
+    const stall = proxyModel({ channel: ch("o", "api_key", "gpt-x"), baseUrl: `${base}/stall`, token: "mdt_o", provider: "openai", idleMs: 150 });
+    await expect(stall.complete({ system: "s", user: "u", maxTokens: 10, json: false })).rejects.toThrow(/^model endpoint went silent$/);
+    const thinker = proxyModel({ channel: ch("o", "api_key", "gpt-x"), baseUrl: `${base}/thinker`, token: "mdt_o", provider: "openai" });
+    await expect(thinker.complete({ system: "s", user: "u", maxTokens: 10, json: false })).rejects.toThrow(/^the model thought until its token limit$/);
+  });
   it("a local OpenAI-compatible endpoint costs nothing", async () => {
     const r = await localModel({ channel: ch("l", "local", "qwen3"), baseUrl: `${base}/v1/` }).complete({ system: "s", user: "u", maxTokens: 10, json: false });
     expect(r).toEqual({ text: "local", inputTokens: 7, outputTokens: 2, usd: 0 });
+  });
+  it("D-811: a local model streams — its reasoning and words reach onLive; it asks for the usage at the end", async () => {
+    const live: { kind: string; text: string }[] = [];
+    await localModel({ channel: ch("l", "local", "qwen3"), baseUrl: `${base}/v1` }).complete({ system: "s", user: "u", maxTokens: 10, json: false, onLive: (l) => live.push(l) });
+    expect(seen.at(-1)!.body).toMatchObject({ stream: true, stream_options: { include_usage: true } });
+    expect(live).toContainEqual({ kind: "thinking", text: "Look at it." });
+    expect(live.at(-1)).toEqual({ kind: "writing", text: "local" });
+  });
+  it("D-811: a local model that goes silent, thinks to its limit, or ignores stream: true — each has its own end", async () => {
+    const at = (p: string) => localModel({ channel: ch("l", "local", "qwen3"), baseUrl: `${base}${p}/v1`, idleMs: 150 });
+    await expect(at("/stall").complete({ system: "s", user: "u", maxTokens: 10, json: false })).rejects.toThrow(/^model endpoint went silent$/);
+    await expect(at("/thinker").complete({ system: "s", user: "u", maxTokens: 10, json: false })).rejects.toThrow(/^the model thought until its token limit$/);
+    expect(await at("/plain").complete({ system: "s", user: "u", maxTokens: 10, json: false })).toEqual({ text: "local", inputTokens: 7, outputTokens: 2, usd: 0 });
+  });
+  it("D-811: a stopped call is interrupted, not a model error", async () => {
+    const stop = new AbortController();
+    const p = localModel({ channel: ch("l", "local", "qwen3"), baseUrl: `${base}/stall/v1` }).complete({ system: "s", user: "u", maxTokens: 10, json: false }, stop.signal);
+    setTimeout(() => stop.abort(), 50);
+    await expect(p).rejects.toMatchObject({ code: "E_INTERRUPTED" });
   });
   it("an error never carries the endpoint's body (it may echo the prompt)", async () => {
     const m = localModel({ channel: ch("l", "local"), baseUrl: `${base}/broken` });
