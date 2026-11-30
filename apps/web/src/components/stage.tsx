@@ -401,7 +401,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
   if (running) {
     return (
       <>
-        {box && <div aria-hidden="true" className="clamp pointer-events-none z-40 transition-all duration-300" style={{ position: "fixed", top: box.top, left: box.left, width: box.width, height: box.height }} />}
+        {box && <div aria-hidden="true" className="clamp stage-spot pointer-events-none -z-10 transition-all duration-500" style={{ position: "fixed", top: box.top, left: box.left, width: box.width, height: box.height }} />}
         <p className="pointer-events-none fixed bottom-2 left-3 z-50 text-[11px] text-faint">{t("stage.running")}</p>
       </>
     );

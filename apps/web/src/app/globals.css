@@ -38,6 +38,10 @@ body {
   mask: conic-gradient(at 12px 12px, transparent 75%, #000 0) 0 0 / calc(100% - 12px) calc(100% - 12px);
 }
 
+/* D-807: on stage the clamp is a spotlight — the rest of the screen dims, the corners are bolder (seen from the hall) */
+.stage-spot { border-radius: 12px; box-shadow: 0 0 0 200vmax rgb(0 0 0 / 0.42); }
+.stage-spot.clamp::after { inset: -8px; border-width: 3px; border-radius: 14px; mask: conic-gradient(at 22px 22px, transparent 75%, #000 0) 0 0 / calc(100% - 22px) calc(100% - 22px); }
+
 /* D-599: a profile tile that a note just wrote lands with an accent flash */
 @keyframes land { 0% { transform: translateY(6px); opacity: .3; background: var(--accent-soft); } 40% { transform: none; opacity: 1; } }
 .land { animation: land 1.4s ease-out both; }
