@@ -10,6 +10,7 @@ import { desktopBridge } from "../lib/client/desktop";
 import { CLAP_START, clapStep } from "../lib/stage-clap";
 import type { ClapState } from "../lib/stage-clap";
 import { stageFeedOf, stagePreflight } from "../lib/stage";
+import type { NovaStep } from "../lib/nova-start";
 import type { ConversationFeed } from "../lib/conversation-types";
 import { btn, input, label } from "./ui";
 
@@ -21,7 +22,8 @@ import { btn, input, label } from "./ui";
 // the hall cannot cut her off. The approval stays Simo's: she asks him to press it and waits. If her voice stalls, the
 // browser's Bulgarian voice says the rest (D, or by itself after one silent line).
 
-export interface StageHooks { onMode(m: "speaking" | "listening"): void; onHeard(text: string): void; onEnd(): void }
+/** D-813: onStuck — her start passed its limit at this step; the stage goes on with the browser's voice and says why */
+export interface StageHooks { onMode(m: "speaking" | "listening"): void; onHeard(text: string): void; onEnd(): void; onStuck?(step: NovaStep): void }
 export interface StageSession { say(cue: string): void; mute(on: boolean): void; end(): Promise<void> }
 export interface NovaStageApi { start(h: StageHooks): Promise<StageSession | null>; caption(text: string): void; idle(): void }
 
@@ -94,6 +96,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
   const [problems, setProblems] = useState<Key[] | null>(null);
   const [armed, setArmed] = useState<"off" | "mic" | "keys">("off");
   const [running, setRunning] = useState(false);
+  const [stuck, setStuck] = useState<NovaStep | null>(null);
   // the clamp on stage is a layer that follows the marked card (a class on the card itself is lost when React renders it again)
   const [mark, setMark] = useState<StageTarget | null>(null);
   const [box, setBox] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
@@ -248,7 +251,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     const c = ctl.current;
     Object.assign(c, { aborted: false, skip: null, engine: "nova", session: null, starts: 0, ends: 0, endsAtHeard: -1, heard: false });
     setRunning(true);
-    void desktopBridge()?.call("stageFront", {});
+    setStuck(null);
     router.push("/home");
     // Nova's own voice, on stage: her greeting, then Simo's go-ahead and her one sentence back
     let mode: "speaking" | "listening" = "listening";
@@ -263,7 +266,10 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         ctl.current.endsAtHeard = ctl.current.ends;
       },
       onEnd: () => undefined,
+      onStuck: (step) => setStuck(step),
     });
+    // D-813: full screen only now — a macOS microphone prompt during her start is never hidden behind the stage
+    void desktopBridge()?.call("stageFront", {});
     c.session = session;
     if (session) {
       await waitFor(() => c.heard, GREETING_WAIT_MS);
@@ -402,7 +408,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     return (
       <>
         {box && <div aria-hidden="true" className="clamp stage-spot pointer-events-none -z-10 transition-all duration-500" style={{ position: "fixed", top: box.top, left: box.left, width: box.width, height: box.height }} />}
-        <p className="pointer-events-none fixed bottom-2 left-3 z-50 text-[11px] text-faint">{t("stage.running")}</p>
+        <p className="pointer-events-none fixed bottom-2 left-3 z-50 text-[11px] text-faint">{t("stage.running")}{stuck && <span className="text-warn"> · {t(`voice.err.stuck.${stuck}`)}</span>}</p>
       </>
     );
   }

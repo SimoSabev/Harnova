@@ -10,6 +10,8 @@ import { runVoiceTool } from "../lib/voice-tools";
 import type { VoiceDeps } from "../lib/voice-tools";
 import { domUi } from "../lib/voice-dom";
 import { actionLine, NOVA_START, novaReducer } from "../lib/nova-line";
+import { NOVA_START_MS, startWithin } from "../lib/nova-start";
+import type { NovaStep } from "../lib/nova-start";
 import { NovaRibbon } from "./nova-ribbon";
 import { Stage } from "./stage";
 import type { NovaStageApi, StageHooks, StageSession } from "./stage";
@@ -56,8 +58,12 @@ export function VoiceButton() {
   };
 
   /** D-807: with stage hooks, Nova starts on stage (her stage greeting and prompt) and the stage hears her turns */
-  const start = async (stage?: StageHooks): Promise<Session | null> => {
+  // D-813: a start the stage gave up on (past its limit) ends its session as soon as it comes, never speaks
+  const given = useRef(0);
+  const start = async (stage?: StageHooks, step: (s: NovaStep) => void = () => undefined): Promise<Session | null> => {
+    const mine = ++given.current;
     send({ type: "connecting" });
+    step("session");
     const r = await postJson("/api/voice/session", {});
     const url = typeof r.body.signed_url === "string" ? r.body.signed_url : null;
     const def = r.body.defaults as { agent?: unknown; model?: unknown } | null | undefined;
@@ -88,8 +94,13 @@ export function VoiceButton() {
       }
     }]));
     try {
+      // D-813: the microphone first, on its own — a macOS prompt or a refusal is its own step, not a silent ElevenLabs
+      step("mic");
+      const probe = await navigator.mediaDevices.getUserMedia({ audio: true });
+      probe.getTracks().forEach((x) => x.stop());
+      step("connect");
       const { Conversation } = await import("@elevenlabs/client");
-      session.current = await Conversation.startSession({
+      const s = await Conversation.startSession({
         signedUrl: url,
         connectionType: "websocket",
         clientTools,
@@ -114,8 +125,13 @@ export function VoiceButton() {
         },
         onError: () => send({ type: "error", key: "voice.err.generic" }),
       });
+      if (mine !== given.current) {
+        await s.endSession().catch(() => undefined);
+        return null;
+      }
+      session.current = s;
       send({ type: "mode", mode: "listening" });
-      return session.current;
+      return s;
     } catch (e) {
       session.current = null;
       send({ type: "error", key: e instanceof DOMException && e.name === "NotAllowedError" ? "voice.err.mic" : "voice.err.generic" });
@@ -127,7 +143,15 @@ export function VoiceButton() {
   const stageApi: NovaStageApi = {
     start: async (hooks): Promise<StageSession | null> => {
       await stop();
-      const s = await start(hooks);
+      // D-813: past NOVA_START_MS the stage goes on without her voice, and says at which step she was stuck
+      const r = await startWithin((step) => start(hooks, step), NOVA_START_MS);
+      if (!r.ok) {
+        given.current += 1;
+        send({ type: "error", key: `voice.err.stuck.${r.step}` });
+        hooks.onStuck?.(r.step);
+        return null;
+      }
+      const s = r.value;
       if (!s) return null;
       return { say: (cue) => s.sendUserMessage(cue), mute: (on) => s.setMicMuted(on), end: () => stop() };
     },
