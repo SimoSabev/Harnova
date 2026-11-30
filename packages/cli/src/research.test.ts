@@ -7,7 +7,7 @@ import { demoEnv } from "@mandat/research";
 import type { DockerRunner } from "@mandat/sandbox";
 import { DEMO_ORG_ID, runResearchOnce, seedMinimal } from "@mandat/worker";
 import { pgliteDb } from "../../../apps/worker/src/online/pglite-db.test-helper.js";
-import { profilePrintExec, researchAccounts, researchAsk, researchLocalConnections, researchDemo, researchEngine, traceLine } from "./commands/research.js";
+import { exitCause, profilePrintExec, researchAccounts, researchAsk, researchLocalConnections, researchDemo, researchEngine, traceLine } from "./commands/research.js";
 import type { Io } from "./output.js";
 
 const io = () => {
@@ -46,6 +46,12 @@ describe("mandat research (D-409)", () => {
     expect(seen[0]?.args).toEqual(expect.arrayContaining(["-v", "mandat-profile-claude-lichno:/home/agent/.claude-profile"]));
     await expect(exec("lichno", argv, "x")).rejects.toThrow(/exited 1$/);
   });
+  it("D-810: an exit with no stream says Docker or memory when its code does", () => {
+    expect(exitCause(125)).toBe("docker could not start the container");
+    expect(exitCause(127)).toBe("docker could not start the container");
+    expect(exitCause(137)).toBe("the subscription CLI ran out of memory");
+    expect(exitCause(1)).toBe("the subscription CLI exited 1");
+  });
   it("live test 24.11: a CLI that exits 1 with a stream still hands the stream over, so a spent subscription reads as the limit", async () => {
     const stream = `${JSON.stringify({ type: "system", subtype: "init" })}\n${JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: 1795683600 } })}\n${JSON.stringify({ type: "result", is_error: true })}\n`;
     const docker: DockerRunner = {
@@ -56,6 +62,22 @@ describe("mandat research (D-409)", () => {
     };
     const argv = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", "m", "--system-prompt", "s"];
     expect(await profilePrintExec(docker)("lichno", argv, "x")).toBe(stream);
+  });
+  it("D-808: each stream line goes to onLine as it comes, also split across chunks; a reader that throws ends nothing", async () => {
+    const a = JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "Plan" } } });
+    const b = JSON.stringify({ type: "result", is_error: false, result: "ok" });
+    const docker: DockerRunner = {
+      run: async (_args, o) => {
+        o.onStdout?.(Buffer.from(`${a.slice(0, 20)}`));
+        o.onStdout?.(Buffer.from(`${a.slice(20)}\n${b}\n`));
+        return { exitCode: 0, timedOut: false } as Awaited<ReturnType<DockerRunner["run"]>>;
+      },
+    };
+    const argv = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", "m", "--system-prompt", "s"];
+    const lines: string[] = [];
+    expect(await profilePrintExec(docker)("lichno", argv, "x", undefined, (l) => lines.push(l))).toBe(`${a}\n${b}\n`);
+    expect(lines).toEqual([a, b]);
+    expect(await profilePrintExec(docker)("lichno", argv, "x", undefined, () => { throw new Error("screen gone"); })).toBe(`${a}\n${b}\n`);
   });
   // live test 27.11.2026 (D-780, D-781): an account that went silent is stopped early, its container killed by name
   const stalling = (rows: (string | null)[], gapMs: number) => {

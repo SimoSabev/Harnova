@@ -23,7 +23,9 @@ import { repoRoot } from "../paths.js";
  * the CLI's own retries (api_retry rows) are waiting, not life. 90 s is ~3× that healthy answer and stops a hang 3.5 min
  * sooner than the 5-minute whole-call cap. */
 export const PRINT_IDLE_MS = 90_000;
-export const PRINT_TOTAL_MS = 300_000;
+// D-810 (audit 30.11.2026): the whole-call cap killed a long answer that was still streaming (a research report); the idle
+// check above stops a hang, so the cap is only a backstop now
+export const PRINT_TOTAL_MS = 900_000;
 
 /** the cause of a stalled call from the CLI's last retry: a 429 is the subscription's limit, a 5xx the provider, none = unknown */
 function stallError(retry: { status: number | null; error: string | null } | null): MandatError {
@@ -32,14 +34,22 @@ function stallError(retry: { status: number | null; error: string | null } | nul
   return new MandatError("E_ACCOUNT_NOT_RESPONDING", ACCOUNT_NOT_RESPONDING);
 }
 
+/** D-810 (audit 30.11.2026): a CLI exit with no stream, in words the screen knows — Docker's own codes (125: the daemon or
+ * the run failed, 126/127: the command could not run) and 137 (killed: out of memory); anything else keeps its code */
+export function exitCause(code: number | null): string {
+  if (code === 125 || code === 126 || code === 127) return "docker could not start the container";
+  if (code === 137) return "the subscription CLI ran out of memory";
+  return `the subscription CLI exited ${String(code)}`;
+}
+
 /** one `claude -p` call of a subscription profile in its own container (buildProfileArgs "print", D-410). D-780/D-781: a
  * call with no sign of life for idleMs, past totalMs or stopped by its signal is ended and its container removed by name
  * (killing the docker client alone left the container running ~7 minutes). */
-export function profilePrintExec(docker: DockerRunner, o: { idleMs?: number; totalMs?: number } = {}): (profile: string, argv: string[], stdin: string, signal?: AbortSignal) => Promise<string> {
+export function profilePrintExec(docker: DockerRunner, o: { idleMs?: number; totalMs?: number } = {}): (profile: string, argv: string[], stdin: string, signal?: AbortSignal, onLine?: (line: string) => void) => Promise<string> {
   const idleMs = o.idleMs ?? PRINT_IDLE_MS;
   const totalMs = o.totalMs ?? PRINT_TOTAL_MS;
   let image: string | null = null;
-  return async (profile, argv, stdin, signal) => {
+  return async (profile, argv, stdin, signal, onLine) => {
     if (signal?.aborted) throw new MandatError("E_INTERRUPTED", "the call was stopped");
     image ??= (await imageTags(repoRoot)).sandbox;
     const name = `mandat-print-${randomBytes(8).toString("hex")}`;
@@ -61,8 +71,16 @@ export function profilePrintExec(docker: DockerRunner, o: { idleMs?: number; tot
       pending += c.toString("utf8");
       let i: number;
       while ((i = pending.indexOf("\n")) >= 0) {
-        const row = cliStreamRow(pending.slice(0, i));
+        const line = pending.slice(0, i);
+        const row = cliStreamRow(line);
         pending = pending.slice(i + 1);
+        // D-808: the line goes on as it comes (the model client reads the thinking and the words from it); a failing
+        // reader never ends the call
+        try {
+          onLine?.(line);
+        } catch {
+          /* the screen misses one piece */
+        }
         if (row.kind === "retry") retry = { status: row.status, error: row.error };
         else if (row.kind === "progress") {
           clearTimeout(idle);
@@ -86,7 +104,7 @@ export function profilePrintExec(docker: DockerRunner, o: { idleMs?: number; tot
     if (stop === "total") throw new MandatError("E_RESEARCH_MODEL", "the subscription CLI timed out");
     const text = Buffer.concat(out).toString("utf8");
     // D-591: an exit with a stream that ended (a result or a limit) goes to the model client, which reads the limit from it
-    if (r.exitCode !== 0 && !/"type":\s*"(result|rate_limit_event)"/.test(text)) throw new MandatError("E_RESEARCH_MODEL", `the subscription CLI exited ${r.exitCode}`);
+    if (r.exitCode !== 0 && !/"type":\s*"(result|rate_limit_event)"/.test(text)) throw new MandatError("E_RESEARCH_MODEL", exitCause(r.exitCode));
     return text;
   };
 }
