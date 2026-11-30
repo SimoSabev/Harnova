@@ -101,3 +101,30 @@ describe("Nova and the mandatory interview (D-600)", () => {
     expect(NOVA_PROMPT_BG).toContain("start_project_interview");
   });
 });
+
+// D-807 (Simo 30.11.2026): Nova on stage at НЕТИТ. The app's stage script moves the screens and hands her each line;
+// she greets Simo, answers his go-ahead in one sentence, then says only the lines the script hands her.
+describe("Nova on stage (D-807)", () => {
+  it("greets Simo and asks if it is her turn", async () => {
+    const { NOVA_STAGE_FIRST_MESSAGE_BG } = await import("./index.js");
+    expect(NOVA_STAGE_FIRST_MESSAGE_BG).toBe("Здравей, Симо! На демото ли сме? Мой ред ли е вече?");
+  });
+
+  it("the stage prompt: one confident sentence after the go-ahead, then the script's lines word for word, no tools", async () => {
+    const { NOVA_STAGE_PROMPT_BG } = await import("./index.js");
+    expect(NOVA_STAGE_PROMPT_BG).toMatch(/^Ти си Nova, асистентът на Harnova/);
+    expect(NOVA_STAGE_PROMPT_BG).toContain("[СЦЕНА]");
+    expect(NOVA_STAGE_PROMPT_BG).toMatch(/дословно/);
+    expect(NOVA_STAGE_PROMPT_BG).toMatch(/не викаш инструменти/);
+    expect(NOVA_STAGE_PROMPT_BG).toMatch(/Никога не одобряваш, не сливаш и не подписваш/);
+    expect(NOVA_STAGE_PROMPT_BG).not.toMatch(/Jarvis|Мандат|Mandat|харнес/i);
+  });
+
+  it("a cue is the marker and the line; a line is never empty and stays short enough to say", async () => {
+    const { stageCue, STAGE_LINE_MAX } = await import("./index.js");
+    expect(stageCue("Агентът тръгна.")).toBe("[СЦЕНА] Кажи: Агентът тръгна.");
+    expect(stageCue("  Готово.  ")).toBe("[СЦЕНА] Кажи: Готово.");
+    expect(() => stageCue("   ")).toThrow();
+    expect(() => stageCue("а".repeat(STAGE_LINE_MAX + 1))).toThrow();
+  });
+});
