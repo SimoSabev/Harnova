@@ -361,6 +361,29 @@ describe("gate server", () => {
     expect(lines().filter((l) => l.kind === "allow" && l.path === "/v1/half")).toEqual([expect.objectContaining({ status: 499, bytes: 9 })]);
   });
 
+  it("D-810: the model's server dies mid-reply → the gate cuts the client's reply instead of leaving it open", async () => {
+    const up = await stub((rq, res) => {
+      rq.resume();
+      rq.on("end", () => {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write("data: 1\n\n");
+        setTimeout(() => res.socket?.destroy(), 30);
+      });
+    });
+    const { base } = await gate(pol("agent"), { llmProxyUrl: up.url });
+    const ended = await new Promise<string>((resolve) => {
+      const timer = setTimeout(() => resolve("still open"), 2000);
+      const r = http.request(`${base}/v1/messages`, { method: "POST" }, (res) => {
+        res.on("error", () => undefined);
+        res.resume();
+        res.on("close", () => (clearTimeout(timer), resolve(res.complete ? "complete" : "cut")));
+      });
+      r.on("error", () => undefined);
+      r.end("{}");
+    });
+    expect(ended).toBe("cut");
+  });
+
   it("D-449: a reply read to the end is not aborted and logs its real status", async () => {
     let closed = 0;
     const up = await stub((rq, res) => {

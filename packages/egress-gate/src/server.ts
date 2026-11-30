@@ -129,6 +129,10 @@ export async function startGate(o: GateOptions): Promise<{ close(): Promise<void
       });
       ur.pipe(res);
       ur.on("end", () => log({ kind: "allow", method, path: p, status: ur.statusCode ?? 0, bytes }));
+      // D-810: the server died mid-reply (no end, no error): cut the client's reply instead of leaving it open
+      ur.on("close", () => {
+        if (!ur.complete && !clientLeft) res.destroy();
+      });
     });
     up.setNoDelay(true);
     // D-449: the client left → the forward stops too (a reply nobody reads is not worth waiting for)
