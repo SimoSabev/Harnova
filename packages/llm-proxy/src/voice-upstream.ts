@@ -67,8 +67,10 @@ export function elevenAgentBody(o: { voiceId: string; toolIds: string[]; llm?: s
       // D-584: answer as soon as the person stops (eager) and start the reply during the pause (speculative)
       turn: { turn_eagerness: "eager", speculative_turn: true },
     },
-    // a private agent: a session starts only with a signed URL from this proxy
-    platform_settings: { auth: { enable_auth: true } },
+    // a private agent: a session starts only with a signed URL from this proxy. D-807: a session may replace the first
+    // message and the prompt (Nova on stage; elevenlabs.io/docs/agents-platform/customization/personalization/overrides,
+    // read 30.11.2026) — never the voice, the tools or the language
+    platform_settings: { auth: { enable_auth: true }, overrides: { conversation_config_override: { agent: { first_message: true, prompt: { prompt: true } } } } },
   };
 }
 

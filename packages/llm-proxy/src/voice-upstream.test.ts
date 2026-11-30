@@ -51,6 +51,11 @@ describe("Jarvis on ElevenLabs: the agent and its tools (D-556)", () => {
     expect(b.conversation_config.agent.prompt.prompt).toMatch(/TOTP/);
   });
 
+  it("D-807: a session may replace only the first message and the prompt (Nova on stage); nothing else", () => {
+    const b = elevenAgentBody({ voiceId: "voice_1", toolIds: [] });
+    expect(b.platform_settings.overrides).toEqual({ conversation_config_override: { agent: { first_message: true, prompt: { prompt: true } } } });
+  });
+
   it("D-584: answers as soon as the person stops, starts thinking in the pause, can be cut off even in the greeting", () => {
     const c = elevenAgentBody({ voiceId: "voice_1", toolIds: [] }).conversation_config;
     expect(c.turn).toEqual({ turn_eagerness: "eager", speculative_turn: true });
