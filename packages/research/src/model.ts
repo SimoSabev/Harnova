@@ -251,6 +251,15 @@ export interface CallRecord {
   purpose: string;
   reply: ModelReply | null;
   ms: number;
+  /** D-811: why the call failed (failCause), when it did */
+  error?: string;
+}
+/** D-811: why a call failed, in words safe to show and store — our own MandatError's words (a model's body never goes
+ * into one, AGENTS.md rule 5); any other error (an SDK's, a library's) may quote a body, so only "an unexpected error" */
+export function failCause(e: unknown): string {
+  if (!(e instanceof MandatError)) return "an unexpected error";
+  const c = e.details?.cause;
+  return (typeof c === "string" ? c : e.message).slice(0, 200);
 }
 /** the models of a run: a role's primary channel, then its fallbacks on an error; every attempt is reported */
 export class RoleModels {
@@ -270,6 +279,7 @@ export class RoleModels {
   }
   async text(role: ResearchRole, purpose: string, r: ModelRequest, signal?: AbortSignal): Promise<ModelReply> {
     const clients = this.byRole.get(role) ?? [];
+    const why: string[] = [];
     for (const c of clients) {
       const t0 = this.now();
       try {
@@ -277,11 +287,14 @@ export class RoleModels {
         this.onCall({ role, channel: c.channel, purpose, reply, ms: this.now() - t0 });
         return reply;
       } catch (e) {
-        this.onCall({ role, channel: c.channel, purpose, reply: null, ms: this.now() - t0 });
+        const error = failCause(e);
+        this.onCall({ role, channel: c.channel, purpose, reply: null, ms: this.now() - t0, error });
         if (signal?.aborted) throw e;
+        why.push(`${c.channel.label.slice(0, 60)}: ${error}`);
       }
     }
-    throw new MandatError("E_RESEARCH_MODELS_DOWN", `no model answered for ${role}`);
+    const cause = why.join("; ").slice(0, 400) || "no model is set for this role";
+    throw new MandatError("E_RESEARCH_MODELS_DOWN", `no model answered for ${role} (${cause})`, { cause });
   }
   /** a JSON answer checked by `schema`; one repair round on the same model with the parse error, then the next model */
   async json<T>(role: ResearchRole, purpose: string, schema: z.ZodType<T>, r: Omit<ModelRequest, "json">, signal?: AbortSignal): Promise<T> {

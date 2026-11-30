@@ -5,7 +5,7 @@ import { Budget } from "./budget.js";
 import type { Attempt, Fetcher, Page } from "./fetch/fetcher.js";
 import { claimAsOf, claimVerdict, lintSynthesis } from "./judge.js";
 import type { ClaimEvidence } from "./judge.js";
-import { RoleModels } from "./model.js";
+import { RoleModels, failCause } from "./model.js";
 import type { ModelClient } from "./model.js";
 import { ANALYST_SYSTEM, PLANNER_SYSTEM, Plan, Queries, READER_SYSTEM, Reading, Reflection, SEARCHER_SYSTEM, VERIFIER_SYSTEM, Verified, WRITER_SYSTEM, Written } from "./prompts.js";
 import { locateQuote } from "./quotes.js";
@@ -56,6 +56,14 @@ async function pool<T>(items: readonly T[], n: number, f: (x: T) => Promise<void
   }));
 }
 
+/** D-811: a role that failed says why (failCause: our own words, never a model's), within a note's 300 characters */
+function didNot(who: string, e: unknown, then?: string): string {
+  const head = `${who} did not answer`;
+  const tail = then ? `; ${then}` : "";
+  const cause = failCause(e).slice(0, Math.max(0, 300 - head.length - tail.length - 3));
+  return `${head}${cause ? ` (${cause})` : ""}${tail}`;
+}
+
 export async function runResearch(input: ResearchRequestInput | ResearchRequest, d: EngineDeps): Promise<ResearchReport> {
   const req = RequestSchema.parse(input);
   const now = d.now ?? Date.now;
@@ -104,8 +112,8 @@ export async function runResearch(input: ResearchRequestInput | ResearchRequest,
       }, d.signal);
       strategy = p.strategy || strategy;
       lanes = p.lanes.slice(0, cap.lanes).map((l, i) => ({ id: `l${i + 1}`, title: l.title, question: l.question, scope: req.scopes.includes(l.scope) ? l.scope : (req.scopes[0] ?? "web"), rationale: l.rationale }));
-    } catch {
-      emit({ kind: "note", lane: null, level: "warn", text: "the planner did not answer; one lane with the question as asked" });
+    } catch (e) {
+      emit({ kind: "note", lane: null, level: "warn", text: didNot("the planner", e, "one lane with the question as asked") });
     }
   }
   emit({ kind: "plan", lane: null, strategy, lanes });
@@ -140,8 +148,8 @@ export async function runResearch(input: ResearchRequestInput | ResearchRequest,
         maxTokens: 6000,
         effort: "low",
       }, d.signal);
-    } catch {
-      emit({ kind: "read", lane: lane.id, source_id: src.id, url: src.final_url, quotes: 0, rejected: 0, relevant: false, note: "the reader did not answer" });
+    } catch (e) {
+      emit({ kind: "read", lane: lane.id, source_id: src.id, url: src.final_url, quotes: 0, rejected: 0, relevant: false, note: didNot("the reader", e) });
       return 0;
     }
     let ok = 0;
@@ -215,7 +223,8 @@ export async function runResearch(input: ResearchRequestInput | ResearchRequest,
         maxTokens: 3000,
         effort: "low",
       }, d.signal)).queries;
-    } catch {
+    } catch (e) {
+      emit({ kind: "note", lane: lane.id, level: "warn", text: didNot("the searcher", e, "the sub-question itself is the query") });
       queries = [lane.question];
     }
     for (let round = 1; round <= cap.rounds; round++) {
@@ -242,7 +251,8 @@ export async function runResearch(input: ResearchRequestInput | ResearchRequest,
           maxTokens: 4000,
           effort: req.goal === "economy" ? "low" : "medium",
         }, d.signal);
-      } catch {
+      } catch (e) {
+        emit({ kind: "note", lane: lane.id, level: "warn", text: didNot("the analyst", e, "this lane stops here") });
         break;
       }
       const done = r.done || (gained === 0 && round > 1) || r.next_queries.length === 0;
@@ -267,8 +277,8 @@ export async function runResearch(input: ResearchRequestInput | ResearchRequest,
         maxTokens: 16_000,
         effort: req.goal === "quality" ? "high" : "medium",
       }, d.signal)).claims;
-    } catch {
-      emit({ kind: "note", lane: null, level: "warn", text: "the verifier did not answer; every finding stands as its own claim" });
+    } catch (e) {
+      emit({ kind: "note", lane: null, level: "warn", text: didNot("the verifier", e, "every finding stands as its own claim") });
       verified = findings.map((f) => ({ text: f.claim, support: [f.id], refute: [] }));
     }
     for (const v of verified) {
@@ -327,8 +337,8 @@ export async function runResearch(input: ResearchRequestInput | ResearchRequest,
       sections = w.sections.map((s) => ({ title: s.title, body: clean(s.body) })).filter((s) => s.body.length > 0);
       unresolved.unshift(...w.unresolved);
       for (const s of sections) emit({ kind: "section", lane: null, title: s.title.slice(0, 200), chars: s.body.length });
-    } catch {
-      emit({ kind: "note", lane: null, level: "warn", text: "the writer did not answer; the report lists the checked claims only" });
+    } catch (e) {
+      emit({ kind: "note", lane: null, level: "warn", text: didNot("the writer", e, "the report lists the checked claims only") });
       summary = claims.slice(0, 5).map((c) => `${c.text} ${c.source_ns.map((n) => `[${n}]`).join("")}`).join(" ");
     }
   } else unresolved.push(words.nothingBacked);

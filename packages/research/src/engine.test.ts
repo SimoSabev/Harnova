@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ResearchReport, TraceEvent } from "@mandat/contract";
+import { MandatError, ResearchReport, TraceEvent } from "@mandat/contract";
+import { STALLED } from "./model.js";
 import { citationInSource } from "@mandat/core";
 import { DEMO_PAGES as PAGES, demoWorld as world } from "./demo.js";
 
@@ -75,5 +76,15 @@ describe("the research engine (E9г, AC-13.2–13.4, 13.7)", () => {
     expect(r.plan.lanes).toHaveLength(1);
     expect(w.events.some((e) => e.kind === "note" && e.text.includes("planner"))).toBe(true);
     expect(r.summary.length).toBeGreaterThan(0);
+  });
+  it("D-811: a role whose model failed says why in its note (the model's own cause, never its words)", async () => {
+    const down = () => {
+      throw new MandatError("E_RESEARCH_MODEL", STALLED);
+    };
+    const w = world({ script: { planner: down, writer: down } });
+    await w.run();
+    const notes = w.events.flatMap((e) => (e.kind === "note" ? [e.text] : []));
+    expect(notes).toContain(`the planner did not answer (Demo model: ${STALLED}); one lane with the question as asked`);
+    expect(notes).toContain(`the writer did not answer (Demo model: ${STALLED}); the report lists the checked claims only`);
   });
 });

@@ -5,8 +5,8 @@ import type { ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { RoleModels, cliArgv, cliModel, cliStreamRow, fakeModel, localModel, parseJsonLoose, proxyModel } from "./model.js";
-import type { CallRecord } from "./model.js";
+import { RoleModels, STALLED, cliArgv, failCause, cliModel, cliStreamRow, fakeModel, localModel, parseJsonLoose, proxyModel } from "./model.js";
+import type { CallRecord, ModelClient } from "./model.js";
 import type { RouterChannel } from "./router.js";
 
 const ch = (id: string, kind: RouterChannel["kind"], model = "m"): RouterChannel => ({ id, label: id, kind, model, enabled: true, health: "ok", quality: 0.8, cost: 0.5 });
@@ -200,6 +200,21 @@ describe("role models with fallbacks", () => {
   it("every model down → an error naming the role", async () => {
     const rm = new RoleModels([{ role: "writer", channels: [a], fixed: false }], () => ({ channel: a, complete: async () => Promise.reject(new Error("x")) }), () => {});
     await expect(rm.text("writer", "w", { system: "s", user: "u", maxTokens: 1, json: false })).rejects.toThrow(/writer/);
+  });
+  it("D-811: every model down → the error says why each one failed (our own words only, never a foreign message)", async () => {
+    const clients = new Map<string, ModelClient>([
+      ["a", { channel: a, complete: async () => Promise.reject(new MandatError("E_RESEARCH_MODEL", STALLED)) }],
+      ["b", { channel: b, complete: async () => Promise.reject(new Error("upstream said: <the prompt echoed>")) }],
+    ]);
+    const calls: CallRecord[] = [];
+    const rm = new RoleModels([{ role: "writer", channels: [a, b], fixed: false }], (c) => clients.get(c.id)!, (c) => calls.push(c));
+    const e = await rm.text("writer", "w", { system: "s", user: "u", maxTokens: 1, json: false }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(MandatError);
+    expect((e as MandatError).code).toBe("E_RESEARCH_MODELS_DOWN");
+    expect((e as MandatError).message).toBe(`no model answered for writer (a: ${STALLED}; b: an unexpected error)`);
+    expect(calls.map((c) => c.error)).toEqual([STALLED, "an unexpected error"]);
+    expect(failCause(e)).toBe(`a: ${STALLED}; b: an unexpected error`);
+    expect(failCause(new Error("secret body"))).toBe("an unexpected error");
   });
   it("parseJsonLoose finds the JSON inside prose", () => {
     expect(parseJsonLoose('Sure! {"a": [1]} hope it helps')).toEqual({ a: [1] });
