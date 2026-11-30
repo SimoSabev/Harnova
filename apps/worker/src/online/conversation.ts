@@ -1,6 +1,6 @@
 import type { QuestionChoices } from "@mandat/contract";
-import { ACCOUNT_NOT_RESPONDING, AXIS_NAMES, CHAT_TOOLS, ChatModelReply, ChatToolCall, ChatTurn, MandatError, ProjectBrief, ProjectNote, Spec, TaskAxes, TaskProfileId, briefText, capQuestions, limitResetsAt, parseAgentRef, projectBriefHash, projectBriefMissing, projectBriefText, specHash, subscriptionLimitError, untestableCriteria } from "@mandat/contract";
-import type { AxisName, Brief, ConversationStatus, Sha256 } from "@mandat/contract";
+import { ACCOUNT_NOT_RESPONDING, AXIS_NAMES, CHAT_TOOLS, ChatModelReply, ChatToolCall, ChatTurn, MandatError, ProjectBrief, ProjectNote, Spec, TaskAxes, TaskProfileId, briefText, capQuestions, limitResetsAt, liveTail, parseAgentRef, partialSay, projectBriefHash, projectBriefMissing, projectBriefText, specHash, subscriptionLimitError, untestableCriteria } from "@mandat/contract";
+import type { AxisName, Brief, ChatLive, ConversationStatus, Sha256 } from "@mandat/contract";
 import { axesKey, deriveProfile, unknownAxes } from "@mandat/core";
 import { addMemory, loadMemory, rememberLines, searchMemory } from "@mandat/memory";
 import type { SqlClient } from "@mandat/ledger";
@@ -334,6 +334,8 @@ export async function answerTurn(o: {
   signal?: AbortSignal;
   /** live test 29.11: each turn as soon as it is made (the worker writes it, so the screen shows it while the rest runs) */
   onTurn?: (t: NewTurn) => Promise<void>;
+  /** D-808: what the model does right now — its thinking, or the words of its answer so far; null when a call starts */
+  onLive?: (l: ChatLive | null) => void;
 }): Promise<{ turns: NewTurn[]; usd: number; stop: ChatStop | null; error: string | null }> {
   const out: NewTurn[] = [];
   const add = async (t: NewTurn): Promise<void> => {
@@ -344,9 +346,13 @@ export async function answerTurn(o: {
   let usd = 0;
   const stopped = (): ChatStop | null => (o.now() >= o.expiresAt ? "expired" : o.spentUsd + usd >= o.budgetUsd ? "budget" : null);
   /** one model call; an error is a stop with its status (the message has a status at most, never a body; rule 5) */
+  // D-808: the thinking as its end (it can be long); the answer's words only, never the protocol around them
+  const live = o.onLive;
+  const onLive = live ? (l: { kind: "thinking" | "writing"; text: string }) => live(l.kind === "thinking" ? { kind: "thinking", text: liveTail(l.text) } : { kind: "writing", text: liveTail(partialSay(l.text) ?? "") }) : undefined;
   const ask = async (extra: string): Promise<{ text: string } | { stop: ChatStop; error: string }> => {
     try {
-      const r = await o.client.complete({ system: o.purpose === "project" ? PROJECT_SYSTEM : CHAT_SYSTEM, user: `${renderConversation([...o.turns, ...out], { purpose: o.purpose ?? "task", project: o.project ?? null })}${extra}`, maxTokens: 4000, json: true, effort: "low" }, o.signal);
+      live?.(null);
+      const r = await o.client.complete({ system: o.purpose === "project" ? PROJECT_SYSTEM : CHAT_SYSTEM, user: `${renderConversation([...o.turns, ...out], { purpose: o.purpose ?? "task", project: o.project ?? null })}${extra}`, maxTokens: 8000, json: true, effort: "low", ...(onLive ? { onLive } : {}) }, o.signal);
       usd += r.usd;
       return { text: r.text };
     } catch (e) {
@@ -412,6 +418,8 @@ export interface ChatDeps {
   log?: (line: string) => void;
   /** how often a running conversation says it is alive, ms */
   heartbeatMs?: number;
+  /** D-808: at most one write of the live answer per this many ms */
+  liveMs?: number;
 }
 interface ConvRow { id: string; org: string; repo: string | null; remote: string | null; user: string | null; agent: string; model: string | null; budget: number; usd: number; expires: number; purpose: "task" | "project" }
 
@@ -503,7 +511,39 @@ export async function causeOf(db: SqlClient, c: { org: string; agent: string }, 
 }
 
 async function finish(db: SqlClient, id: string, status: ConversationStatus, usd: number, error: string | null): Promise<void> {
-  await db.query("update public.conversations set status = $2, usd = usd + $3, error = $4, updated_at = now() where id = $1", [id, status, usd, error]);
+  await db.query("update public.conversations set status = $2, usd = usd + $3, error = $4, live = null, updated_at = now() where id = $1", [id, status, usd, error]);
+}
+
+/** D-808: the live answer goes to the conversation at most once per everyMs, newest value only, writes one after another;
+ * end() drops what was not written and waits for the last write (the finish then clears it) */
+export function livePump(write: (l: ChatLive | null) => Promise<void>, everyMs: number): { set: (l: ChatLive | null) => void; end: () => Promise<void> } {
+  let next: { v: ChatLive | null } | null = null;
+  let last = "null";
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let chain: Promise<void> = Promise.resolve();
+  let ended = false;
+  const flush = () => {
+    timer = null;
+    if (!next || ended) return;
+    const v = next.v;
+    next = null;
+    const key = JSON.stringify(v);
+    if (key === last) return;
+    last = key;
+    chain = chain.then(() => write(v)).catch(() => undefined);
+  };
+  return {
+    set: (v) => {
+      if (ended) return;
+      next = { v };
+      timer ??= setTimeout(flush, everyMs);
+    },
+    end: async () => {
+      ended = true;
+      if (timer) clearTimeout(timer);
+      await chain;
+    },
+  };
 }
 
 /** answer one claimed conversation; never throws (a failure is written on the conversation) */
@@ -530,7 +570,9 @@ export async function processConversation(d: ChatDeps, c: ConvRow): Promise<Conv
       const { kind, data } = stored(t);
       await d.db.query("insert into public.conversation_turns (org_id, conversation_id, seq, kind, data) values ($1::uuid, $2, $3, $4, $5::jsonb)", [c.org, c.id, seq++, kind, JSON.stringify(data)]);
     };
-    const r = await answerTurn({ client: choice.client, turns: turns.map(strip), budgetUsd: c.budget, spentUsd: c.usd, expiresAt: c.expires, now, search, repo, saved, purpose: c.purpose, project, onTurn });
+    // D-808: what the model thinks or writes, while it answers (only while this conversation is still the one running)
+    const pump = livePump(async (l) => void (await d.db.query("update public.conversations set live = $2::jsonb where id = $1 and status = 'running'", [c.id, l === null ? null : JSON.stringify(l)])), d.liveMs ?? 700);
+    const r = await answerTurn({ client: choice.client, turns: turns.map(strip), budgetUsd: c.budget, spentUsd: c.usd, expiresAt: c.expires, now, search, repo, saved, purpose: c.purpose, project, onTurn, onLive: pump.set }).finally(() => pump.end());
     await saveInterview(d.db, c.id, r.turns);
     const { status, error } = await causeOf(d.db, c, { status: r.stop ?? "idle", error: r.error }, now());
     await finish(d.db, c.id, status, r.usd, error);
@@ -555,7 +597,7 @@ export async function runConversationOnce(d: ChatDeps): Promise<string | null> {
 
 /** a conversation whose worker died (no heartbeat for 2 minutes) fails, so the person can send again */
 export async function reapStaleConversations(db: SqlClient): Promise<string[]> {
-  const r = await db.query<{ id: string }>("update public.conversations set status = 'failed', error = 'the worker stopped', updated_at = now() where status = 'running' and heartbeat_at < now() - interval '2 minutes' returning id");
+  const r = await db.query<{ id: string }>("update public.conversations set status = 'failed', error = 'the worker stopped', live = null, updated_at = now() where status = 'running' and heartbeat_at < now() - interval '2 minutes' returning id");
   return r.rows.map((x) => x.id);
 }
 

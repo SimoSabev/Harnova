@@ -14,7 +14,7 @@ export interface HostChatOptions {
   /** the proxy's inference port on loopback and its secret (null = no proxy: keys and connections cannot answer) */
   proxy: { url: string; secretPath: string } | null;
   /** a subscription profile's CLI call in its container (null = not available on this host) */
-  profileExec: ((profile: string, argv: string[], stdin: string, signal?: AbortSignal) => Promise<string>) | null;
+  profileExec: ((profile: string, argv: string[], stdin: string, signal?: AbortSignal, onLine?: (line: string) => void) => Promise<string>) | null;
   /** D-647: what the subscription's stream said is left of it (the worker writes it to the ledger) */
   onWindows?: (r: ChatRoute, w: LimitWindow[]) => void;
 }
@@ -48,7 +48,8 @@ export function chatModelFor(o: HostChatOptions, r: ChatRoute): ChatModelChoice 
     if (!o.profileExec) return { ok: false, why: "subscriptions are not available on this computer" };
     const run = o.profileExec;
     const profile = ref.via.name;
-    const exec: CliExec = (argv, stdin, signal) => run(profile, argv, stdin, signal);
+    // D-808: each line of the CLI's stream as it comes (the thinking and the words reach the screen live)
+    const exec: CliExec = (argv, stdin, signal, onLine) => run(profile, argv, stdin, signal, onLine);
     const onWindows = o.onWindows;
     return { ok: true, client: cliModel({ channel: channel(r, "cli_profile", r.model), exec, ...(onWindows ? { onWindows: (w: LimitWindow[]) => onWindows(r, w) } : {}) }) };
   }

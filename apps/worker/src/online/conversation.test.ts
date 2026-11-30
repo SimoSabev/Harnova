@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { CHAT_TOOLS, ChatTurn, MandatError, subscriptionLimitError } from "@mandat/contract";
+import { CHAT_LIVE_MAX, CHAT_TOOLS, ChatTurn, MandatError, subscriptionLimitError } from "@mandat/contract";
 import { fakeModel } from "@mandat/research";
 import type { ModelClient, ModelRequest, RouterChannel } from "@mandat/research";
 import { pgliteDb } from "./pglite-db.test-helper.js";
@@ -82,6 +82,29 @@ describe("one answer (D-531)", () => {
     const r = await answerTurn({ ...base, client, turns: [human("fix rounding")], onTurn: async (t) => void seen.push(`turn ${t.kind}`) });
     expect(seen).toEqual(["call 0", "turn memory", "call 1", "turn assistant"]);
     expect(r.turns.map((t) => t.kind)).toEqual(["memory", "assistant"]);
+  });
+  // D-808 (live test 29.11.2026): a local model thought for minutes behind "Harnova is answering"
+  it("D-808: the model's thinking and the words it writes go out live; each call starts from nothing", async () => {
+    const live: unknown[] = [];
+    let n = 0;
+    const client: ModelClient = {
+      channel: ch,
+      complete: async (r: ModelRequest) => {
+        const text = n === 0 ? say({ say: "", call: { tool: "search_memory", query: "x" } }) : say({ say: "Готово", call: null });
+        r.onLive?.({ kind: "thinking", text: `step ${n++}` });
+        r.onLive?.({ kind: "writing", text: text.slice(0, 11) });
+        r.onLive?.({ kind: "writing", text });
+        return { text, inputTokens: 1, outputTokens: 1, usd: 0 };
+      },
+    };
+    await answerTurn({ ...base, client, turns: [human("hi")], onLive: (l) => void live.push(l) });
+    expect(live).toEqual([null, { kind: "thinking", text: "step 0" }, { kind: "writing", text: "" }, { kind: "writing", text: "" }, null, { kind: "thinking", text: "step 1" }, { kind: "writing", text: "Гот" }, { kind: "writing", text: "Готово" }]);
+    // a long thought keeps its end
+    const long: ModelClient = { channel: ch, complete: async (r: ModelRequest) => (r.onLive?.({ kind: "thinking", text: `${"word ".repeat(1000)}last` }), { text: say({ say: "ok", call: null }), inputTokens: 1, outputTokens: 1, usd: 0 }) };
+    const seen: { text: string }[] = [];
+    await answerTurn({ ...base, client: long, turns: [human("hi")], onLive: (l) => void (l && seen.push(l)) });
+    expect(seen[0]!.text.length).toBeLessThanOrEqual(CHAT_LIVE_MAX);
+    expect(seen[0]!.text.endsWith("last")).toBe(true);
   });
   it("a spent budget stops before the next call; a passed expiry stops before any call", async () => {
     const calls: string[] = [];
@@ -298,7 +321,7 @@ describe("a reply that is not one clean JSON object (D-533, live test)", () => {
 describe("the model of a conversation on this computer (D-531)", () => {
   let server: ReturnType<typeof createServer>;
   let url = "";
-  const seen: { path: string; key: string; body: { model?: string; tools?: unknown } }[] = [];
+  const seen: { path: string; key: string; body: { model?: string; tools?: unknown; stream?: boolean } }[] = [];
   const secretPath = path.join(mkdtempSync(path.join(tmpdir(), "chat-")), "secret");
   beforeAll(async () => {
     writeFileSync(secretPath, Buffer.alloc(32, 7));
@@ -306,9 +329,16 @@ describe("the model of a conversation on this computer (D-531)", () => {
       let b = "";
       req.on("data", (c: Buffer) => (b += c.toString()));
       req.on("end", () => {
-        seen.push({ path: req.url ?? "", key: String(req.headers["x-api-key"] ?? req.headers.authorization ?? "").replace(/^Bearer /, ""), body: JSON.parse(b) as { model?: string } });
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(say({ id: "msg_1", type: "message", role: "assistant", model: "claude-sonnet-5-5", content: [{ type: "text", text: say({ say: "Hi! What should change?", call: null }) }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } }));
+        seen.push({ path: req.url ?? "", key: String(req.headers["x-api-key"] ?? req.headers.authorization ?? "").replace(/^Bearer /, ""), body: JSON.parse(b) as { model?: string; stream?: boolean } });
+        // D-808: the conversation's model streams (server-sent events), so a slow model is never cut at the headers' timeout
+        const ev = (type: string, data: Record<string, unknown>) => `event: ${type}\ndata: ${say({ type, ...data })}\n\n`;
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(ev("message_start", { message: { id: "msg_1", type: "message", role: "assistant", model: "claude-sonnet-5-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } }));
+        res.write(ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } }));
+        res.write(ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: say({ say: "Hi! What should change?", call: null }) } }));
+        res.write(ev("content_block_stop", { index: 0 }));
+        res.write(ev("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } }));
+        res.end(ev("message_stop", {}));
       });
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -331,6 +361,7 @@ describe("the model of a conversation on this computer (D-531)", () => {
     for (const s of seen) {
       expect(s.key).toMatch(/^mdt_/);
       expect(s.body.tools).toBeUndefined();
+      expect(s.body.stream).toBe(true);
     }
     const claims = (k: string) => JSON.parse(Buffer.from(k.slice(4).split(".")[0] as string, "base64url").toString()) as { t: string; r: string; b: number; e: number; u?: string };
     expect(claims(seen[0]!.key)).toMatchObject({ t: "c_test1", r: "c_test1_0", b: 0.5 });
@@ -433,6 +464,26 @@ describe("the conversation queue (D-531)", () => {
     await open("c_other", "hi", { agent: "claude@quiet2" });
     await runConversationOnce(deps(silent("E_ACCOUNT_NOT_RESPONDING", "account_not_responding")));
     expect(await status("c_other")).toMatchObject({ status: "failed", error: "account_not_responding" });
+  });
+  it("D-808: the conversation carries the model's thinking while it answers, and nothing once the answer ended", async () => {
+    await open("c_live", "hi");
+    const liveOf = async () => (await db.query<{ live: unknown }>("select live from public.conversations where id = 'c_live'")).rows[0]?.live ?? null;
+    let during: unknown = null;
+    const client: ModelClient = {
+      channel: ch,
+      complete: async (r: ModelRequest) => {
+        r.onLive?.({ kind: "thinking", text: "Reading the cart" });
+        for (let i = 0; i < 100 && during === null; i++) {
+          during = await liveOf();
+          if (during === null) await new Promise((res) => setTimeout(res, 10));
+        }
+        return { text: say({ say: "Hi", call: null }), inputTokens: 1, outputTokens: 1, usd: 0 };
+      },
+    };
+    expect(await runConversationOnce({ ...deps(client), liveMs: 5 })).toBe("c_live");
+    expect(during).toEqual({ kind: "thinking", text: "Reading the cart" });
+    expect(await liveOf()).toBeNull();
+    expect((await status("c_live"))?.status).toBe("idle");
   });
   it("an unusable model fails with the reason; a dead worker's conversation is reaped", async () => {
     await open("c_nomodel", "hi");

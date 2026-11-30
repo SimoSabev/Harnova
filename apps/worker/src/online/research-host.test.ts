@@ -7,6 +7,7 @@ import { verifyTaskToken } from "@mandat/llm-proxy";
 import { pgliteDb } from "./pglite-db.test-helper.js";
 import { DEMO_ORG_ID, seedChannels, seedMinimal } from "./seed.js";
 import { hostResearchEnv } from "./research-host.js";
+import type { ServerResponse } from "node:http";
 
 // E9г (D-409): every connected model counts — keys through the proxy, subscriptions through their CLI, local servers.
 let db: Awaited<ReturnType<typeof pgliteDb>>;
@@ -23,6 +24,18 @@ afterAll(() => db.end());
 
 const req = ResearchRequest.parse({ question: "q", depth: "standard", goal: "balanced" });
 const env = { MANDAT_SEARXNG_URL: "http://127.0.0.1:9" };
+
+/** D-808: the model client streams, so a fake proxy answers with server-sent events */
+function streamText(rs: ServerResponse, text: string): void {
+  const ev = (type: string, data: Record<string, unknown>) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+  rs.writeHead(200, { "content-type": "text/event-stream" });
+  rs.write(ev("message_start", { message: { id: "m", type: "message", role: "assistant", model: "x", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } }));
+  rs.write(ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } }));
+  rs.write(ev("content_block_delta", { index: 0, delta: { type: "text_delta", text } }));
+  rs.write(ev("content_block_stop", { index: 0 }));
+  rs.write(ev("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } }));
+  rs.end(ev("message_stop", {}));
+}
 
 describe("the host research environment (D-409)", () => {
   it("with the proxy and a profile runner: API keys, the subscription and the local model are all channels", async () => {
@@ -76,8 +89,7 @@ describe("the host research environment (D-409)", () => {
     const { createServer } = await import("node:http");
     const s = createServer((rq, rs) => {
       seenAuth.push(String(rq.headers.authorization));
-      rs.setHeader("content-type", "application/json");
-      rs.end(JSON.stringify({ id: "m", type: "message", role: "assistant", model: "x", content: [{ type: "text", text: "здравей" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }));
+      streamText(rs, "здравей");
     });
     await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
     const port = (s.address() as { port: number }).port;
@@ -97,8 +109,7 @@ describe("the host research environment (D-409)", () => {
     const { createServer } = await import("node:http");
     const s = createServer((rq, rs) => {
       seenAuth.push(String(rq.headers.authorization));
-      rs.setHeader("content-type", "application/json");
-      rs.end(JSON.stringify({ id: "m", type: "message", role: "assistant", model: "x", content: [{ type: "text", text: "hi" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }));
+      streamText(rs, "hi");
     });
     await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
     const port = (s.address() as { port: number }).port;

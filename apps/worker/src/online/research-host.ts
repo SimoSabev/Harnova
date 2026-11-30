@@ -22,7 +22,7 @@ export interface HostResearchOptions {
   /** the proxy's inference port on loopback and its secret (null = no proxy: API-key channels are left out) */
   proxy: { url: string; secretPath: string; search?: readonly string[] } | null;
   /** a subscription profile's CLI call in its sandbox (null = not available on this host) */
-  profileExec: ((profile: string, argv: string[], stdin: string, signal?: AbortSignal) => Promise<string>) | null;
+  profileExec: ((profile: string, argv: string[], stdin: string, signal?: AbortSignal, onLine?: (line: string) => void) => Promise<string>) | null;
   /** live test 28.11: the signed-in subscriptions of this computer (agent refs, e.g. claude@work) — each is a model too */
   accounts?: readonly string[];
   /** D-804: the saved connections to a model on this computer (Claude Code's format) — each a research model via the proxy */
