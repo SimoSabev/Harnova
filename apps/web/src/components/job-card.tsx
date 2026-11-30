@@ -36,8 +36,8 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
   const checks = gateTally(job.gates);
   const change = useChange(conversation, job.id, job.seal?.hash ?? null, decided && a.canApprove);
   return (
-    <section aria-label={t("chat.job")} className="rounded-[12px] border border-line bg-panel px-5 py-4 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.15)]">
-      <div className="flex items-start gap-4">
+    <section aria-label={t("chat.job")} data-stage="job" className="rounded-[12px] border border-line bg-panel px-5 py-4 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.15)]">
+      <div data-stage="seal" className="flex items-start gap-4">
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-2 text-xs font-medium text-mute">
             {t("chat.job")}
@@ -99,7 +99,7 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
         </div>
       )}
       {decided && sum && sum.notRun.length > 0 && <p className="mt-2 text-xs text-faint">{t("job.notRun", { list: sum.notRun.join(", ") })}</p>}
-      {decided && a.canApprove && job.seal && <JobChange c={change} t={t} />}
+      {decided && a.canApprove && job.seal && <div data-stage="diff"><JobChange c={change} t={t} /></div>}
       {s === "delivered" && job.merged_sha && a.canApprove && a.onBring && a.brought?.ok !== true && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <p className="min-w-0 flex-1 text-xs text-mute">{t("chat.job.bringHint")}</p>
@@ -107,7 +107,7 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
         </div>
       )}
       {s === "delivered" && a.brought && <Brought r={a.brought} t={t} />}
-      <details className="group mt-3 border-t border-line pt-2">
+      <details data-stage="gates" className="group mt-3 border-t border-line pt-2">
         <summary className="cursor-pointer list-none text-xs text-mute hover:text-ink [&::-webkit-details-marker]:hidden">
           <span aria-hidden="true" className="mr-1 inline-block transition group-open:rotate-90">›</span>{t("job.details")}
         </summary>

@@ -128,7 +128,7 @@ function SpecCard({ turn, t, a }: { turn: SpecTurn; t: T; a: SpecActions }) {
   const current = a.row.spec_hash === turn.hash;
   const lists: [string, string[]][] = [[t("chat.spec.unchanged"), s.unchanged], [t("chat.spec.outOfScope"), s.out_of_scope]];
   return (
-    <section aria-label={t("chat.spec")} className="rounded-[12px] border border-line bg-panel px-5 py-4 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.15)]">
+    <section aria-label={t("chat.spec")} data-stage="spec" className="rounded-[12px] border border-line bg-panel px-5 py-4 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.15)]">
       <p className="flex flex-wrap items-center gap-2 text-xs font-medium text-mute">
         {t("chat.spec")} · {t(`chat.taskProfile.${s.profile}` as Key)}
         {/* D-714: the spec waiting for its person is gate 1 of 2 */}
@@ -204,7 +204,7 @@ function OracleCard({ oracle, criteria, t, a }: { oracle: OracleView | null; cri
   );
   const rebuild = canBuild && <button type="button" className={btn.secondary} disabled={a.busy} onClick={() => a.onBuild(again && note.trim() !== "" ? note.trim() : undefined)}>{t(s === null ? "chat.oracle.build" : "chat.oracle.rebuild")}</button>;
   return (
-    <section aria-label={t("chat.oracle")} className="rounded-[12px] border border-line bg-panel px-5 py-4 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.15)]">
+    <section aria-label={t("chat.oracle")} data-stage="oracle" className="rounded-[12px] border border-line bg-panel px-5 py-4 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.15)]">
       <p className="flex flex-wrap items-center gap-2 text-xs font-medium text-mute">
         {t("chat.oracle")}
         {s === "ready" && a.canApprove && <GateChip label={t("gate.one")} />}
@@ -256,7 +256,7 @@ function OracleCard({ oracle, criteria, t, a }: { oracle: OracleView | null; cri
           )}
           {held && a.canApprove && <button type="button" className={btn.secondary} disabled={a.busy} onClick={() => a.onBuild(adviceNote(advice))}>{t("chat.oracle.adviceRebuild")}</button>}
           {held && a.canApprove && oracle?.oracle_hash && <button type="button" className={btn.secondary} disabled={a.busy} onClick={() => a.onApprove(oracle.oracle_hash as string, true)}>{t("chat.oracle.approveAnyway")}</button>}
-          {s === "ready" && oracle?.oracle_hash && <button type="button" className={btn.primary} disabled={a.busy || held} onClick={() => a.onApprove(oracle.oracle_hash as string)}>{t("chat.oracle.approve")}</button>}
+          {s === "ready" && oracle?.oracle_hash && <button type="button" data-stage="oracle-start" className={btn.primary} disabled={a.busy || held} onClick={() => a.onApprove(oracle.oracle_hash as string)}>{t("chat.oracle.approve")}</button>}
         </div>
       )}
     </section>

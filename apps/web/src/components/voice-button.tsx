@@ -2,7 +2,7 @@
 
 import { useEffect, useReducer, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { VOICE_TOOLS } from "@mandat/contract";
+import { NOVA_STAGE_FIRST_MESSAGE_BG, NOVA_STAGE_PROMPT_BG, STAGE_CUE_MARK, VOICE_TOOLS } from "@mandat/contract";
 import { useT } from "../i18n/client";
 import type { Key } from "../i18n/t";
 import { postJson } from "../lib/client/api";
@@ -11,12 +11,14 @@ import type { VoiceDeps } from "../lib/voice-tools";
 import { domUi } from "../lib/voice-dom";
 import { actionLine, NOVA_START, novaReducer } from "../lib/nova-line";
 import { NovaRibbon } from "./nova-ribbon";
+import { Stage } from "./stage";
+import type { NovaStageApi, StageHooks, StageSession } from "./stage";
 
 // D-556, D-596: Nova — the voice of Harnova. One button on every page (in the root layout, so a conversation survives
 // moving between screens). The session goes straight to ElevenLabs with a signed URL from the proxy; the tools run here,
 // through the same API as the screens. D-599: the button is the star and the ribbon of the brand kit; every tool call is a
 // step with its verb and target, her speech and the person's are captions, and the control she acts on gets the clamp.
-interface Session { endSession(): Promise<void> }
+interface Session { endSession(): Promise<void>; sendUserMessage(text: string): void; setMicMuted(muted: boolean): void }
 const CLAMP_MS = 2500;
 
 /** D-599: the clamp (four accent corners) on the control Nova acts on, for a moment */
@@ -53,7 +55,8 @@ export function VoiceButton() {
     await s?.endSession().catch(() => undefined);
   };
 
-  const start = async () => {
+  /** D-807: with stage hooks, Nova starts on stage (her stage greeting and prompt) and the stage hears her turns */
+  const start = async (stage?: StageHooks): Promise<Session | null> => {
     send({ type: "connecting" });
     const r = await postJson("/api/voice/session", {});
     const url = typeof r.body.signed_url === "string" ? r.body.signed_url : null;
@@ -61,7 +64,7 @@ export function VoiceButton() {
     if (!url) {
       const code = typeof r.body.error === "string" && ERRORS.has(r.body.error) ? r.body.error : "generic";
       send({ type: "error", key: `voice.err.${code}` as Key });
-      return;
+      return null;
     }
     const deps: VoiceDeps = {
       get: getJson,
@@ -90,27 +93,53 @@ export function VoiceButton() {
         signedUrl: url,
         connectionType: "websocket",
         clientTools,
-        onModeChange: ({ mode }) => send({ type: "mode", mode: mode === "speaking" ? "speaking" : "listening" }),
-        onMessage: ({ message, source }) => send(source === "user" ? { type: "heard", text: message } : { type: "said", text: message }),
+        ...(stage ? { overrides: { agent: { firstMessage: NOVA_STAGE_FIRST_MESSAGE_BG, prompt: { prompt: NOVA_STAGE_PROMPT_BG } } } } : {}),
+        onModeChange: ({ mode }) => {
+          const m = mode === "speaking" ? "speaking" : "listening";
+          send({ type: "mode", mode: m });
+          stage?.onMode(m);
+        },
+        onMessage: ({ message, source }) => {
+          // the stage's cues are hers to say, not the person's words: they are not shown as heard
+          if (source === "user" && message.startsWith(STAGE_CUE_MARK)) return;
+          send(source === "user" ? { type: "heard", text: message } : { type: "said", text: message });
+          if (source === "user") stage?.onHeard(message);
+        },
         onStatusChange: ({ status }) => {
           if (status === "disconnected") {
             session.current = null;
             send({ type: "stop" });
+            stage?.onEnd();
           }
         },
         onError: () => send({ type: "error", key: "voice.err.generic" }),
       });
       send({ type: "mode", mode: "listening" });
+      return session.current;
     } catch (e) {
       session.current = null;
       send({ type: "error", key: e instanceof DOMException && e.name === "NotAllowedError" ? "voice.err.mic" : "voice.err.generic" });
+      return null;
     }
+  };
+
+  // D-807: what the stage may do with Nova — start her on stage, hand her lines, mute her microphone, show a caption
+  const stageApi: NovaStageApi = {
+    start: async (hooks): Promise<StageSession | null> => {
+      await stop();
+      const s = await start(hooks);
+      if (!s) return null;
+      return { say: (cue) => s.sendUserMessage(cue), mute: (on) => s.setMicMuted(on), end: () => stop() };
+    },
+    caption: (text) => send({ type: "said", text }),
+    idle: () => send({ type: "stop" }),
   };
 
   const live = nova.phase !== "idle" && nova.phase !== "error";
   return (
     <div data-voice="never" className="nova-dock fixed bottom-4 right-4 z-40">
       <NovaRibbon state={nova} t={t} open={open} onToggle={() => setOpen((o) => !o)} live={live} onStar={() => void (live ? stop() : start())} />
+      <Stage nova={stageApi} />
     </div>
   );
 }
