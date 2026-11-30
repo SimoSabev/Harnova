@@ -13,7 +13,7 @@ const gates = (pass: string[], other: Partial<Record<string, string>> = {}): Sta
 const ALL = ["D1.base_tests", "D2.inventory", "D3.protected", "D4.contract", "D5.hidden", "D8.static", "D11.mutation", "D11.oracle", "D13.cheat", "D14.perf"];
 
 const feed = (o: Partial<StageFeed> = {}): StageFeed => ({ criteria: 6, tests: 18, job: null, ...o });
-const sealed = (verdict: "VERIFIED" | "FAILED" | "UNKNOWN", g: GateRow[] = gates(ALL)) => ({ status: "sealed", verdict, gates: g });
+const sealed = (verdict: "VERIFIED" | "FAILED" | "UNKNOWN", g: StageGate[] = gates(ALL)) => ({ status: "sealed", verdict, gates: g });
 const data = (o: Partial<StageData> = {}): StageData => ({ task: "безплатна доставка за поръчки над 50 евро", live: feed(), done: feed({ job: sealed("VERIFIED") }), ...o });
 
 const line = (id: string, d: StageData = data()) => {
