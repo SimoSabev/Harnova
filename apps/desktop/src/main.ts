@@ -374,7 +374,7 @@ async function open(b: Banner): Promise<void> {
   await waitFor(b.url);
   if (!win || win.isDestroyed()) return;
   base = b.url;
-  await win.loadURL(`${b.url}/`); // D-368: no login — the local owner, this computer only
+  await win.loadURL(`${b.url}/home`); // D-368: no login — the local owner, this computer only; D-809: it opens on Home
   void watcher.tick();
   setInterval(() => void watcher.tick(), INBOX_POLL_MS).unref();
   for (const p of folderArgs(process.argv, process.platform, [app.getAppPath()])) addProject(p);
