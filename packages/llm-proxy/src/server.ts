@@ -408,6 +408,14 @@ export function createProxyServer(o: ProxyServerOptions): { inference: http.Serv
           res.end();
           replyLine?.(false);
         });
+        // D-810: the model's server died mid-reply (a local model out of GPU memory): its socket closes with no end and no
+        // error, so the client's reply is cut here — never left open until the client gives up
+        ur.on("close", () => {
+          if (settled) return;
+          settled = true;
+          res.destroy();
+          replyLine?.(true);
+        });
       });
       const clientGone = (): void => {
         if (settled) return;

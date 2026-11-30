@@ -32,7 +32,7 @@ const until = async (f: () => boolean, ms = 3000) => {
 const usageMetadata = { promptTokenCount: 1_000_000, candidatesTokenCount: 100_000, totalTokenCount: 1_100_000 };
 
 /** A slow provider: `mode` says how far it gets before it stops answering. It records when its side of the request closes. */
-async function slowUpstream(mode: "silent" | "half-sse" | "answers", onHit: () => void = () => undefined) {
+async function slowUpstream(mode: "silent" | "half-sse" | "answers" | "dies", onHit: () => void = () => undefined) {
   const u = { hits: 0, closed: 0, finished: 0, url: "" };
   u.url = await listen(http.createServer((req, res) => {
     u.hits++;
@@ -44,9 +44,11 @@ async function slowUpstream(mode: "silent" | "half-sse" | "answers", onHit: () =
     req.resume();
     req.on("end", () => {
       if (mode === "answers") return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ candidates: [], usageMetadata }));
-      if (mode === "half-sse") {
+      if (mode === "half-sse" || mode === "dies") {
         res.writeHead(200, { "content-type": "text/event-stream" });
         res.write(`data: ${JSON.stringify({ candidates: [], usageMetadata })}\r\n\r\n`);
+        // the model's server dies mid-answer (a local model out of GPU memory): its socket closes without an end
+        if (mode === "dies") setTimeout(() => res.socket?.destroy(), 30);
       }
     });
   }));
@@ -104,6 +106,22 @@ describe("the client disconnects (D-449)", () => {
     // the one chunk seen: 1 M input × $1 + 0.1 M output × $10 = $2
     expect(p.logs[0]).toMatchObject({ status: 200, aborted: true, input_tokens: 1_000_000, output_tokens: 100_000, usd: 2 });
     expect(p.state.usage(p.runId).usd).toBe(2);
+  });
+  // D-810 (audit 30.11.2026): the upstream socket closed after the headers fired no end and no error, so the client hung
+  it("D-810: the model's server dies in the middle of a stream → the client's reply is cut at once, not left open", async () => {
+    const clock = { t: NOW * 1000 };
+    const up = await slowUpstream("dies");
+    const p = await proxy(up.url, clock);
+    const ended = await new Promise<string>((resolve) => {
+      const timer = setTimeout(() => resolve("still open"), 2000);
+      send(p, "streamGenerateContent?alt=sse", (res) => {
+        res.resume();
+        res.on("close", () => (clearTimeout(timer), resolve(res.complete ? "complete" : "cut")));
+      });
+    });
+    expect(ended).toBe("cut");
+    await until(() => p.logs.length === 1);
+    expect(p.logs[0]).toMatchObject({ status: 200, aborted: true, input_tokens: 1_000_000 });
   });
   it("a reply the client reads to the end: never aborted, a duration, the same usage as always", async () => {
     const clock = { t: NOW * 1000 };
