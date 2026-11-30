@@ -48,6 +48,18 @@ describe("apiKeyChannel", () => {
     await expect(bad.usage(runId)).rejects.toThrow(MandatError);
   });
 
+  it("D-811: revoke и usage към проксито, което не отговаря, спират с ясна причина", async () => {
+    // a proxy that never answers: only the call's own signal ends the wait
+    const hang = ((_u: URL | string, init?: RequestInit) =>
+      new Promise<Response>((_r, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason as Error));
+      })) as typeof fetch;
+    const ch = apiKeyChannel({ label: "anthropic-key-main", model: "claude-sonnet-5-5", proxyAdminUrl: "http://x", secretPath, fetchImpl: hang, adminMs: 30 });
+    const runId = ulid();
+    await expect(ch.revokeTaskCredential(runId)).rejects.toMatchObject({ code: "E_PROXY_DOWN", message: expect.stringMatching(/did not answer/) as unknown });
+    await expect(ch.usage(runId)).rejects.toMatchObject({ code: "E_PROXY_DOWN", message: expect.stringMatching(/did not answer/) as unknown });
+  });
+
   it("cli_profile → E_CHANNEL_UNSUPPORTED", () => {
     const o = { proxyAdminUrl: "http://x", secretPath };
     expect(() => channelFor({ label: "x", kind: "cli_profile", model: "m" }, o)).toThrow(expect.objectContaining({ code: "E_CHANNEL_UNSUPPORTED" }));

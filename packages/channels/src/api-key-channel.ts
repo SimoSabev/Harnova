@@ -26,6 +26,9 @@ export const GEMINI_KEY_ROUTES: readonly GateRoute[] = [
   { id: "hello", method: "HEAD", match: { kind: "exact", path: "/api/hello" }, upstream: "local_ok" },
 ];
 
+/** D-811: an admin call is a local loopback request; 10 s is far above a healthy proxy */
+export const ADMIN_MS = 10_000;
+
 export function apiKeyChannel(o: {
   label: string;
   model: string;
@@ -37,8 +40,20 @@ export function apiKeyChannel(o: {
   secretPath: string;
   fetchImpl?: typeof fetch;
   now?: () => Date;
+  /** D-811: how long an admin call (revoke, usage) waits for the proxy */
+  adminMs?: number;
 }): Channel {
-  const f = o.fetchImpl ?? fetch;
+  const raw = o.fetchImpl ?? fetch;
+  const adminMs = o.adminMs ?? ADMIN_MS;
+  // D-811: an admin call to a proxy that stopped answering ends with its cause, not a hung run at its end
+  const f = async (url: URL, init: RequestInit, what: string): Promise<Response> => {
+    try {
+      return await raw(url, { ...init, signal: AbortSignal.timeout(adminMs) });
+    } catch (e) {
+      if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) throw new MandatError("E_PROXY_DOWN", `${what}: the proxy did not answer in ${Math.round(adminMs / 1000)} s`);
+      throw new MandatError("E_PROXY_DOWN", `${what}: the proxy is not reachable`);
+    }
+  };
   const secret = (): Buffer => readFileSync(o.secretPath);
   const auth = (): Record<string, string> => ({ authorization: `Bearer ${adminBearer(secret())}` });
   const provider = o.provider ?? "anthropic";
@@ -58,11 +73,11 @@ export function apiKeyChannel(o: {
         method: "POST",
         headers: { ...auth(), "content-type": "application/json" },
         body: JSON.stringify({ run_id: runId }),
-      });
+      }, "revoke");
       if (res.status !== 204) throw new MandatError("E_PROXY_DOWN", `revoke failed: HTTP ${res.status}`);
     },
     async usage(runId) {
-      const res = await f(new URL(`/admin/usage?run_id=${encodeURIComponent(runId)}`, o.proxyAdminUrl), { headers: auth() });
+      const res = await f(new URL(`/admin/usage?run_id=${encodeURIComponent(runId)}`, o.proxyAdminUrl), { headers: auth() }, "usage");
       if (res.status !== 200) throw new MandatError("E_PROXY_DOWN", `usage failed: HTTP ${res.status}`);
       return (await res.json()) as TaskUsage;
     },
