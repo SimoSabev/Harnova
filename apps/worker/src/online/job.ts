@@ -4,6 +4,7 @@ import type { PlanProblem, PlanUnit, Sha256, VerdictResult } from "@mandat/contr
 import { axesKey, criterionModules, markOwnApi, orderSharedModules, deriveProfile, failingCriteria, savedProfileName, jobMode, jobSplit, soloPlan, pilotSize, pilotUnits, scopedApi, sealPolicy, sealFor, sharedModuleProblems, siteTable, unitWaves, unitsToStart, validatePlan, validateSites } from "@mandat/core";
 import type { JobMode, SiteRow } from "@mandat/core";
 import { appendLedgerOnline } from "@mandat/ledger";
+import { failCause } from "@mandat/research";
 import type { SqlClient } from "@mandat/ledger";
 import type { ChatModelChoice, ChatRoute } from "./conversation-host.js";
 import { jsonObjects } from "./conversation.js";
@@ -78,12 +79,16 @@ export async function planJob(d: JobDeps, j: JobRow): Promise<"planned" | "parke
   let ordered = 0;
   let sites: SiteRow[] | null = null;
   let rounds = 0;
+  // D-811: the model's own cause when it failed (failCause: our words only), so the job does not park as "no answer"
+  let failed: string | null = null;
   for (; rounds < PLAN_ROUNDS && !units; rounds++) {
     let text: string;
     try {
-      text = (await choice.client.complete({ system: plannerSystem(mode, { migration }), user: plannerUser(spec, problems.slice(0, 50)), maxTokens: 4000, json: true })).text;
+      // D-811: 8000 like a conversation (D-810): a local model that thinks by default needs room for its plan after it
+      text = (await choice.client.complete({ system: plannerSystem(mode, { migration }), user: plannerUser(spec, problems.slice(0, 50)), maxTokens: 8000, json: true })).text;
     } catch (e) {
-      d.log?.(`[job] ${j.id}: planner failed: ${e instanceof Error ? e.message.slice(0, 200) : "error"}`);
+      failed = failCause(e);
+      d.log?.(`[job] ${j.id}: planner failed: ${failed}`);
       break;
     }
     const proposal = jsonObjects(text).map((o) => PlanProposal.safeParse(o)).filter((p) => p.success).pop();
@@ -112,6 +117,10 @@ export async function planJob(d: JobDeps, j: JobRow): Promise<"planned" | "parke
       }
     }
     if (problems.length === 0) units = proposed;
+  }
+  if (!units && failed !== null && rounds === 0) {
+    await park(d.db, j, `The planner's model did not answer: ${failed}. Start the job again, or pick another agent or model.`, { why: "planner_failed" });
+    return "parked";
   }
   if (!units) {
     await inTransaction(d.db, (tx) => tx.query("update public.jobs set plan_rounds = $2, problems = $3::jsonb where id = $1", [j.id, rounds, JSON.stringify(problems.slice(0, 100))]));

@@ -3,10 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { ADVISOR_SYSTEM, JOB_TEXT_MAX, OracleManifest, PLAYBOOK_SYSTEM, PLANNER_SYSTEM, PLAN_ROUNDS, SessionSeal, plannerSystem, Verdict, hashJcs, jcs, jobBranch, oracleHash, sha256Tag, specHash } from "@mandat/contract";
+import { ADVISOR_SYSTEM, JOB_TEXT_MAX, MandatError, OracleManifest, PLAYBOOK_SYSTEM, PLANNER_SYSTEM, PLAN_ROUNDS, SessionSeal, plannerSystem, Verdict, hashJcs, jcs, jobBranch, oracleHash, sha256Tag, specHash } from "@mandat/contract";
 import type { Spec } from "@mandat/contract";
 import { OWN_API_MARK } from "@mandat/core";
 import { fakeGitHub } from "@mandat/gate-github";
+import { STALLED } from "@mandat/research";
 import type { ModelClient } from "@mandat/research";
 import { buildFixture } from "../fixtures.js";
 import { repoRoot } from "../testing.js";
@@ -61,7 +62,7 @@ const patchFor = (name: string, body = name) => `diff --git a/${name} b/${name}\
 type Contract = { task_id: string; base_commit: string; text: string; attempt?: number; oracle_hash?: string };
 type Outcome = { result: "VERIFIED" | "FAILED" | "UNKNOWN"; evidence?: Ev[]; notes?: string; patch?: string; body?: string; reasons?: string[] };
 
-async function setup(o: { plans: string[]; outcome: (c: Contract, n: number) => Outcome; divisible?: "yes" | "no"; size?: "m" | "l"; solo?: boolean; during?: (n: number) => Promise<void>; files?: { path: string; data: Buffer }[]; api?: string[] }) {
+async function setup(o: { plans: string[]; fail?: Error; outcome: (c: Contract, n: number) => Outcome; divisible?: "yes" | "no"; size?: "m" | "l"; solo?: boolean; during?: (n: number) => Promise<void>; files?: { path: string; data: Buffer }[]; api?: string[] }) {
   const home = mkdtempSync(path.join(os.tmpdir(), "mandat-job-"));
   const fx = buildFixture({ repoRoot, mandatHome: home, force: false, name: "demo-shop" });
   const db = await pgliteDb();
@@ -87,6 +88,7 @@ async function setup(o: { plans: string[]; outcome: (c: Contract, n: number) => 
     complete: (r) => {
       asked.push(r.user);
       systems.push(r.system ?? "");
+      if (o.fail) return Promise.reject(o.fail);
       return Promise.resolve({ text: o.plans[Math.min(asked.length - 1, o.plans.length - 1)] ?? "", inputTokens: 1, outputTokens: 1, usd: 0 });
     },
   };
@@ -153,6 +155,18 @@ describe("the planner (D-535)", () => {
     const j = await s.job();
     expect(j.status).toBe("parked");
     expect(j.question).toContain("bad_schema");
+  });
+  it("D-811: the planner's model failed → the job parks with that cause, not as a plan with no problems", async () => {
+    const s = await setup({ plans: [], fail: new MandatError("E_RESEARCH_MODEL", STALLED), outcome: () => ({ result: "VERIFIED" }) });
+    expect((await jobTick(s.jd)).parked).toEqual(["j_t1"]);
+    expect(s.asked).toHaveLength(1);
+    const j = await s.job();
+    expect(j.question).toBe(`The planner's model did not answer: ${STALLED}. Start the job again, or pick another agent or model.`);
+    expect((await s.ledger("parked")).at(-1)).toMatchObject({ job: "j_t1", why: "planner_failed" });
+    const t = await setup({ plans: [], fail: new Error("the upstream echoed <the prompt>"), outcome: () => ({ result: "VERIFIED" }) });
+    await jobTick(t.jd);
+    expect((await t.job()).question).toContain("an unexpected error");
+    expect((await t.job()).question).not.toContain("prompt");
   });
 });
 
