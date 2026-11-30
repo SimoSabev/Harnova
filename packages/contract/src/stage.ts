@@ -63,7 +63,10 @@ export function gateFacts(gates: readonly StageGate[]): { passed: number; ran: n
 function checksLine(f: StageFeed): string {
   const { pass } = gateFacts(f.job?.gates ?? []);
   const parts: string[] = ["Ето ги."];
-  if (pass.has("D5.hidden")) parts.push(f.tests > 0 ? `Всички ${count(f.tests, "скрит тест", "скрити теста")} минават — тестове, които агентът не е виждал.` : "Скритите тестове минават — тестове, които агентът не е виждал.");
+  if (pass.has("D5.hidden")) {
+    const which = f.tests === 1 ? "Единственият скрит тест минава — тест, който агентът не е виждал." : f.tests > 1 ? `Всички ${f.tests} скрити теста минават — тестове, които агентът не е виждал.` : "Скритите тестове минават — тестове, които агентът не е виждал.";
+    parts.push(which);
+  }
   if (pass.has("D1.base_tests")) parts.push("Старите тестове на проекта също минават.");
   if (pass.has("D2.inventory")) parts.push("Нито един тест не е изтрит, прескочен или отслабен.");
   if (pass.has("D3.protected") || pass.has("D4.contract")) parts.push("Промяната е само там, където задачата позволява.");
@@ -108,6 +111,7 @@ export function stageLine(step: StageStep, d: StageData): string {
     case "approve":
       return d.live.job ? "Симо вече одобри плана, така че агентът работи." : "Пускането не е мое решение — решава човекът. Симо, натисни „Одобри и започни“.";
     case "working":
+      if (!d.live.job) return "Щом Симо одобри, агентът тръгва в заключен Docker пясъчник — без истинския ключ за модела и без свободен достъп до мрежата. Всичко, което прави, се вижда тук, на живо.";
       return "Агентът тръгна. Работи в заключен Docker пясъчник — без истинския ключ за модела и без свободен достъп до мрежата. Всичко, което прави, се вижда тук, на живо.";
     case "proven":
       return "Докато агентът пише, ще ви покажа най-важното: как изглежда доказан резултат. Това е задача, която Harnova провери по-рано днес.";

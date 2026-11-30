@@ -89,3 +89,18 @@ describe("the live job's state (D-807)", () => {
     expect(jobSealed(feed({ job: sealed("VERIFIED") }))).toBe(true);
   });
 });
+
+describe("lines that follow what really happened (D-807, stage dry run 30.11)", () => {
+  it("one hidden test is said in the singular", () => {
+    const one = line("checks", data({ done: feed({ tests: 1, job: sealed("VERIFIED") }) }));
+    expect(one).toContain("Единственият скрит тест минава");
+    expect(one).not.toMatch(/Всички 1/);
+  });
+
+  it("'the agent started' only when the live job exists; otherwise what happens once Simo approves", () => {
+    expect(line("working", data({ live: feed({ job: { status: "running", verdict: null, gates: [] } }) }))).toMatch(/^Агентът тръгна/);
+    const notYet = line("working", data({ live: feed() }));
+    expect(notYet).not.toMatch(/тръгна/);
+    expect(notYet).toMatch(/Симо/);
+  });
+});
