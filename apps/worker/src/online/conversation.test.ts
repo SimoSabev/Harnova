@@ -10,7 +10,7 @@ import { fakeModel } from "@mandat/research";
 import type { ModelClient, ModelRequest, RouterChannel } from "@mandat/research";
 import { pgliteDb } from "./pglite-db.test-helper.js";
 import { DEMO_OWNER_ID, DEMO_ORG_ID, DEMO_REPO_ID, seedMinimal } from "./seed.js";
-import { CHAT_SYSTEM, HARNOVA_GLOSSARY, MAX_STEPS, PROJECT_SYSTEM, answerTurn, checkAxes, checkSpec, claimConversation, loadTurns, parseReply, processConversation, readReply, reapStaleConversations, runConversationOnce } from "./conversation.js";
+import { CHAT_SYSTEM, HARNOVA_GLOSSARY, MAX_STEPS, PROJECT_SYSTEM, answerTurn, checkAxes, checkSpec, claimConversation, conversationLoop, loadTurns, parseReply, processConversation, readReply, reapStaleConversations, runConversationOnce } from "./conversation.js";
 import { unavailableReader } from "./repo-tools.js";
 import type { RepoReader } from "./repo-tools.js";
 import type { ChatDeps, NewTurn } from "./conversation.js";
@@ -652,5 +652,57 @@ describe("the last step of an answer (live test 20.11, demo 4.12)", () => {
     expect(asked).toHaveLength(MAX_STEPS);
     expect(asked.at(-1)).toContain("This is the last step of this answer");
     expect(asked.slice(0, -1).some((u) => u.includes("This is the last step"))).toBe(false);
+  });
+});
+
+describe("D-811: several conversations at once, one at a time per agent", () => {
+  let db: Awaited<ReturnType<typeof pgliteDb>>;
+  beforeAll(async () => {
+    db = await pgliteDb();
+    await seedMinimal(db, { remoteUrl: "file:///tmp/x.git" });
+  });
+  afterAll(() => db.end());
+  const open = async (id: string, agent: string) => {
+    await db.query("insert into public.conversations (id, org_id, repo_id, created_by, agent, model, budget_usd, expires_at) values ($1, $2::uuid, $3::uuid, $4::uuid, $5, 'm-1', 0.5, now() + interval '2 hours')", [id, DEMO_ORG_ID, DEMO_REPO_ID, DEMO_OWNER_ID, agent]);
+    await db.query("insert into public.conversation_turns (org_id, conversation_id, seq, kind, data) values ($1::uuid, $2, 0, 'human', $3::jsonb)", [DEMO_ORG_ID, id, JSON.stringify({ text: "hi" })]);
+  };
+  const status = async (id: string) => (await db.query<{ status: string }>("select status from public.conversations where id = $1", [id])).rows[0]?.status;
+
+  it("a slow answer on one agent does not hold the answer on another; the same agent is never answered twice at once", async () => {
+    await open("c_slow", "claude+local-qwen");
+    await open("c_slow2", "claude+local-qwen");
+    await open("c_fast", "claude");
+    let release: () => void = () => undefined;
+    const slowGate = new Promise<void>((r) => (release = r));
+    const order: string[] = [];
+    let slowAtOnce = 0;
+    let slowMax = 0;
+    const slow: ModelClient = {
+      channel: ch,
+      complete: async () => {
+        slowMax = Math.max(slowMax, ++slowAtOnce);
+        order.push("slow:start");
+        await slowGate;
+        slowAtOnce--;
+        return { text: say({ say: "slow", call: null }), inputTokens: 1, outputTokens: 1, usd: 0 };
+      },
+    };
+    // the fast answer releases the slow one: answered one after the other, this would wait forever
+    const fast = fakeModel(ch, () => (order.push("fast"), release(), say({ say: "fast", call: null })));
+    const deps: ChatDeps = { db, modelFor: (r) => ({ ok: true, client: r.agent === "claude" ? fast : slow }) };
+    await conversationLoop(deps, { once: true, pollMs: 10, parallel: 3 });
+    expect([...order].sort()).toEqual(["fast", "slow:start"]);
+    expect(await status("c_fast")).toBe("idle");
+    expect(await status("c_slow")).toBe("idle");
+    // the second conversation of the busy agent waited for the next round, never beside the first
+    expect(slowMax).toBe(1);
+    expect(await status("c_slow2")).toBe("queued");
+    await conversationLoop(deps, { once: true, pollMs: 10, parallel: 3 });
+    expect(await status("c_slow2")).toBe("idle");
+  });
+  it("a claim skips the agents that are busy", async () => {
+    await open("c_a", "codex");
+    expect(await claimConversation(db, ["codex"])).toBeNull();
+    expect((await claimConversation(db, []))?.id).toBe("c_a");
   });
 });

@@ -425,11 +425,13 @@ interface ConvRow { id: string; org: string; repo: string | null; remote: string
 
 export const defaultReader = (remoteUrl: string | null): RepoReader => (remoteUrl ? mirrorReader(remoteUrl) : null) ?? unavailableReader;
 
-export async function claimConversation(db: SqlClient): Promise<ConvRow | null> {
+/** D-811: `busy` = the agents this worker is answering now; their next conversation waits (one model, one answer) */
+export async function claimConversation(db: SqlClient, busy: readonly string[] = []): Promise<ConvRow | null> {
   const r = await db.query<ConvRow>(
     `update public.conversations c set status = 'running', heartbeat_at = now(), error = null
-      where c.id = (select x.id from public.conversations x where x.status = 'queued' and x.phase = 'conversation' order by x.updated_at limit 1 for update skip locked)
+      where c.id = (select x.id from public.conversations x where x.status = 'queued' and x.phase = 'conversation' and x.agent <> all($1::text[]) order by x.updated_at limit 1 for update skip locked)
       returning c.id, c.org_id::text as org, c.repo_id::text as repo, (select r.remote_url from public.repos r where r.id = c.repo_id) as remote, c.created_by::text as user, c.agent, c.model, c.budget_usd::float8 as budget, c.usd::float8 as usd, (extract(epoch from c.expires_at) * 1000)::float8 as expires, c.purpose`,
+    [[...busy]],
   );
   return r.rows[0] ?? null;
 }
@@ -601,15 +603,38 @@ export async function reapStaleConversations(db: SqlClient): Promise<string[]> {
   return r.rows.map((x) => x.id);
 }
 
-/** the worker's conversation side: one at a time, a short poll so a greeting is answered fast */
-export async function conversationLoop(d: ChatDeps, o: { once: boolean; pollMs: number; signal?: AbortSignal }): Promise<void> {
+/** D-811: conversations answered at once by one worker (each agent one at a time) */
+export const CHAT_PARALLEL = 3;
+
+/** the worker's conversation side: a short poll so a greeting is answered fast.
+ * D-811 (audit 30.11.2026): up to `parallel` conversations at once, one per agent — a slow local model (minutes per
+ * answer) no longer holds a greeting on an API key; one agent is never asked twice at once, because a local server has
+ * one slot (the second call would queue behind the first and could reach the silence watchdog) and a subscription is one
+ * account. `once`: one round — claim what can start, wait for those answers. */
+export async function conversationLoop(d: ChatDeps, o: { once: boolean; pollMs: number; signal?: AbortSignal; parallel?: number }): Promise<void> {
   await reapStaleConversations(d.db).catch(() => []);
+  const max = Math.max(1, Math.floor(o.parallel ?? CHAT_PARALLEL));
+  const busy = new Map<string, Promise<void>>();
   for (;;) {
-    const id = await runConversationOnce(d).catch(() => null);
+    let started = 0;
+    while (busy.size < max) {
+      const c = await claimConversation(d.db, [...busy.keys()]).catch(() => null);
+      if (!c) break;
+      started++;
+      const agent = c.agent;
+      busy.set(agent, processConversation(d, c).then(() => undefined, () => undefined).finally(() => busy.delete(agent)));
+    }
     // D-731: with no conversation waiting, a ready oracle's second reader (the person is waiting at gate 1)
-    const read = id ? null : await runOracleReviewOnce(d).catch(() => null);
-    if (o.once || o.signal?.aborted) return;
-    if (!id && !read) await new Promise((r) => setTimeout(r, o.pollMs));
-    if (o.signal?.aborted) return;
+    const read = started > 0 ? null : await runOracleReviewOnce(d).catch(() => null);
+    if (o.once || o.signal?.aborted) {
+      await Promise.all(busy.values());
+      return;
+    }
+    // nothing new: wait for the poll, or for an answer to end (its agent may have more waiting)
+    if (started === 0 && !read) await Promise.race([new Promise((r) => setTimeout(r, o.pollMs)), ...busy.values()]);
+    if (o.signal?.aborted) {
+      await Promise.all(busy.values());
+      return;
+    }
   }
 }
