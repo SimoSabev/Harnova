@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { NOVA_DEMO_CUE, novaDemoBrief } from "@mandat/contract";
-import type { StageFeed } from "@mandat/contract";
+import { NOVA_STAGE_CONTEXT_BG, NOVA_STAGE_FIRST_MESSAGE_BG, STAGE_GO_AHEAD_BG, TOUR_APPROVE_BY_PERSON, TOUR_DEFAULT_PROMPT, TOUR_FILLERS, TOUR_RESEARCH_QUESTION, TOUR_STEPS, jobSealed, jobStarted, sayTimeoutMs, stageCue, tourLine } from "@mandat/contract";
+import type { StageFeed, TourStep } from "@mandat/contract";
 import { useT } from "../i18n/client";
 import type { Key } from "../i18n/t";
 import { desktopBridge } from "../lib/client/desktop";
@@ -11,6 +11,8 @@ import { CLAP_START, clapStep } from "../lib/stage-clap";
 import type { ClapState } from "../lib/stage-clap";
 import { fillNotes, keepDone, needsCopy, stageFeedOf, stagePreflight } from "../lib/stage";
 import { postJson } from "../lib/client/api";
+import { domUi } from "../lib/voice-dom";
+import { promptField } from "../lib/voice-controls";
 import type { NovaStep } from "../lib/nova-start";
 import type { ConversationFeed } from "../lib/conversation-types";
 import { btn, input, label } from "./ui";
@@ -26,12 +28,21 @@ import { btn, input, label } from "./ui";
 /** D-813: onStuck — her start passed its limit at this step; the stage goes on with the browser's voice and says why */
 export interface StageHooks { onMode(m: "speaking" | "listening"): void; onHeard(text: string): void; onEnd(): void; onStuck?(step: NovaStep): void }
 export interface StageSession { say(cue: string): void; mute(on: boolean): void; end(): Promise<void> }
-export interface NovaStageApi { start(h: StageHooks, demo?: { brief: string; cue: string }): Promise<StageSession | null>; caption(text: string): void; idle(): void }
+export interface NovaStageApi { start(h: StageHooks, context?: string): Promise<StageSession | null>; caption(text: string): void; idle(): void }
 
 // D-816: template — the demo task each run copies (its spec and oracle); done is optional (one task on stage); autoArm —
 // the stage prepares and arms itself when Harnova opens, so a clap is all that is left
-interface Settings { live: string; done: string; task: string; project: string; wait: number; template: string; autoArm: boolean }
-const EMPTY: Settings = { live: "", done: "", task: "", project: "", wait: 60, template: "", autoArm: false };
+// D-819: autoStart — the stage presses "Approve and start" on the prepared demo task itself (Simo armed it for that)
+interface Settings { live: string; done: string; task: string; project: string; wait: number; template: string; autoArm: boolean; autoStart: boolean }
+const EMPTY: Settings = { live: "", done: "", task: "", project: "", wait: 60, template: "", autoArm: false, autoStart: true };
+const GREETING_WAIT_MS = 15_000;
+const NAV_WAIT_MS = 8000;
+const SETTLE_MS = 600;
+const FOCUS_WAIT_MS = 3000;
+const TURN_WAIT_MS = 45_000;
+const START_WAIT_MS = 60_000;
+const FILLER_EVERY_MS = 20_000;
+const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 const STORE = "harnova.stage";
 const CID = /^c_[a-z0-9_]{1,40}$/;
 const FRAME_MS = 10;
@@ -165,33 +176,213 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     mic.current = null;
   };
 
-  // ---------- D-817: demo mode ----------
-  // The clap wakes the same Nova as "Talk to Nova": her ElevenLabs voice with the person's own key (Settings → Voice; there
-  // is no other voice) and her tools. The live task opens on the screen; she gets the demo plan (novaDemoBrief, from the
-  // prepared task's numbers) as context and a cue to greet Simo; from then on she leads, by voice and with her tools — the
-  // approval stays Simo's. Full screen comes only after her start (a macOS microphone prompt is never hidden, D-813). If
-  // she cannot start, the reason stays on the screen. Esc ends her.
+  // ---------- D-819: the tour ----------
+  // The clap wakes the same Nova as "Talk to Nova" (her voice, the person's key; there is no other voice). She gets the
+  // stage's rules as context (lines word for word, no tools during the tour), greets Simo, answers his go-ahead, and from
+  // then on the app shows Harnova quickly: it opens each screen, blurs the page around the module it outlines, types and
+  // presses like a person, and hands her one short line at a time; the next step comes as soon as she has said it.
+  // With autoStart the app presses "Approve and start" on the prepared demo task itself. Esc ends her.
   const session = useRef<StageSession | null>(null);
+  const ctl = useRef({ aborted: false, starts: 0, ends: 0, heard: false, skip: null as null | (() => void) });
+  const [mark, setMark] = useState<string | null>(null);
+  const [box, setBox] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const end = useCallback(() => {
+    ctl.current.aborted = true;
+    ctl.current.skip?.();
     void session.current?.end();
     session.current = null;
+    setMark(null);
     setRunning(false);
     setArmed("off");
     woken.current = false;
   }, []);
+
+  const target = (name: string): HTMLElement | null =>
+    name.startsWith("css:") ? document.querySelector<HTMLElement>(name.slice(4)) : Array.from(document.querySelectorAll<HTMLElement>(`[data-stage="${name}"]`)).at(-1) ?? null;
+
+  /** she says the line in her own voice; done when she has finished it (or its time is up) */
+  const say = useCallback(async (line: string): Promise<void> => {
+    const c = ctl.current;
+    const s0 = session.current;
+    if (c.aborted || !s0 || !line.trim()) return;
+    const before = c.ends;
+    const started = c.starts;
+    s0.say(stageCue(line));
+    const until = Date.now() + sayTimeoutMs(line);
+    const hard = until + 15_000;
+    while (!c.aborted) {
+      const speaking = c.starts > started && c.ends === before;
+      if (c.ends > before || Date.now() > hard || (Date.now() > until && !speaking)) break;
+      await sleep(100);
+    }
+  }, []);
+
+  const waitFor = useCallback(async (cond: () => boolean | Promise<boolean>, ms: number, every = 150): Promise<boolean> => {
+    const c = ctl.current;
+    const until = Date.now() + ms;
+    while (!c.aborted && Date.now() < until) {
+      if (await cond()) return true;
+      await sleep(every);
+    }
+    return false;
+  }, []);
+
+  const focus = useCallback(async (name: string | null): Promise<HTMLElement | null> => {
+    setMark(null);
+    if (!name) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return null;
+    }
+    let el: HTMLElement | null = null;
+    await waitFor(() => (el = target(name)) !== null, FOCUS_WAIT_MS, 100);
+    const found = el as HTMLElement | null;
+    if (!found) return null;
+    if (found instanceof HTMLDetailsElement) found.open = true;
+    found.scrollIntoView({ behavior: "smooth", block: "center" });
+    setMark(name);
+    return found;
+  }, [waitFor]);
+
+  useEffect(() => {
+    if (!mark) {
+      setBox(null);
+      return;
+    }
+    const follow = () => {
+      const r = target(mark)?.getBoundingClientRect();
+      setBox(r && r.width > 0 ? { top: r.top, left: r.left, width: r.width, height: r.height } : null);
+    };
+    follow();
+    const id = window.setInterval(follow, 100);
+    return () => window.clearInterval(id);
+  }, [mark]);
+
+  const typeInto = async (el: HTMLElement | null, text: string): Promise<void> => {
+    const ui = domUi();
+    const controls = ui.scan();
+    const id = el?.dataset.voiceId ?? (el ? controls.find((x) => x.id === el.dataset.voiceId)?.id : undefined) ?? promptField(controls);
+    if (id) await ui.type(id, text, "replace");
+  };
+
   const run = useCallback(async (st: Settings) => {
+    const c = ctl.current;
+    Object.assign(c, { aborted: false, starts: 0, ends: 0, heard: false, skip: null });
     setRunning(true);
     setStuck(null);
     setFailed(false);
-    const id = st.live.trim();
-    const live = await readFeed(id);
-    if (CID.test(id)) router.push(`/?chat=${id}`);
-    const brief = novaDemoBrief({ task: st.task, project: st.project, criteria: live?.criteria ?? 0, tests: live?.tests ?? 0, waitSec: st.wait });
-    const s = await nova.start({ onMode: () => undefined, onHeard: () => undefined, onEnd: end, onStuck: (step) => setStuck(step) }, { brief, cue: NOVA_DEMO_CUE });
+    let mode: "speaking" | "listening" = "listening";
+    const s0 = await nova.start({
+      onMode: (m) => {
+        if (mode === "speaking" && m === "listening") c.ends += 1;
+        if (mode === "listening" && m === "speaking") c.starts += 1;
+        mode = m;
+      },
+      onHeard: () => {
+        c.heard = true;
+      },
+      onEnd: end,
+      onStuck: (step) => setStuck(step),
+    }, NOVA_STAGE_CONTEXT_BG);
     void desktopBridge()?.call("stageFront", {});
-    session.current = s;
-    if (!s) setFailed(true);
-  }, [end, nova, router]);
+    session.current = s0;
+    if (!s0) {
+      setFailed(true);
+      return;
+    }
+    router.push("/home");
+    // 1–2: her greeting, Simo's answer, her go-ahead; then her microphone is muted so the hall cannot cut her off
+    await waitFor(() => c.ends > 0, 8000);
+    await say(NOVA_STAGE_FIRST_MESSAGE_BG);
+    await waitFor(() => c.heard, GREETING_WAIT_MS);
+    await say(STAGE_GO_AHEAD_BG);
+    s0.mute(true);
+
+    let path = "/home";
+    let newChat: string | null = null;
+    let fillers = 0;
+    const where = () => `${window.location.pathname}${window.location.search}`;
+    const go = async (to: string) => {
+      if (to === path) return;
+      router.push(to);
+      path = to;
+      await waitFor(() => where() === to, NAV_WAIT_MS, 80);
+      await sleep(SETTLE_MS);
+    };
+    const liveId = st.live.trim();
+    const pathOf = (step: TourStep): string | null => (step.path === "live" ? (CID.test(liveId) ? `/?chat=${liveId}` : null) : step.path === "new_chat" ? (newChat ? `/?chat=${newChat}` : null) : step.path);
+
+    for (const step of TOUR_STEPS) {
+      if (c.aborted) break;
+      const to = pathOf(step);
+      if (to === null) continue;
+      await go(to);
+      const live = step.path === "live" ? await readFeed(liveId) : null;
+      if (step.needs === "sealed" && !(live && jobSealed(live))) continue;
+      if (step.id === "questions" && !target("questions")) continue;
+      const el = await focus(step.focus);
+      const data = { task: st.task, project: st.project, live: live ?? { criteria: 0, tests: 0, job: null }, done: { criteria: 0, tests: 0, job: null } };
+      if (step.action === "approve") {
+        if (live && jobStarted(live)) {
+          await say(tourLine(step, data));
+        } else if (st.autoStart && el instanceof HTMLButtonElement && !el.disabled) {
+          await say(tourLine(step, data));
+          el.click();
+        } else {
+          await say(TOUR_APPROVE_BY_PERSON);
+        }
+        await waitFor(async () => {
+          const f = await readFeed(liveId);
+          return f !== null && jobStarted(f);
+        }, START_WAIT_MS, 1500);
+        continue;
+      }
+      if (step.action === "type_prompt") {
+        await Promise.all([say(tourLine(step, data)), typeInto(el?.querySelector<HTMLElement>("textarea") ?? null, st.task.trim() || TOUR_DEFAULT_PROMPT)]);
+        continue;
+      }
+      if (step.action === "type_research") {
+        await Promise.all([say(tourLine(step, data)), typeInto(el, TOUR_RESEARCH_QUESTION)]);
+        continue;
+      }
+      if (step.action === "send") {
+        await say(tourLine(step, data));
+        if (el instanceof HTMLButtonElement && !el.disabled) el.click();
+        await waitFor(() => /[?&]chat=c_/.test(window.location.search), 10_000, 100);
+        newChat = new URLSearchParams(window.location.search).get("chat");
+        path = where();
+        continue;
+      }
+      if (step.action === "wait_turn") {
+        await say(tourLine(step, data));
+        await waitFor(() => target("questions") !== null, TURN_WAIT_MS, 500);
+        continue;
+      }
+      if (step.action === "wait_sealed") {
+        await say(tourLine(step, data));
+        let next = Date.now() + FILLER_EVERY_MS;
+        await waitFor(async () => {
+          const f = await readFeed(liveId);
+          if (f && jobSealed(f)) return true;
+          if (Date.now() > next && fillers < TOUR_FILLERS.length) {
+            await say(TOUR_FILLERS[fillers] ?? "");
+            fillers += 1;
+            next = Date.now() + FILLER_EVERY_MS;
+          }
+          return false;
+        }, st.wait * 1000, 2000);
+        const f = await readFeed(liveId);
+        if (!(f && jobSealed(f))) await say(tourLine({ id: "verdict", path: "live", focus: null }, { ...data, live: f ?? data.live }));
+        continue;
+      }
+      await say(tourLine(step, data));
+    }
+    setMark(null);
+    // the tour is over: Nova stays, as herself, for Simo's questions; Esc ends her
+    s0.mute(false);
+    setRunning(false);
+    setArmed("off");
+    woken.current = false;
+  }, [end, focus, nova, router, say, waitFor]);
 
   const wake = useCallback(() => {
     if (woken.current) return;
@@ -275,13 +466,28 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
 
   useEffect(() => () => stopMic(), []);
 
+  // D-819: the module she talks about is outlined; the rest of the page is blurred and dimmed
+  const spot = running && box ? (
+    <>
+      {[
+        { top: 0, left: 0, width: "100vw", height: Math.max(0, box.top - 8) },
+        { top: box.top + box.height + 8, left: 0, width: "100vw", height: `calc(100vh - ${box.top + box.height + 8}px)` },
+        { top: Math.max(0, box.top - 8), left: 0, width: Math.max(0, box.left - 8), height: box.height + 16 },
+        { top: Math.max(0, box.top - 8), left: box.left + box.width + 8, width: `calc(100vw - ${box.left + box.width + 8}px)`, height: box.height + 16 },
+      ].map((r, k) => <div key={k} aria-hidden="true" className="pointer-events-none fixed z-40 bg-black/35 backdrop-blur-[3px] transition-all duration-300" style={r} />)}
+      <div aria-hidden="true" className="clamp stage-spot pointer-events-none fixed z-40 rounded-[14px] ring-2 ring-accent transition-all duration-300" style={{ top: box.top - 8, left: box.left - 8, width: box.width + 16, height: box.height + 16 }} />
+    </>
+  ) : null;
   if (running) {
     return (
-      <p className="pointer-events-none fixed bottom-2 left-3 z-50 text-[11px] text-faint">
-        {t("stage.running")}
-        {stuck && <span className="text-warn"> · {t(`voice.err.stuck.${stuck}`)}</span>}
-        {failed && !stuck && <span className="text-warn"> · {t("stage.novaFailed")}</span>}
-      </p>
+      <>
+        {spot}
+        <p className="pointer-events-none fixed bottom-2 left-3 z-50 text-[11px] text-faint">
+          {t("stage.running")}
+          {stuck && <span className="text-warn"> · {t(`voice.err.stuck.${stuck}`)}</span>}
+          {failed && !stuck && <span className="text-warn"> · {t("stage.novaFailed")}</span>}
+        </p>
+      </>
     );
   }
   if (!open) {
@@ -322,6 +528,10 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       <label className="flex items-center gap-2 text-xs">
         <input type="checkbox" checked={s.autoArm} onChange={(e) => update({ autoArm: e.target.checked })} />
         {t("stage.autoArm")}
+      </label>
+      <label className="flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={s.autoStart} onChange={(e) => update({ autoStart: e.target.checked })} />
+        {t("stage.autoStart")}
       </label>
       {notes.length > 0 && <ul className="space-y-0.5 text-xs text-mute">{notes.map((k) => <li key={k}>{t(k)}</li>)}</ul>}
       {problems && (problems.length === 0 ? <p className="text-ok">{t("stage.ready")}</p> : <ul className="list-disc space-y-0.5 pl-5 text-warn">{problems.map((k) => <li key={k}>{t(k)}</li>)}</ul>)}

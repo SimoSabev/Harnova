@@ -86,14 +86,14 @@ export function HomeDashboard({ home, agent, model }: { home: HomeView; /** the 
         </Link>
       </header>
       {error && <p role="alert" className="text-sm text-bad">{error}</p>}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div data-stage="home-tiles" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {tile({ n: counts.waiting, label: t("home.tile.waiting"), sub: share(counts.waiting), tone: "text-warn", bar: "bg-warn", shape: "sig-diamond", href: waiting[0]?.href ?? null, fill: pct(counts.waiting) })}
         {tile({ n: counts.running, label: t("home.tile.running"), sub: share(counts.running), tone: "text-info", bar: "bg-info", shape: "rounded-full", href: firstRunning, fill: pct(counts.running) })}
         {tile({ n: counts.done, label: t("home.tile.done"), sub: share(counts.done), tone: "text-ok", bar: "bg-ok", shape: "rounded-full", href: null, fill: pct(counts.done) })}
         {tile({ n: home.stats.projects, label: t("home.tile.projects"), sub: home.stats.noBrief > 0 ? t("home.tile.noBrief", { n: home.stats.noBrief }) : t("home.tile.allBriefs"), tone: "text-ink", bar: home.stats.noBrief > 0 ? "bg-warn" : "bg-accent", shape: "rounded-[3px]", href: "/harness", fill: home.stats.projects > 0 ? Math.round(((home.stats.projects - home.stats.noBrief) / home.stats.projects) * 100) : 0 })}
       </div>
       {(review || interviews.length > 0) && (
-        <section aria-label={t("home.next")} className="flex flex-wrap items-center gap-3 rounded-[14px] border border-warn/40 bg-warn-soft px-4 py-3">
+        <section aria-label={t("home.next")} data-stage="home-next" className="flex flex-wrap items-center gap-3 rounded-[14px] border border-warn/40 bg-warn-soft px-4 py-3">
           <Hex tone="amber" className="size-3" />
           <p className="min-w-0 flex-1 text-sm"><span className="font-medium text-warn">{t("home.next")}</span></p>
           {review?.kind === "link" && <Link href={review.href} className={`${btn.primary} rounded-full py-1.5`}>{t(review.label.key, review.label.params)}</Link>}

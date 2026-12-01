@@ -153,8 +153,8 @@ export function VoiceButton() {
 
   // D-807: what the stage may do with Nova — start her on stage, hand her lines, mute her microphone, show a caption
   const stageApi: NovaStageApi = {
-    // D-817: the same Nova as "Talk to Nova" — no override; demo mode is the plan as context and a cue to begin
-    start: async (hooks, demo): Promise<StageSession | null> => {
+    // D-817 / D-819: the same Nova as "Talk to Nova" — no override; on stage the stage's rules come as context
+    start: async (hooks, context): Promise<StageSession | null> => {
       await stop();
       // D-813: past NOVA_START_MS the stage goes on without her voice, and says at which step she was stuck
       const r = await startWithin((step) => start(hooks, step), NOVA_START_MS);
@@ -166,10 +166,7 @@ export function VoiceButton() {
       }
       const s = r.value;
       if (!s) return null;
-      if (demo) {
-        s.sendContextualUpdate(demo.brief);
-        s.sendUserMessage(demo.cue);
-      }
+      if (context) s.sendContextualUpdate(context);
       return { say: (cue) => s.sendUserMessage(cue), mute: (on) => s.setMicMuted(on), end: () => stop() };
     },
     caption: (text) => send({ type: "said", text }),

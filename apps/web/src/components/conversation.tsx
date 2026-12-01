@@ -337,7 +337,7 @@ function Turn({ turn, t, a }: { turn: ChatTurn; t: T; a: SpecActions }) {
       <p className="text-[11px] font-medium text-mute">{t("chat.assistant")}</p>
       {turn.unreadable ? <p className="text-sm text-warn">{t("chat.unreadable")}</p> : turn.text.trim() !== "" && <Markdown src={turn.text} className="text-[15px]" />}
       {turn.questions.length > 0 && (
-        <ol aria-label={t("chat.questions")} className="list-decimal space-y-1 pl-5 text-[15px]">
+        <ol aria-label={t("chat.questions")} data-stage="questions" className="list-decimal space-y-1 pl-5 text-[15px]">
           {turn.questions.map((q) => <li key={q}>{q}</li>)}
         </ol>
       )}
@@ -413,12 +413,14 @@ export function ChatThread({ chat, onRetry, onNew, busy, canApprove = false, onA
     <div className="relative min-h-0 flex-1 space-y-4 overflow-y-auto pb-16 pt-5 pr-1 max-lg:overflow-y-visible" aria-live="polite" aria-relevant="additions">
       {/* D-599: the path of the task (the strap), above the conversation; not for the interview of a whole project */}
       {chat.row.purpose === "task" && (
-        <div className="relative z-10 -mt-5 border-b border-line bg-canvas pb-3 pt-5 lg:sticky lg:-top-5">
+        <div data-stage="path" className="relative z-10 -mt-5 border-b border-line bg-canvas pb-3 pt-5 lg:sticky lg:-top-5">
           <TaskPath stops={pathOf({ conversation: chat.row, turns: chat.turns, oracle_required: chat.oracleRequired ?? false, oracle: chat.oracle ?? null, job: chat.job ?? null })} t={t} />
           <Runner agent={chat.row.agent} model={chat.row.model} t={t} />
         </div>
       )}
-      {chat.turns.map((x) => <Turn key={x.seq} turn={x} t={t} a={{ row: chat.row, canApprove, busy, onApprove }} />)}
+      {/* D-819: the stage outlines the start of the interview */}
+      <div data-stage="interview" className="space-y-4">{chat.turns.slice(0, 2).map((x) => <Turn key={x.seq} turn={x} t={t} a={{ row: chat.row, canApprove, busy, onApprove }} />)}</div>
+      {chat.turns.slice(2).map((x) => <Turn key={x.seq} turn={x} t={t} a={{ row: chat.row, canApprove, busy, onApprove }} />)}
       {chat.row.approved_spec_hash !== null && chat.oracleRequired && <OracleCard oracle={chat.oracle ?? null} criteria={approvedCriteria(chat)} t={t} a={{ canApprove, busy, onBuild: onBuildOracle, onApprove: onApproveOracle, jobParked: chat.job?.status === "parked", jobDecided: chat.job !== undefined && chat.job !== null && ["sealed", "approved", "delivered"].includes(chat.job.status) }} />}
       {chat.job && <JobCard job={chat.job} t={t} conversation={chat.row.id} a={{ canApprove, busy, onApprove: onApproveJob, brought, localApproval, ...(onBring ? { onBring } : {}), ...(onRecheckJob ? { onRecheck: onRecheckJob } : {}) }} />}
       {isAnswering(chat.row.status) && (
