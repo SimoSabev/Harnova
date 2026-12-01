@@ -16,7 +16,7 @@ import { LONG_QUIET_MS, VOICE_IDLE, QUIET_MS, lineState, markOf, quietFor, voice
 import type { LineMark, LineState, VoiceTrack } from "../lib/stage-say";
 import { scrollBlock, settled } from "../lib/stage-spot";
 import type { Box } from "../lib/stage-spot";
-import { stageTestLog } from "../lib/stage-fake-nova";
+import { fakeNovaWanted, safeSession, stageTestLog } from "../lib/stage-fake-nova";
 import { StageSpot } from "./stage-spot";
 import type { NovaStep } from "../lib/nova-start";
 import type { ConversationFeed } from "../lib/conversation-types";
@@ -63,8 +63,8 @@ const ACTIVITY_QUIET_MS = 1500;
 const ACTIVITY_AFTER_LINE_MS = 3000;
 
 /** D-820: one run of the tour — its voice track, Simo's answer, whether a line is out and how the last one ended */
-interface Run { aborted: boolean; track: VoiceTrack; heard: LineMark | null; pending: boolean; lastDone: boolean; lineEnd: number }
-const newRun = (): Run => ({ aborted: false, track: VOICE_IDLE, heard: null, pending: false, lastDone: false, lineEnd: 0 });
+interface Run { aborted: boolean; track: VoiceTrack; heard: LineMark | null; pending: boolean; lastDone: boolean; lineEnd: number; touring: boolean }
+const newRun = (): Run => ({ aborted: false, track: VOICE_IDLE, heard: null, pending: false, lastDone: false, lineEnd: 0, touring: false });
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 const STORE = "harnova.stage";
 const CID = /^c_[a-z0-9_]{1,40}$/;
@@ -215,9 +215,15 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
   const session = useRef<StageSession | null>(null);
   // D-820: one control object per run — a late answer of an old run (its start, its session's end) never touches a new one
   const ctl = useRef<Run>(newRun());
-  const [mark, setMark] = useState<string | null>(null);
+  const [mark, setMarkNow] = useState<string | null>(null);
+  const setMark = setMarkNow;
   const [onAir, setOnAir] = useState(false);
   const [fake, setFake] = useState(false);
+  // D-820: the silent test Nova is said in the panel before anyone arms (a rehearsal's ?nova=fake stays for the tab)
+  const [fakeWanted, setFakeWanted] = useState(false);
+  useEffect(() => {
+    if (open) setFakeWanted(fakeNovaWanted(window.location.search, safeSession()));
+  }, [open]);
   const end = useCallback(() => {
     ctl.current.aborted = true;
     const s0 = session.current;
@@ -255,10 +261,15 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     const s0 = session.current;
     if (c.aborted || !s0 || !line.trim()) return "aborted";
     const gap = c.lastDone ? QUIET_MS : LONG_QUIET_MS;
-    await waitFor(c, () => quietFor(c.track, Date.now()) >= gap, IDLE_WAIT_MS, 60);
-    if (c.aborted) return "aborted";
-    const m = markOf(c.track, Date.now());
     c.pending = true;
+    const quiet = await waitFor(c, () => quietFor(c.track, Date.now()) >= gap, IDLE_WAIT_MS, 60);
+    // still talking after the limit (her own long answer): the line is left out rather than said over her
+    if (c.aborted || (!quiet && c.track.mode === "speaking")) {
+      c.pending = false;
+      c.lastDone = false;
+      return "aborted";
+    }
+    const m = markOf(c.track, Date.now());
     s0.say(stageCue(line));
     let st: LineState = "wait";
     while (!c.aborted && (st = lineState(c.track, m, line, Date.now())) === "wait") await sleep(60);
@@ -270,6 +281,10 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
 
   /** the module is outlined and scrolled smoothly into view; done when it stands still */
   const focus = useCallback(async (c: Run, name: string | null): Promise<HTMLElement | null> => {
+    // an old run (ended while it waited) never touches the outline of a new one
+    const setMark = (v: string | null) => {
+      if (ctl.current === c) setMarkNow(v);
+    };
     if (!name) {
       setMark(null);
       return null;
@@ -302,7 +317,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     const id = window.setInterval(() => {
       const c = ctl.current;
       const now = Date.now();
-      if (!c.pending && now - c.lineEnd > ACTIVITY_AFTER_LINE_MS && quietFor(c.track, now) >= ACTIVITY_QUIET_MS) session.current?.activity();
+      if (c.touring && !c.pending && now - c.lineEnd > ACTIVITY_AFTER_LINE_MS && quietFor(c.track, now) >= ACTIVITY_QUIET_MS) session.current?.activity();
     }, ACTIVITY_EVERY_MS);
     return () => window.clearInterval(id);
   }, [running]);
@@ -361,6 +376,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     }
     if (c.aborted) return;
     s0.mute(true);
+    c.touring = true;
 
     let path = "/home";
     let newChat: string | null = null;
@@ -368,7 +384,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     const where = () => `${window.location.pathname}${window.location.search}`;
     const go = async (to: string) => {
       if (to === path && where() === to) return;
-      setMark(null);
+      if (ctl.current === c) setMark(null);
       await sleep(FADE_MS);
       if (c.aborted) return;
       router.push(to);
@@ -468,6 +484,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     setMark(null);
     await sleep(FADE_MS);
     if (c.aborted) return;
+    c.touring = false;
     s0.mute(false);
     if (log) log.done = true;
     setRunning(false);
@@ -614,6 +631,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         <input type="checkbox" checked={s.autoStart} onChange={(e) => update({ autoStart: e.target.checked })} />
         {t("stage.autoStart")}
       </label>
+      {fakeWanted && <p className="text-xs text-warn">{t("stage.fakeNova")}</p>}
       {(failed || stuck) && <p className="text-xs text-warn">{stuck ? t(`voice.err.stuck.${stuck}`) : t("stage.novaFailed")}</p>}
       {notes.length > 0 && <ul className="space-y-0.5 text-xs text-mute">{notes.map((k) => <li key={k}>{t(k)}</li>)}</ul>}
       {problems && (problems.length === 0 ? <p className="text-ok">{t("stage.ready")}</p> : <ul className="list-disc space-y-0.5 pl-5 text-warn">{problems.map((k) => <li key={k}>{t(k)}</li>)}</ul>)}

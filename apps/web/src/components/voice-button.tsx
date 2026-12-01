@@ -14,7 +14,7 @@ import { NOVA_START_MS, startWithin } from "../lib/nova-start";
 import type { NovaStep } from "../lib/nova-start";
 import { NovaRibbon } from "./nova-ribbon";
 import { Stage } from "./stage";
-import { fakeNova, fakeNovaWanted, setStageTestLog } from "../lib/stage-fake-nova";
+import { fakeNova, fakeNovaWanted, safeSession, setStageTestLog } from "../lib/stage-fake-nova";
 import type { NovaStageApi, StageHooks, StageSession } from "./stage";
 
 // D-556, D-596: Nova — the voice of Harnova. One button on every page (in the root layout, so a conversation survives
@@ -158,7 +158,7 @@ export function VoiceButton() {
     start: async (hooks, context): Promise<StageSession | null> => {
       await stop();
       // D-820: the silent test Nova (?nova=fake): captions and mode events, no sound, no ElevenLabs
-      if (fakeNovaWanted(window.location.search, window.sessionStorage)) {
+      if (fakeNovaWanted(window.location.search, safeSession())) {
         const f = fakeNova({ ...hooks, onMode: (m) => {
           send({ type: "mode", mode: m });
           hooks.onMode(m);

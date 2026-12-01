@@ -22,6 +22,15 @@ const KEY = "harnova.stage.nova";
 
 interface Store { getItem(k: string): string | null; setItem(k: string, v: string): void }
 
+/** the tab's storage, or null where the browser blocks it */
+export function safeSession(): Store | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
 /** ?nova=fake turns it on for the tab, ?nova=real off; nothing in the address keeps what the tab had */
 export function fakeNovaWanted(search: string, store: Store | null): boolean {
   const q = new URLSearchParams(search).get("nova");
