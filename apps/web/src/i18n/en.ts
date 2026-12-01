@@ -1933,7 +1933,7 @@ export const en = {
   "stage.close": "Close",
   "stage.armed": "Armed: a double clap, ⌥⌘N or the clicker wakes Nova",
   "stage.armedNoMic": "Armed without the microphone: ⌥⌘N or the clicker wakes Nova",
-  "stage.agentWorking": "The agent is working · real time {time}",
+  "stage.agentWorking": "The agent is working · real time",
   "stage.music": "Music under the tour (made in the app, ducks under Nova's voice)",
   "stage.running": "On stage · Nova shows Harnova · Esc ends",
   "stage.pre.task": "The task in a few words is missing.",

@@ -94,8 +94,12 @@ test("the whole tour: every screen and module, every line to its end, typed, sen
   expect(log.shows.at(-1)).toBe("slate");
   for (const w of ["kicker:ЗАДАЧА", "kicker:ИНТЕРВЮ", "kicker:СПЕЦИФИКАЦИЯ", "kicker:СКРИТИ ТЕСТОВЕ", "cursor", "click", "clock"]) expect(log.shows, w).toContain(w);
   expect(lines.some((l) => l.text === "Агентите пишат код. Кой го проверява?")).toBe(true);
-  await expect(page.locator("[data-stage-card], [data-stage-cursor], [data-stage-clock], [data-stage-kicker]")).toHaveCount(0);
+  // the slate stays while Nova answers questions; nothing else of the show is left; Esc ends her and the slate
+  await expect(page.locator("[data-stage-card='slate']")).toHaveCount(1);
+  await expect(page.locator("[data-stage-cursor], [data-stage-clock], [data-stage-kicker]")).toHaveCount(0);
   expect(await page.locator("main").evaluate((m) => (m as HTMLElement).style.transform)).toBe("");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-stage-card]")).toHaveCount(0, { timeout: 1000 });
 
   // the end: no outline, no blur
   await expect(page.locator("[data-stage-spot]")).toHaveCount(0);

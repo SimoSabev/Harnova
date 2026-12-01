@@ -55,6 +55,29 @@ describe("the tour's lines in her voice (D-821)", () => {
     expect(await going).toBe("stopped");
   });
 
+  it("a stopped line tells no end; audio that cannot play now is failed; a line that never says it ended ends by its length", async () => {
+    const told: string[] = [];
+    let live = true;
+    const p = voicePlayer({
+      fetchAudio: async () => "x",
+      decode: async () => ({ duration: 1 }) as AudioBuffer,
+      play: () => ({ ended: new Promise<void>(() => undefined), stop: () => undefined }),
+      ready: () => live,
+      onEnd: (l) => told.push(l),
+    });
+    const a = p.play("Едно.");
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(await a).toBe("done");
+    const b = p.play("Две.");
+    await vi.advanceTimersByTimeAsync(100);
+    p.stop();
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(await b).toBe("stopped");
+    expect(told).toEqual(["Едно."]);
+    live = false;
+    expect(await p.play("Три.")).toBe("failed");
+  });
+
   it("the silent test player: realistic time per line, each line recorded, a line over another recorded as cut", async () => {
     const l = log();
     const shown: string[] = [];

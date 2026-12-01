@@ -22,9 +22,10 @@ export function StageCursor({ at, clicks }: { at: { x: number; y: number } | nul
 
 export function StageKicker({ word, n }: { word: string | null; n: number }) {
   if (!word) return null;
+  // its own short shot: the word in the middle over a dark scrim, before the outline lands
   return createPortal(
-    <div aria-hidden="true" key={n} data-stage-kicker={word} className="stage-kick pointer-events-none fixed inset-x-0 top-[7vh] z-[56] text-center font-display font-bold uppercase text-white" style={{ fontSize: "clamp(40px, 5.6vw, 92px)", textShadow: "0 0 32px color-mix(in oklab, var(--accent) 60%, transparent), 0 6px 30px rgb(0 0 0 / 0.7)" }}>
-      {word}
+    <div aria-hidden="true" key={n} data-stage-kicker={word} className="stage-kick pointer-events-none fixed inset-0 z-[56] flex items-center justify-center bg-black/55">
+      <p className="font-display font-bold uppercase text-white" style={{ fontSize: "clamp(48px, 7vw, 120px)", textShadow: "0 0 36px color-mix(in oklab, var(--accent) 60%, transparent), 0 6px 30px rgb(0 0 0 / 0.7)" }}>{word}</p>
     </div>,
     document.body,
   );
@@ -34,8 +35,8 @@ export function StageKicker({ word, n }: { word: string | null; n: number }) {
 export function StageCard({ card }: { card: { kind: "hook" | "slate"; title: string; line?: string } | null }) {
   if (!card) return null;
   return createPortal(
-    <div aria-hidden="true" data-stage-card={card.kind} className="stage-card pointer-events-none fixed inset-0 z-[55] flex flex-col items-center justify-center gap-5 bg-[#06090b]/95 px-8 text-center">
-      {card.kind === "slate" && <span className="logo-mark stage-rise inline-block size-20" />}
+    <div aria-hidden="true" data-stage-card={card.kind} className="stage-card pointer-events-none fixed inset-0 z-[55] flex flex-col items-center justify-center gap-6 bg-[#06090b] px-8 text-center">
+      {card.kind === "slate" && <span className="logo-mark stage-rise inline-block size-28" />}
       <p className="stage-rise font-display font-semibold tracking-tight text-white" style={{ fontSize: card.kind === "hook" ? "clamp(40px, 5vw, 84px)" : "clamp(48px, 6vw, 104px)" }}>{card.title}</p>
       {card.line && <p className="stage-rise text-accent-text [animation-delay:250ms]" style={{ fontSize: "clamp(22px, 2.4vw, 40px)" }}>{card.line}</p>}
     </div>,
@@ -43,13 +44,14 @@ export function StageCard({ card }: { card: { kind: "hook" | "slate"; title: str
   );
 }
 
-export function StageClock({ text }: { text: string | null }) {
-  if (!text) return null;
+export function StageClock({ label, time }: { label: string; time: string } | { label: null; time?: undefined }) {
+  if (!label) return null;
+  // read from the back of the hall: the real time in big digits, what it is in small letters
   return createPortal(
-    <p aria-hidden="true" data-stage-clock="" className="pointer-events-none fixed right-6 top-6 z-[56] flex items-center gap-2 rounded-full border border-line-strong bg-panel/95 px-4 py-2 font-mono text-sm text-ink shadow-xl">
-      <span className="size-2 animate-pulse rounded-full bg-accent" />
-      {text}
-    </p>,
+    <div aria-hidden="true" data-stage-clock="" className="pointer-events-none fixed bottom-10 left-6 z-[56] rounded-2xl border border-line-strong bg-panel/95 px-5 py-3 shadow-xl">
+      <p className="flex items-center gap-2 text-xs uppercase tracking-wide text-mute"><span className="size-2 animate-pulse rounded-full bg-accent" />{label}</p>
+      <p className="font-mono text-[44px] font-semibold leading-none text-ink [font-variant-numeric:tabular-nums]">{time}</p>
+    </div>,
     document.body,
   );
 }

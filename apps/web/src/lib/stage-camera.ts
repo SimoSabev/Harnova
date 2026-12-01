@@ -6,14 +6,19 @@
 export interface Rect { top: number; left: number; width: number; height: number }
 export interface Camera { scale: number; tx: number; ty: number }
 export const IDENTITY: Camera = { scale: 1, tx: 0, ty: 0 };
-export const CAMERA_MAX = 1.3;
+export const CAMERA_MAX = 1.45;
+/** a module too big to zoom into still gets a slow push (unless the beat asks for none) */
+export const DRIFT = 1.04;
 /** the module fills at most this share of the screen after the zoom */
-const FILL = 0.72;
+const FILL = 0.8;
 const MIN_ZOOM = 1.08;
 
-export function cameraFor(target: Rect, main: Rect, view: { width: number; height: number }): Camera {
-  const raw = Math.min(CAMERA_MAX, (FILL * view.width) / Math.max(1, target.width), (FILL * view.height) / Math.max(1, target.height));
-  if (raw < MIN_ZOOM) return IDENTITY;
+export function cameraFor(target: Rect, main: Rect, view: { width: number; height: number }, o: { drift?: boolean } = {}): Camera {
+  let raw = Math.min(CAMERA_MAX, (FILL * view.width) / Math.max(1, target.width), (FILL * view.height) / Math.max(1, target.height));
+  if (raw < MIN_ZOOM) {
+    if (o.drift === false) return IDENTITY;
+    raw = DRIFT;
+  }
   const s = Math.round(raw * 100) / 100;
   const cx = target.left + target.width / 2;
   const cy = target.top + target.height / 2;

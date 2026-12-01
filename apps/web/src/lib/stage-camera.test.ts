@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAMERA_MAX, IDENTITY, cameraFor, unproject } from "./stage-camera";
+import { CAMERA_MAX, DRIFT, IDENTITY, cameraFor, unproject } from "./stage-camera";
 
 // D-821 (Simo: "like those AI OS demo videos"): a virtual camera — the page zooms into a small module (a field, a
 // button) so the hall sees it, the module in the middle; a big one is shown as it is. The page never shows empty space.
@@ -16,8 +16,9 @@ describe("the stage's camera (D-821)", () => {
     expect(Math.abs(cx - VIEW.width / 2)).toBeLessThan(260);
     expect(Math.abs(cy - VIEW.height / 2)).toBeLessThan(200);
   });
-  it("a big module: no zoom", () => {
-    expect(cameraFor({ top: 100, left: 200, width: 1100, height: 650 }, MAIN, VIEW)).toEqual(IDENTITY);
+  it("a big module: a slow push only; none where the beat asks for none (a full-width strip)", () => {
+    expect(cameraFor({ top: 100, left: 200, width: 1100, height: 650 }, MAIN, VIEW).scale).toBe(DRIFT);
+    expect(cameraFor({ top: 100, left: 200, width: 1100, height: 650 }, MAIN, VIEW, { drift: false })).toEqual(IDENTITY);
   });
   it("never shows space outside the page: the zoomed page still covers its own box", () => {
     const corner = { top: 10, left: 80, width: 120, height: 40 };

@@ -10,11 +10,14 @@ export type PlayResult = "done" | "failed" | "stopped";
 export interface LinePlayer { readonly kind: "voice" | "fake"; prepare(lines: readonly string[]): void; play(line: string): Promise<PlayResult>; stop(): void }
 
 const AHEAD = 3;
+const END_MARGIN_MS = 2000;
 
 export function voicePlayer(o: {
   fetchAudio(line: string): Promise<string | null>;
   decode(base64: string): Promise<AudioBuffer>;
   play(buf: AudioBuffer): { ended: Promise<void>; stop(): void };
+  /** the audio can play now (a context that never started would never end a line) */
+  ready?(): boolean;
   onStart?(line: string): void;
   onEnd?(line: string): void;
 }): LinePlayer {
@@ -49,15 +52,22 @@ export function voicePlayer(o: {
     play: async (line) => {
       stopped = false;
       const buf = await make(line);
-      if (!buf) return "failed";
+      if (!buf || (o.ready && !o.ready())) return "failed";
       if (stopped) return "stopped";
       const p = o.play(buf);
       current = p;
       o.onStart?.(line);
-      await p.ended;
+      // a line ends by itself; if the audio never says so, its own length (and a margin) ends it
+      const duration = typeof buf.duration === "number" ? buf.duration * 1000 + END_MARGIN_MS : Number.POSITIVE_INFINITY;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([p.ended, new Promise<void>((r) => {
+        if (Number.isFinite(duration)) timer = setTimeout(r, duration);
+      })]);
+      clearTimeout(timer);
       current = null;
+      if (stopped) return "stopped";
       o.onEnd?.(line);
-      return stopped ? "stopped" : "done";
+      return "done";
     },
     stop: () => {
       stopped = true;

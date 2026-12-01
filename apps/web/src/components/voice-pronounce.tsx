@@ -18,6 +18,7 @@ export function VoicePronounce({ enabled }: { enabled: boolean }) {
   const [err, setErr] = useState<string | null>(null);
   const playing = useRef<{ stop(): void } | null>(null);
 
+  useEffect(() => () => playing.current?.stop(), []);
   useEffect(() => {
     if (!enabled) return;
     void postJson("/api/voice/pronunciation", {}).then((r) => {
@@ -30,29 +31,34 @@ export function VoicePronounce({ enabled }: { enabled: boolean }) {
     setBusy(`hear:${saying}`);
     setErr(null);
     const ctx = audioContext();
-    const r = await postJson("/api/voice/say", { text: HARNOVA_TRY_LINE, saying });
-    if (r.status !== 200 || typeof r.body.audio !== "string") {
-      setBusy(null);
-      setErr(typeof r.body.error === "string" ? r.body.error : String(r.status));
-      return;
-    }
     try {
+      const r = await postJson("/api/voice/say", { text: HARNOVA_TRY_LINE, saying });
+      if (r.status !== 200 || typeof r.body.audio !== "string") {
+        setErr(typeof r.body.error === "string" ? r.body.error : String(r.status));
+        return;
+      }
       const p = playBuffer(ctx, await decodeMp3(ctx, r.body.audio));
       playing.current = p;
       setBusy(`play:${saying}`);
       await p.ended;
     } catch {
       setErr("audio");
+    } finally {
+      setBusy(null);
     }
-    setBusy(null);
   };
   const choose = async (saying: HarnovaSaying) => {
     setBusy(`choose:${saying}`);
     setErr(null);
-    const r = await postJson("/api/voice/pronunciation", { saying });
-    setBusy(null);
-    if (r.status === 200 && typeof r.body.pron === "string") setCurrent(r.body.pron as HarnovaSaying);
-    else setErr(typeof r.body.error === "string" ? r.body.error : String(r.status));
+    try {
+      const r = await postJson("/api/voice/pronunciation", { saying });
+      if (r.status === 200 && typeof r.body.pron === "string") setCurrent(r.body.pron as HarnovaSaying);
+      else setErr(typeof r.body.error === "string" ? r.body.error : String(r.status));
+    } catch {
+      setErr("network");
+    } finally {
+      setBusy(null);
+    }
   };
 
   return (

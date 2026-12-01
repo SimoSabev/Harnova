@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { NOVA_STAGE_CONTEXT_BG, NOVA_STAGE_FIRST_MESSAGE_BG, STAGE_GO_AHEAD_BG, TOUR_APPROVE_BY_PERSON, TOUR_DEFAULT_PROMPT, TOUR_FILLERS, TOUR_HOOK, TOUR_RESEARCH_QUESTION, TOUR_SLATE, TOUR_STEPS, jobSealed, jobStarted, stageCue, tourLine, tourLinesAhead } from "@mandat/contract";
+import { NOVA_STAGE_CONTEXT_BG, NOVA_STAGE_FIRST_MESSAGE_BG, STAGE_GO_AHEAD_BG, TOUR_APPROVE_BY_PERSON, TOUR_DEFAULT_PROMPT, TOUR_EARLIER, TOUR_FILLERS, TOUR_HOOK, TOUR_RESEARCH_QUESTION, TOUR_SLATE, TOUR_STEPS, jobSealed, jobStarted, stageCue, tourLine, tourLinesAhead } from "@mandat/contract";
 import type { StageFeed, TourStep } from "@mandat/contract";
 import { useT } from "../i18n/client";
 import type { Key } from "../i18n/t";
@@ -23,7 +23,7 @@ import { fakePlayer, voicePlayer } from "../lib/stage-voice";
 import type { LinePlayer } from "../lib/stage-voice";
 import { stageSound } from "../lib/stage-sound";
 import type { StageSound } from "../lib/stage-sound";
-import { IDENTITY, cameraFor, unproject } from "../lib/stage-camera";
+import { DRIFT, IDENTITY, cameraFor, unproject } from "../lib/stage-camera";
 import type { Camera } from "../lib/stage-camera";
 import { audioContext, decodeMp3, playBuffer } from "../lib/voice-audio";
 import type { NovaStep } from "../lib/nova-start";
@@ -73,8 +73,11 @@ const ACTIVITY_QUIET_MS = 1500;
 const ACTIVITY_AFTER_LINE_MS = 3000;
 // D-821: the show's timing
 const HOOK_HOLD_MS = 500;
-const SLATE_HOLD_MS = 2500;
+const SLATE_HOLD_MS = 1500;
 const CURSOR_GLIDE_MS = 700;
+const CURSOR_LINGER_MS = 900;
+const KICK_LEAD_MS = 600;
+const CAMERA_GLIDE_MS = 780;
 const VERDICT_HUSH_MS = 800;
 const clockText = (ms: number): string => {
   const s = Math.floor(ms / 1000);
@@ -244,25 +247,42 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
   const [kicker, setKicker] = useState<{ word: string; n: number } | null>(null);
   const [card, setCard] = useState<{ kind: "hook" | "slate"; title: string; line?: string } | null>(null);
   const [clock, setClock] = useState<string | null>(null);
+  const clockTimer = useRef<number | null>(null);
+  const stopClock = useCallback(() => {
+    if (clockTimer.current !== null) window.clearInterval(clockTimer.current);
+    clockTimer.current = null;
+    setClock(null);
+  }, []);
   const show = useRef<{ player: LinePlayer; sound: StageSound } | null>(null);
+  // the slate hides Nova's caption (the brand and its one line alone)
+  useEffect(() => {
+    if (card?.kind !== "slate") return;
+    document.body.dataset.stageSlate = "";
+    return () => {
+      delete document.body.dataset.stageSlate;
+    };
+  }, [card]);
   const cam = useRef<Camera>(IDENTITY);
   /** the camera on <main> (identity: none) */
+  const camAt = useRef(0);
   const camera = useCallback((c2: Camera) => {
+    const was = cam.current;
+    if (was.scale !== c2.scale || was.tx !== c2.tx || was.ty !== c2.ty) camAt.current = Date.now();
     cam.current = c2;
     const m = document.querySelector<HTMLElement>("main");
     if (m) m.style.transform = c2.scale === 1 && c2.tx === 0 && c2.ty === 0 ? "" : `translate(${c2.tx}px, ${c2.ty}px) scale(${c2.scale})`;
   }, []);
   /** the camera comes closer to a small module (the page's own coordinates, whatever the camera shows now); true: it zoomed */
-  const aimCamera = useCallback((el: Element): boolean => {
+  const aimCamera = useCallback((el: Element, drift = true): boolean => {
     const m = document.querySelector<HTMLElement>("main");
     if (!m) return false;
     const cur = cam.current;
     const seenMain = m.getBoundingClientRect();
     const main = { top: seenMain.top - cur.ty, left: seenMain.left - cur.tx, width: seenMain.width / cur.scale, height: seenMain.height / cur.scale };
     const r = el.getBoundingClientRect();
-    const next = cameraFor(unproject({ top: r.top, left: r.left, width: r.width, height: r.height }, main, cur), main, { width: window.innerWidth, height: window.innerHeight });
+    const next = cameraFor(unproject({ top: r.top, left: r.left, width: r.width, height: r.height }, main, cur), main, { width: window.innerWidth, height: window.innerHeight }, { drift });
     camera(next);
-    return next.scale > 1;
+    return next.scale > DRIFT;
   }, [camera]);
   // D-820: the silent test Nova is said in the panel before anyone arms (a rehearsal's ?nova=fake stays for the tab)
   const [fakeWanted, setFakeWanted] = useState(false);
@@ -280,6 +300,8 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     setCursor(null);
     setKicker(null);
     setCard(null);
+    if (clockTimer.current !== null) window.clearInterval(clockTimer.current);
+    clockTimer.current = null;
     setClock(null);
     const s0 = session.current;
     session.current = null;
@@ -381,6 +403,15 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     ctl.current.aborted = true;
     const c = newRun();
     ctl.current = c;
+    // nothing of a run before (a finished one leaves its slate and its sound)
+    show.current?.player.stop();
+    show.current?.sound.close();
+    show.current = null;
+    setCursor(null);
+    setKicker(null);
+    setClicks(0);
+    setCard(null);
+    stopClock();
     setRunning(true);
     setStuck(null);
     setFailed(false);
@@ -428,6 +459,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
           },
           decode: (b) => decodeMp3(ctx, b),
           play: (buf) => playBuffer(ctx, buf, sound.voice),
+          ready: () => ctx.state === "running",
           onStart: (line) => {
             nova.caption(line);
             sound.duck(true);
@@ -446,6 +478,9 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     /** a line in her voice — made ahead and played now; if it could not be made, the live agent says it */
     const speak = async (line: string): Promise<void> => {
       if (c.aborted || !line.trim()) return;
+      // never over the live agent (her own reply, a late or long line she was handed)
+      if (!c.lastDone || c.track.mode === "speaking") await waitFor(c, () => quietFor(c.track, Date.now()) >= LONG_QUIET_MS, IDLE_WAIT_MS, 60);
+      if (c.aborted) return;
       c.pending = true;
       const r = await player.play(line);
       c.pending = false;
@@ -489,6 +524,23 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     let fillers = 0;
     let kicks = 0;
     let clicks = 0;
+    let cursorGen = 0;
+    /** the cursor leaves a moment after its action (it is shown only for typing and pressing) */
+    const cursorAway = () => {
+      const gen = cursorGen;
+      window.setTimeout(() => {
+        if (!c.aborted && gen === cursorGen && ctl.current === c) setCursor(null);
+      }, CURSOR_LINGER_MS);
+    };
+    /** the agent's real time on the screen from the start of its work to the verdict (nothing is sped up) */
+    const startClock = () => {
+      if (clockTimer.current !== null || c.aborted) return;
+      const since = Date.now();
+      const tick = () => setClock(clockText(Date.now() - since));
+      tick();
+      shown("clock");
+      clockTimer.current = window.setInterval(tick, 1000);
+    };
     const where = () => `${window.location.pathname}${window.location.search}`;
     const go = async (to: string) => {
       if (to === path && where() === to) return;
@@ -510,6 +562,11 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     /** the cursor glides to the control and stops on it */
     const point = async (el: Element | null) => {
       if (!el || c.aborted) return;
+      cursorGen += 1;
+      // the camera's glide first: the box is where the hall sees it only when the page stands still
+      const settle = camAt.current + CAMERA_GLIDE_MS - Date.now();
+      if (settle > 0) await sleep(settle);
+      if (c.aborted) return;
       const r = el.getBoundingClientRect();
       setCursor((at) => at ?? { x: window.innerWidth - 120, y: window.innerHeight - 140 });
       await sleep(30);
@@ -529,11 +586,14 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       setClicks(clicks);
       shown("click");
       now.click();
+      cursorAway();
       return true;
     };
     const typing = async (el: HTMLElement | null, text: string, ms: number) => {
       await point(el);
-      return typeVisibly(el, text, ms, () => c.aborted, () => sound.tick());
+      const ok = await typeVisibly(el, text, ms, () => c.aborted, () => sound.tick());
+      cursorAway();
+      return ok;
     };
 
     for (const step of TOUR_STEPS) {
@@ -545,24 +605,27 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       const live = step.path === "live" ? await readFeed(liveId) : null;
       if (step.needs === "sealed" && !(live && jobSealed(live))) continue;
       if (step.id === "questions" && !target("questions")) continue;
+      // D-821: the big word of the beat is its own short shot, before the outline lands
+      if (step.kicker && (!step.focus || target(step.focus))) {
+        kicks += 1;
+        setKicker({ word: step.kicker, n: kicks });
+        shown(`kicker:${step.kicker}`);
+        await sleep(KICK_LEAD_MS);
+      }
       const el = await focus(c, step.focus);
       if (c.aborted) break;
       // D-820: a line about a module that is not on this screen (Home's "next step" comes only when there is one) is
       // not said at nothing; steps that act still go on
       if (step.focus && !el && !step.action) continue;
       log?.steps.push({ id: step.id, path: where(), mark: el ? step.focus : null, at: Date.now() });
-      // D-821: the camera comes closer to a small module; the big word of the beat
-      if (el && aimCamera(el)) shown("zoom");
-      if (step.kicker) {
-        kicks += 1;
-        setKicker({ word: step.kicker, n: kicks });
-        shown(`kicker:${step.kicker}`);
-      }
+      // D-821: the camera comes closer to a small module, a slow push on a big one (none on the full-width path strip)
+      if (el && aimCamera(el, step.focus !== "path|interview")) shown("zoom");
       const data = { task: st.task, project: st.project, live: live ?? { criteria: 0, tests: 0, job: null }, done: { criteria: 0, tests: 0, job: null } };
       const line = tourLine(step, data);
       if (step.action === "approve") {
         if (live && jobStarted(live)) {
           await speak(line);
+          startClock();
           continue;
         }
         if (st.autoStart && el instanceof HTMLButtonElement && !el.disabled) {
@@ -573,6 +636,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
           await speak(TOUR_APPROVE_BY_PERSON);
           await waitFor(c, started, START_WAIT_MS, 1500);
         }
+        startClock();
         continue;
       }
       if (step.action === "type_prompt") {
@@ -597,12 +661,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         continue;
       }
       if (step.action === "wait_sealed") {
-        // the agent's real time on the screen while it works (nothing is sped up)
-        const since = Date.now();
-        const tickClock = () => setClock(t("stage.agentWorking", { time: clockText(Date.now() - since) }));
-        tickClock();
-        shown("clock");
-        const clockId = window.setInterval(tickClock, 1000);
+        startClock();
         await speak(line);
         let next = Date.now() + FILLER_EVERY_MS;
         await waitFor(c, async () => {
@@ -615,14 +674,37 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
           }
           return false;
         }, st.wait * 1000, 2000);
-        window.clearInterval(clockId);
-        setClock(null);
         const f = await readFeed(liveId);
-        if (!(f && jobSealed(f))) await speak(tourLine({ id: "verdict", path: "live", focus: null }, { ...data, live: f ?? data.live }));
+        if (f && jobSealed(f)) continue;
+        // not done in time: the same task, run earlier today, shows its verdict — said as such; otherwise she says it works on
+        const doneId = st.done.trim();
+        const df = CID.test(doneId) && doneId !== liveId ? await readFeed(doneId) : null;
+        if (!(df && jobSealed(df))) {
+          await speak(tourLine({ id: "verdict", path: "live", focus: null }, { ...data, live: f ?? data.live }));
+          continue;
+        }
+        await speak(TOUR_EARLIER);
+        stopClock();
+        await go(`/?chat=${doneId}`);
+        if (c.aborted) break;
+        kicks += 1;
+        setKicker({ word: TOUR_STEPS.find((x) => x.id === "verdict")?.kicker ?? "", n: kicks });
+        shown("earlier");
+        await sleep(KICK_LEAD_MS);
+        const seal = await focus(c, "seal");
+        if (seal) aimCamera(seal);
+        const verdict = tourLine({ id: "verdict", path: "live", focus: null }, { ...data, live: df });
+        player.prepare([verdict]);
+        await sound.hush(VERDICT_HUSH_MS);
+        if (c.aborted) break;
+        sound.hit();
+        await speak(verdict);
+        if (st.music) sound.duck(false);
         continue;
       }
       if (step.id === "verdict") {
-        // the verdict lands in a moment of quiet
+        // the verdict lands in a moment of quiet; the agent's clock stops
+        stopClock();
         player.prepare([line]);
         await sound.hush(VERDICT_HUSH_MS);
         if (c.aborted) break;
@@ -636,12 +718,13 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         camera(IDENTITY);
         setMark(null);
         setCursor(null);
+        stopClock();
         setCard({ kind: "slate", title: TOUR_SLATE.title, line: TOUR_SLATE.line });
         shown("slate");
         await speak(line);
         sound.musicStop(2.5);
         await sleep(SLATE_HOLD_MS);
-        setCard(null);
+        // the slate stays while Nova answers Simo's questions; Esc ends her and it
         continue;
       }
       await speak(line);
@@ -660,7 +743,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     setRunning(false);
     setArmed("off");
     woken.current = false;
-  }, [aimCamera, camera, end, focus, nova, router, say, t, target, waitFor]);
+  }, [aimCamera, camera, end, focus, nova, router, say, stopClock, target, waitFor]);
 
   const wake = useCallback(() => {
     if (woken.current) return;
@@ -754,7 +837,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         <StageCursor at={cursor} clicks={clicks} />
         <StageKicker word={kicker?.word ?? null} n={kicker?.n ?? 0} />
         <StageCard card={card} />
-        <StageClock text={clock} />
+        {clock ? <StageClock label={t("stage.agentWorking")} time={clock} /> : null}
         <p className="pointer-events-none fixed bottom-2 left-3 z-50 text-[11px] text-faint">
           {t("stage.running")}
           {fake && <span className="text-warn"> · {t("stage.fakeNova")}</span>}
@@ -764,6 +847,8 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       </>
     );
   }
+  // D-821: after the tour the slate stays while Nova answers questions (Esc ends both)
+  if (onAir && card) return <StageCard card={card} />;
   if (!open) {
     return armed === "off" ? null : (
       <button type="button" aria-label={t(armed === "mic" ? "stage.armed" : "stage.armedNoMic")} title={t(armed === "mic" ? "stage.armed" : "stage.armedNoMic")} onClick={() => setOpen(true)} className="fixed bottom-3 left-3 z-50 size-2.5 rounded-full bg-accent opacity-60" />
