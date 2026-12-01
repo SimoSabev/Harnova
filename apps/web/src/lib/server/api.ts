@@ -389,7 +389,9 @@ export async function postVoiceAgent(req: Request, d: ApiDeps): Promise<Response
 export async function getStagePick(req: Request, d: ApiDeps): Promise<Response> {
   const c = await ctx(req, d);
   if (c instanceof Response) return c;
-  return json(200, pickStage(await stageCandidates(d.db, c.uid, c.org)));
+  // D-817: Nova on stage speaks only with the person's own voice key (Settings → Voice); there is no other voice
+  const voice = d.keys ? (await d.keys.status().catch(() => null))?.providers.includes("elevenlabs") ?? false : false;
+  return json(200, { ...pickStage(await stageCandidates(d.db, c.uid, c.org)), voice });
 }
 
 /** D-816: "Prepare" — a fresh copy of the demo task (its approved spec and oracle) for one more run on stage */

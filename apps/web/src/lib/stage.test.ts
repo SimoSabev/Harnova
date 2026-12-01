@@ -87,6 +87,13 @@ describe("one task on stage (D-816)", () => {
   });
 });
 
+describe("Nova speaks only with the person's voice key (D-817)", () => {
+  it("no voice key: the check says so first", () => {
+    expect(stagePreflight({ task: "x", live: feed(), done: null, single: true, voice: false })).toEqual(["stage.pre.voice"]);
+    expect(stagePreflight({ task: "x", live: feed(), done: null, single: true, voice: true })).toEqual([]);
+  });
+});
+
 describe("Prepare keeps only what can run (D-816)", () => {
   it("a finished task that is not VERIFIED is dropped (it is optional); a VERIFIED one stays", () => {
     expect(keepDone(feed({ job: { status: "running", verdict: null, gates: [] } }))).toBe(false);

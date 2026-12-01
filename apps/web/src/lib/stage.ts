@@ -19,8 +19,9 @@ export function stageFeedOf(f: ConversationFeed | null): StageFeed {
 }
 
 /** before the show: what is not ready (empty: ready) */
-export function stagePreflight(d: { task: string; live: StageFeed | null; done: StageFeed | null; /** D-816: no finished task (one task on stage) */ single?: boolean }): Key[] {
+export function stagePreflight(d: { task: string; live: StageFeed | null; done: StageFeed | null; /** D-816: no finished task (one task on stage) */ single?: boolean; /** D-817: the voice key is set (false: Nova cannot speak) */ voice?: boolean }): Key[] {
   const out: Key[] = [];
+  if (d.voice === false) out.push("stage.pre.voice");
   if (!d.task.trim()) out.push("stage.pre.task");
   if (!d.live) out.push("stage.pre.live");
   else if (jobStarted(d.live)) out.push("stage.pre.liveStarted");

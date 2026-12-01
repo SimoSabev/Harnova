@@ -2,7 +2,7 @@
 
 import { useEffect, useReducer, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { NOVA_STAGE_FIRST_MESSAGE_BG, NOVA_STAGE_PROMPT_BG, STAGE_CUE_MARK, VOICE_TOOLS } from "@mandat/contract";
+import { STAGE_CUE_MARK, VOICE_TOOLS } from "@mandat/contract";
 import { useT } from "../i18n/client";
 import type { Key } from "../i18n/t";
 import { postJson } from "../lib/client/api";
@@ -20,7 +20,7 @@ import type { NovaStageApi, StageHooks, StageSession } from "./stage";
 // moving between screens). The session goes straight to ElevenLabs with a signed URL from the proxy; the tools run here,
 // through the same API as the screens. D-599: the button is the star and the ribbon of the brand kit; every tool call is a
 // step with its verb and target, her speech and the person's are captions, and the control she acts on gets the clamp.
-interface Session { endSession(): Promise<void>; sendUserMessage(text: string): void; setMicMuted(muted: boolean): void }
+interface Session { endSession(): Promise<void>; sendUserMessage(text: string): void; sendContextualUpdate(text: string): void; setMicMuted(muted: boolean): void }
 const CLAMP_MS = 2500;
 
 /** D-599: the clamp (four accent corners) on the control Nova acts on, for a moment */
@@ -104,7 +104,6 @@ export function VoiceButton() {
         signedUrl: url,
         connectionType: "websocket",
         clientTools,
-        ...(stage ? { overrides: { agent: { firstMessage: NOVA_STAGE_FIRST_MESSAGE_BG, prompt: { prompt: NOVA_STAGE_PROMPT_BG } } } } : {}),
         onModeChange: ({ mode }) => {
           const m = mode === "speaking" ? "speaking" : "listening";
           send({ type: "mode", mode: m });
@@ -141,7 +140,8 @@ export function VoiceButton() {
 
   // D-807: what the stage may do with Nova — start her on stage, hand her lines, mute her microphone, show a caption
   const stageApi: NovaStageApi = {
-    start: async (hooks): Promise<StageSession | null> => {
+    // D-817: the same Nova as "Talk to Nova" — no override; demo mode is the plan as context and a cue to begin
+    start: async (hooks, demo): Promise<StageSession | null> => {
       await stop();
       // D-813: past NOVA_START_MS the stage goes on without her voice, and says at which step she was stuck
       const r = await startWithin((step) => start(hooks, step), NOVA_START_MS);
@@ -153,6 +153,10 @@ export function VoiceButton() {
       }
       const s = r.value;
       if (!s) return null;
+      if (demo) {
+        s.sendContextualUpdate(demo.brief);
+        s.sendUserMessage(demo.cue);
+      }
       return { say: (cue) => s.sendUserMessage(cue), mute: (on) => s.setMicMuted(on), end: () => stop() };
     },
     caption: (text) => send({ type: "said", text }),
