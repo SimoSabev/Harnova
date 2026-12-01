@@ -78,7 +78,7 @@ test("the whole tour: every screen and module, every line to its end, typed, sen
   for (const s of log.steps) if (s.id !== "handover" && s.id !== "working") expect(s.mark, `${s.id} outlined`).not.toBeNull();
   const at = (id: string) => log.steps.find((s) => s.id === id)!;
   expect(at("home").path).toBe("/home");
-  expect(at("research").path).toBe("/research");
+  expect(at("research").path).toBe("/research?new=1");
   expect(at("models").path).toBe("/settings/models");
   // the prompt was typed and sent: a new conversation of its own, then the prepared task
   expect(at("interview").path).toMatch(/^\/\?chat=c_/);
