@@ -18,7 +18,7 @@ const DEFAULT_LLM = "claude-haiku-5-5";
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 /** voice_id and llm since D-588 (older files lack them; the voice is then read from the agent at ElevenLabs) */
 /** D-820: dict — the pronunciation dictionary made for these rules (rules: their hash) */
-export interface VoiceAgentState { agent_id: string; tool_ids: string[]; hash: string; voice_id?: string; llm?: string; dict?: VoiceDict }
+export interface VoiceAgentState { agent_id: string; tool_ids: string[]; hash: string; voice_id?: string; llm?: string; dict?: VoiceDict; /** the last failed try (ms) */ dict_tried_at?: number }
 export interface VoiceDict { id: string; version_id: string; rules?: string }
 
 // D-820 (Simo 1.12.2026: "Harnova is said wrong — the stress is on the first syllable, ХА́Р-нова"): a pronunciation
@@ -33,6 +33,8 @@ const DICT_RULES = createHash("sha256").update(JSON.stringify(NOVA_PRONUNCIATION
 const DICT_ID = /^[A-Za-z0-9_-]{1,80}$/;
 /** D-820: the tour, the agent's work and Simo's questions after it fit (the default is 600 s; range 60–7200) */
 const MAX_CALL_SECS = 1800;
+/** a dictionary that could not be made (a key without the right, ElevenLabs down) is tried again after this long */
+const DICT_RETRY_MS = 3_600_000;
 
 export class VoiceError extends Error {
   /** D-579: why ElevenLabs refused — the status and its own message, short, without the key; for the proxy's log */
@@ -108,7 +110,7 @@ async function json(r: Response, code: string, key: string): Promise<Record<stri
 }
 
 /** creates the agent the first time, updates it in place when the settings change, recreates it when it was deleted */
-export async function ensureVoiceAgent(o: { fetch: Fetch; key: string; voiceId: string; llm?: string; prev: VoiceAgentState | null }): Promise<VoiceAgentState> {
+export async function ensureVoiceAgent(o: { fetch: Fetch; key: string; voiceId: string; llm?: string; prev: VoiceAgentState | null; now?: number }): Promise<VoiceAgentState> {
   const llm = o.llm ?? DEFAULT_LLM;
   const hash = specHash(o.voiceId, llm);
   const prev = o.prev && AGENT_ID.test(o.prev.agent_id) ? o.prev : null;
@@ -122,7 +124,7 @@ export async function ensureVoiceAgent(o: { fetch: Fetch; key: string; voiceId: 
   }
   const dict = o.prev?.dict?.rules === DICT_RULES ? o.prev.dict : await makeDict(o.fetch, o.key);
   const body = elevenAgentBody({ voiceId: o.voiceId, toolIds, llm, ...(dict ? { dict } : {}) });
-  const kept = dict ? { dict } : {};
+  const kept = dict ? { dict } : { dict_tried_at: o.now ?? Date.now() };
   if (exists) {
     await json(await call(o.fetch, o.key, "PATCH", `/v1/convai/agents/${prev.agent_id}`, { name: body.name, conversation_config: body.conversation_config, platform_settings: body.platform_settings }), "voice_agent_update_failed", o.key);
     return { agent_id: prev.agent_id, tool_ids: toolIds, hash, voice_id: o.voiceId, llm, ...kept };
@@ -148,7 +150,7 @@ async function makeDict(f: Fetch, key: string): Promise<VoiceDict | undefined> {
  * becomes Nova). The voice is the agent's own (from the state, or
  * read once from ElevenLabs for files from before D-588). Same hash → nothing is sent but, for an old file, one GET.
  */
-export async function syncVoiceAgent(o: { fetch: Fetch; key: string; prev: VoiceAgentState }): Promise<VoiceAgentState> {
+export async function syncVoiceAgent(o: { fetch: Fetch; key: string; prev: VoiceAgentState; now?: number }): Promise<VoiceAgentState> {
   const llm = o.prev.llm ?? DEFAULT_LLM;
   let voiceId = o.prev.voice_id;
   if (!voiceId && AGENT_ID.test(o.prev.agent_id)) {
@@ -159,8 +161,22 @@ export async function syncVoiceAgent(o: { fetch: Fetch; key: string; prev: Voice
     }
   }
   if (!voiceId) return o.prev;
-  if (o.prev.voice_id && o.prev.hash === specHash(voiceId, llm)) return o.prev;
-  return ensureVoiceAgent({ fetch: o.fetch, key: o.key, voiceId, llm, prev: o.prev });
+  if (o.prev.voice_id && o.prev.hash === specHash(voiceId, llm)) return withDict(o, voiceId, llm);
+  return ensureVoiceAgent({ fetch: o.fetch, key: o.key, voiceId, llm, prev: o.prev, ...(o.now !== undefined ? { now: o.now } : {}) });
+}
+
+/** D-820: a current agent without its dictionary gets it (an hour after a failed try): the dictionary, then the agent's
+ * conversation settings with it — the tools stay as they are */
+async function withDict(o: { fetch: Fetch; key: string; prev: VoiceAgentState; now?: number }, voiceId: string, llm: string): Promise<VoiceAgentState> {
+  const p = o.prev;
+  const now = o.now ?? Date.now();
+  if (p.dict?.rules === DICT_RULES || (p.dict_tried_at !== undefined && now - p.dict_tried_at < DICT_RETRY_MS) || !AGENT_ID.test(p.agent_id)) return p;
+  const dict = await makeDict(o.fetch, o.key);
+  const { dict_tried_at: _tried, ...rest } = p;
+  if (!dict) return { ...rest, dict_tried_at: now };
+  const body = elevenAgentBody({ voiceId, toolIds: p.tool_ids, llm, dict });
+  const r = await call(o.fetch, o.key, "PATCH", `/v1/convai/agents/${p.agent_id}`, { conversation_config: body.conversation_config }).catch(() => null);
+  return r?.ok ? { ...rest, dict } : { ...rest, dict_tried_at: now };
 }
 
 /** a signed URL for one session (valid 15 minutes); only wss on an ElevenLabs host is handed out */

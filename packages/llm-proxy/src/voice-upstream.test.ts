@@ -130,6 +130,21 @@ describe("Harnova is said with the stress on the first syllable (D-820)", () => 
     expect(await ensureVoiceAgent({ fetch: again.f, key: KEY, voiceId: "voice_2", prev: r })).toMatchObject({ dict: r.dict });
     expect(again.calls.some((c) => c.url.includes("pronunciation-dictionaries"))).toBe(false);
   });
+  it("a dictionary that could not be made is tried again an hour later — not at every session, never remaking the tools", async () => {
+    const made = await ensureVoiceAgent({ fetch: fakeEleven({ dictRefused: true }).f, key: KEY, voiceId: "voice_1", prev: null, now: 0 });
+    expect(made.dict_tried_at).toBe(0);
+    const soon = fakeEleven();
+    expect(await syncVoiceAgent({ fetch: soon.f, key: KEY, prev: made, now: 10 * 60_000 })).toEqual(made);
+    expect(soon.calls.filter((c) => c.method !== "GET")).toEqual([]);
+    const later = fakeEleven();
+    const r = await syncVoiceAgent({ fetch: later.f, key: KEY, prev: made, now: 2 * 3_600_000 });
+    expect(r.dict).toMatchObject({ id: "dict_1", version_id: "ver_1" });
+    expect(r.dict_tried_at).toBeUndefined();
+    expect(later.calls.some((c) => c.url.endsWith("/v1/convai/tools"))).toBe(false);
+    const patch = later.calls.find((c) => c.method === "PATCH");
+    expect((patch?.body as { conversation_config: { tts: { pronunciation_dictionary_locators: unknown } } }).conversation_config.tts.pronunciation_dictionary_locators).toEqual([{ pronunciation_dictionary_id: "dict_1", version_id: "ver_1" }]);
+    expect(r.tool_ids).toEqual(made.tool_ids);
+  });
   it("a key that may not make dictionaries: Nova still starts, without it", async () => {
     const { f, calls } = fakeEleven({ dictRefused: true });
     const r = await ensureVoiceAgent({ fetch: f, key: KEY, voiceId: "voice_1", prev: null });
