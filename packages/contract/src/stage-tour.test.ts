@@ -37,16 +37,21 @@ describe("Nova's tour of Harnova (D-819)", () => {
     const spec = TOUR_STEPS.find((s) => s.id === "final")!;
     const oracle = TOUR_STEPS.find((s) => s.id === "oracle")!;
     expect(tourLine(spec, data())).toContain("5 проверими критерия");
-    expect(tourLine(oracle, data())).toContain("1 скрит тест");
+    // D-820: 1 and 2 as words, in the noun's gender (a voice reads "2" as "две")
+    expect(tourLine(oracle, data())).toContain("един скрит тест");
+    expect(tourLine(oracle, data({ live: feed({ tests: 2 }) }))).toContain("два скрити теста");
+    expect(tourLine(spec, data({ live: feed({ criteria: 2 }) }))).toContain("два проверими критерия");
     expect(tourLine(spec, data({ live: feed({ criteria: 0 }) }))).not.toMatch(/\b0\b/);
     expect(tourLine(oracle, data({ live: feed({ tests: 0 }) }))).not.toMatch(/\b0\b/);
   });
   it("the verdict is said as it is, with the checks that ran; still working is said too", () => {
     const v = TOUR_STEPS.find((s) => s.id === "verdict")!;
     const sealed = (verdict: "VERIFIED" | "FAILED" | "UNKNOWN") => data({ live: feed({ job: { status: "sealed", verdict, gates: [{ id: "D5.hidden", status: "pass" }, { id: "D1.base_tests", status: verdict === "FAILED" ? "fail" : "pass" }] } }) });
-    expect(tourLine(v, sealed("VERIFIED"))).toMatch(/ПРОВЕРЕНО.*2 от 2/);
-    expect(tourLine(v, sealed("FAILED"))).toMatch(/ПРОВАЛ/);
-    expect(tourLine(v, sealed("UNKNOWN"))).toMatch(/НЕЯСНО/);
+    // D-820: the verdict word in small letters (a voice shouts or spells capitals), the counts as words
+    expect(tourLine(v, sealed("VERIFIED"))).toBe("Присъдата — проверено. Две от две независими проверки минаха.");
+    expect(tourLine(v, sealed("FAILED"))).toBe("Присъдата — провал. Една проверка не мина, и това стига.");
+    expect(tourLine(v, sealed("UNKNOWN"))).toMatch(/^Присъдата — неясно\. Две от две/);
+    for (const k of ["VERIFIED", "FAILED", "UNKNOWN"] as const) expect(tourLine(v, sealed(k))).not.toMatch(/[А-Я]{3,}/);
     const w = TOUR_STEPS.find((s) => s.id === "waiting")!;
     expect(tourLine(w, data({ live: feed({ job: { status: "running", verdict: null, gates: [] } }) }))).toMatch(/не вярва на думата/);
   });

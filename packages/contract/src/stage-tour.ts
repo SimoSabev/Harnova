@@ -14,7 +14,7 @@ export type TourAction = "type_prompt" | "send" | "wait_turn" | "type_research" 
 export interface TourStep {
   id: string;
   path: TourPath;
-  /** the module outlined (a data-stage name, or "css:<selector>" for a page's first section); null: none */
+  /** the module outlined (a data-stage name, or "css:<selector>" for a page's first section; "a|b": the first found); null: none */
   focus: string | null;
   action?: TourAction;
   /** said only when the demo task is sealed */
@@ -27,7 +27,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   { id: "start", path: "/", focus: "composer" },
   { id: "type", path: "/", focus: "composer", action: "type_prompt" },
   { id: "send", path: "/", focus: "send", action: "send" },
-  { id: "interview", path: "new_chat", focus: "path" },
+  { id: "interview", path: "new_chat", focus: "path|interview" },
   { id: "thinking", path: "new_chat", focus: "interview", action: "wait_turn" },
   { id: "questions", path: "new_chat", focus: "questions" },
   { id: "research", path: "/research", focus: "research-form" },
@@ -47,20 +47,24 @@ export const TOUR_STEPS: readonly TourStep[] = [
 
 /** said one by one while the agent works (about every 20 s), so the hall never waits in silence */
 export const TOUR_FILLERS: readonly string[] = [
-  "Скритите тестове, старите тестове, дали нещо е изтрито или отслабено, мутациите — всичко се проверява.",
-  "Всяка присъда отива в дневник — верига от хешове. Никой не може да я промени тихо.",
-  "Ако една проверка падне, присъдата е ПРОВАЛ. Тук недоказаното не минава.",
+  "Harnova ще пусне скритите и старите тестове и ще види дали нещо е изтрито или отслабено.",
+  "Всяка присъда се записва в дневник с хешове — никой не може тихо да я промени.",
+  "Падне ли дори една проверка, присъдата е провал.",
 ];
 
 /** when the stage does not start the task itself (autoStart off): the approval is Simo's */
-export const TOUR_APPROVE_BY_PERSON = "Пускането е решение на човека. Симо, натисни „Одобри и започни“.";
+export const TOUR_APPROVE_BY_PERSON = "Пуска човекът, не аз. Симо, натисни „Одобри и започни“.";
 /** the prompt she types when the stage has no task in words */
 export const TOUR_DEFAULT_PROMPT = "Двойно обозначаване на цените в евро и лева";
 
 /** the research question she types (not sent: the form is shown, not run) */
 export const TOUR_RESEARCH_QUESTION = "Как онлайн магазините показват цените в евро и в лева през 2026 година?";
 
-const counted = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+// D-820: a voice reads the digits 1 and 2 in one gender ("две скрити теста"); they are written as words, by the noun
+const WORDS: Record<"m" | "f", readonly [string, string]> = { m: ["един", "два"], f: ["една", "две"] };
+export const spokenNumber = (n: number, g: "m" | "f"): string => (n === 1 ? WORDS[g][0] : n === 2 ? WORDS[g][1] : String(n));
+const counted = (n: number, g: "m" | "f", one: string, many: string): string => `${spokenNumber(n, g)} ${n === 1 ? one : many}`;
+const capital = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 const ran = (f: StageFeed) => {
   const gates = (f.job?.gates ?? []).filter((g) => g.status === "pass" || g.status === "fail" || g.status === "unknown");
   return { ran: gates.length, passed: gates.filter((g) => g.status === "pass").length };
@@ -70,11 +74,11 @@ export function tourLine(step: TourStep, d: StageData): string {
   const live = d.live;
   switch (step.id) {
     case "home":
-      return "Това е Harnova. С един поглед: какво чака теб, какво върви и какво е готово.";
+      return "Това е Harnova. На един екран — какво ви чака, какво върви и какво е готово.";
     case "home-next":
       return "Тук Harnova сама казва коя е следващата стъпка.";
     case "start":
-      return "Нова задача започва оттук — с едно изречение, като към колега.";
+      return "Задачата започва оттук — с едно изречение, като на колега.";
     case "type":
       return "Пиша задачата.";
     case "send":
@@ -82,38 +86,38 @@ export function tourLine(step: TourStep, d: StageData): string {
     case "interview":
       return "Harnova не започва с кода. Първо — интервю.";
     case "thinking":
-      return "Моделът мисли на живо. Виждате всяка негова стъпка.";
+      return "Моделът мисли на живо. Виждате всяка стъпка.";
     case "questions":
       return "Пита само това, което кодът не казва.";
     case "research":
-      return "Проучване е за въпроси за света — с източници и цитати.";
+      return "Тук е проучването — отговори от мрежата, с източници и цитати.";
     case "research-type":
       return "Например този въпрос.";
     case "projects":
       return "Всеки проект има свое описание и свои правила за агентите.";
     case "memory":
-      return "Harnova помни решенията ви и ги дава на всеки следващ агент.";
+      return "Harnova помни решенията ви и ги предава на всеки следващ агент.";
     case "models":
-      return "Моделите: абонамент, ключ или локален модел на този компютър.";
+      return "Моделът може да е с абонамент, с ключ или локален — на този компютър.";
     case "final":
       return live.criteria > 0
-        ? `А сега една задача докрай. Спецификацията: ${counted(live.criteria, "проверим критерий", "проверими критерия")}.`
+        ? `А сега една задача докрай. Спецификацията има ${counted(live.criteria, "m", "проверим критерий", "проверими критерия")}.`
         : "А сега една задача докрай. Ето спецификацията с проверимите критерии.";
     case "oracle":
-      return `${live.tests > 0 ? counted(live.tests, "скрит тест", "скрити теста") : "Скрити тестове"} — агентът, който пише кода, никога не ги вижда. Днес падат.`;
+      return `Ето ${live.tests > 0 ? counted(live.tests, "m", "скрит тест", "скрити теста") : "скритите тестове"}. Агентът не ги вижда, а старият код не ги минава.`;
     case "approve":
-      return "Пускам я.";
+      return "За демото я пускам аз.";
     case "working":
       return "Агентът работи в затворен пясъчник — без истинския ключ и без свободен интернет.";
     case "waiting":
-      return live.job?.verdict ? "Готово — присъдата дойде." : "Когато свърши, Harnova не вярва на думата му. Проверява всичко наново, в нов пясъчник.";
+      return live.job?.verdict ? "Готово." : "Когато свърши, Harnova не вярва на думата му. Проверява всичко наново, в нов пясъчник.";
     case "verdict": {
       const v = live.job?.verdict;
       const r = ran(live);
-      if (v === "VERIFIED") return `Присъдата: ПРОВЕРЕНО. ${r.passed} от ${r.ran} независими проверки минаха.`;
-      if (v === "FAILED") return `Присъдата: ПРОВАЛ — ${counted(r.ran - r.passed, "проверка не мина", "проверки не минаха")}. Недоказан код не минава.`;
-      if (v === "UNKNOWN") return `Присъдата: НЕЯСНО. ${r.passed} от ${r.ran} проверки минаха, останалото решава човек.`;
-      return "Агентът още работи. Присъдата ще е на екрана — и ще бъде само доказана.";
+      if (v === "VERIFIED") return `Присъдата — проверено. ${capital(spokenNumber(r.passed, "f"))} от ${spokenNumber(r.ran, "f")} независими проверки минаха.`;
+      if (v === "FAILED") return `Присъдата — провал. ${capital(counted(r.ran - r.passed, "f", "проверка не мина", "проверки не минаха"))}, и това стига.`;
+      if (v === "UNKNOWN") return `Присъдата — неясно. ${capital(spokenNumber(r.passed, "f"))} от ${spokenNumber(r.ran, "f")} минаха, останалото решава човек.`;
+      return "Агентът още работи. Присъдата ще излезе на екрана, щом всичко е проверено.";
     }
     case "change":
       return "Ето точно какво е променено, ред по ред. Последната дума е на човека.";
