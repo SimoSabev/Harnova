@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { HARNOVA_DEFAULT, HARNOVA_SAYINGS, HARNOVA_TRY_LINE, HarnovaSaying, harnovaRules } from "./voice.js";
 import { NOVA_FIRST_MESSAGE_BG, NOVA_PROMPT_BG, VOICE_TOOLS, VoiceProviderId, VoiceToolCall, voiceToolNames, NOVA_DEMO_CUE, NOVA_STAGE_FIRST_MESSAGE_BG, STAGE_CUE_MARK, novaDemoBrief, VoiceScreen, VOICE_PERSON_ONLY } from "./voice.js";
 
 // D-556 (Simo 20.11.2026): Jarvis — a voice that listens, speaks Bulgarian and acts through the same actions as the
@@ -188,5 +189,27 @@ describe("everything by voice (D-818)", () => {
   it("acts first and talks after; a prompt the person asked for is sent, not only written", () => {
     expect(NOVA_PROMPT_BG).toMatch(/Действаш веднага/);
     expect(NOVA_PROMPT_BG).toMatch(/пращаш го/);
+  });
+});
+
+describe("how Nova says Harnova — the variants to hear (D-821)", () => {
+  it("each variant is one rule for the Latin and the Cyrillic name: IPA with the first syllable stressed, or a Bulgarian respelling", () => {
+    expect(HARNOVA_SAYINGS.map((s) => s.id)).toEqual(["ipa_reduced", "schwa_spelling", "ipa_schwa", "accent_mark", "ipa_full"]);
+    for (const s of HARNOVA_SAYINGS) {
+      if (s.kind === "phoneme") expect(s.value.startsWith("ˈxar")).toBe(true);
+      else expect(s.value).toMatch(/^Ха/);
+    }
+    expect(HARNOVA_DEFAULT).toBe("ipa_reduced");
+    expect(HarnovaSaying.safeParse("schwa_spelling").success).toBe(true);
+    expect(HarnovaSaying.safeParse("x").success).toBe(false);
+  });
+  it("the sentence she says each variant in, and its rules: case does not matter, whole words only", () => {
+    expect(HARNOVA_TRY_LINE).toContain("Harnova");
+    const r = harnovaRules("schwa_spelling");
+    expect(r).toEqual([
+      { string_to_replace: "Harnova", type: "alias", alias: "Харнъва", case_sensitive: false, word_boundaries: true },
+      { string_to_replace: "Харнова", type: "alias", alias: "Харнъва", case_sensitive: false, word_boundaries: true },
+    ]);
+    expect(harnovaRules("ipa_reduced")[0]).toEqual({ string_to_replace: "Harnova", type: "phoneme", phoneme: "ˈxarnovɐ", alphabet: "ipa", case_sensitive: false, word_boundaries: true });
   });
 });

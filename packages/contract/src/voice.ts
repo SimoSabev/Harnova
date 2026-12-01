@@ -101,6 +101,32 @@ export type VoiceToolCall = z.infer<typeof VoiceToolCall>;
 
 /** D-556: who the voice is (Bulgarian; the demo and the product); D-596: Nova, the assistant of Harnova. Rules the model must keep, whatever is said to it. */
 export const NOVA_FIRST_MESSAGE_BG = "Тук съм. Слушам.";
+
+// D-821 (Simo 1.12.2026: "the stress — it sounds like two words, хАр нОва"): how the voice says the name is chosen by
+// ear. Each variant is one pronunciation-dictionary rule for the Latin and the Cyrillic spelling (ElevenLabs: phoneme
+// rules in IPA work on eleven_v4/v4_turbo/v3; alias rules on all models). The first: full vowels made Bulgarian unstressed
+// ones, so "нова" is not a word of its own; the respelling with ъ forces the same in the voice's own Bulgarian reading.
+export const HARNOVA_SAYINGS = [
+  { id: "ipa_reduced", kind: "phoneme", value: "ˈxarnovɐ" },
+  { id: "schwa_spelling", kind: "alias", value: "Харнъва" },
+  { id: "ipa_schwa", kind: "phoneme", value: "ˈxarnəvə" },
+  { id: "accent_mark", kind: "alias", value: "Ха\u0301рнова" },
+  { id: "ipa_full", kind: "phoneme", value: "ˈxarnova" },
+] as const;
+export const HarnovaSaying = z.enum(["ipa_reduced", "schwa_spelling", "ipa_schwa", "accent_mark", "ipa_full"]);
+export type HarnovaSaying = z.infer<typeof HarnovaSaying>;
+export const HARNOVA_DEFAULT: HarnovaSaying = "ipa_reduced";
+/** the sentence each variant is heard in */
+export const HARNOVA_TRY_LINE = "Това е Harnova. Агентите пишат код, а Harnova го проверява.";
+export type HarnovaRule =
+  | { string_to_replace: string; type: "phoneme"; phoneme: string; alphabet: "ipa"; case_sensitive: false; word_boundaries: true }
+  | { string_to_replace: string; type: "alias"; alias: string; case_sensitive: false; word_boundaries: true };
+export function harnovaRules(id: HarnovaSaying): HarnovaRule[] {
+  const s = HARNOVA_SAYINGS.find((x) => x.id === id) ?? HARNOVA_SAYINGS[0];
+  return (["Harnova", "Харнова"] as const).map((w): HarnovaRule => (s.kind === "phoneme"
+    ? { string_to_replace: w, type: "phoneme", phoneme: s.value, alphabet: "ipa", case_sensitive: false, word_boundaries: true }
+    : { string_to_replace: w, type: "alias", alias: s.value, case_sensitive: false, word_boundaries: true }));
+}
 // D-584 (Simo 22.11.2026): like a real assistant — short, quick, cut off at once; strong prompts; only what a tool confirmed.
 export const NOVA_PROMPT_BG = [
   "Ти си Nova, асистентът на Harnova — платформа, в която AI агенти пишат код в пясъчник, а Harnova проверява работата им и дава присъда VERIFIED или FAILED.",
