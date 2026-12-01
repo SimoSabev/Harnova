@@ -352,7 +352,7 @@ export async function deleteResearchKey(req: Request, d: ApiDeps): Promise<Respo
 
 // D-556: Jarvis — the voice key (keys.manage, to the proxy only, never echoed); the agent (keys.manage); a session for any
 // member: a signed URL for ElevenLabs, valid 15 minutes. The voice acts through the same API as the screens.
-const VOICE_ERR: Record<string, number> = { voice_not_configured: 409, voice_no_agent: 409, voice_key_rejected: 401, proxy_not_running: 503, control_unavailable: 503 };
+const VOICE_ERR: Record<string, number> = { voice_not_configured: 409, voice_no_agent: 409, voice_key_rejected: 401, voice_plan_required: 402, proxy_not_running: 503, control_unavailable: 503 };
 const voiceAnswer = (r: VoiceReply): Response => ("error" in r ? json(VOICE_ERR[r.error] ?? 502, { error: r.error }) : json(200, r));
 
 export async function postVoiceKey(req: Request, d: ApiDeps): Promise<Response> {

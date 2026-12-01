@@ -77,7 +77,7 @@ export function VoicePronounce({ enabled }: { enabled: boolean }) {
           </li>
         ))}
       </ul>
-      {err && <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{t("voice.pron.failed", { error: err })}</p>}
+      {err && <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{err === "voice_plan_required" ? t("voice.pron.planRequired") : t("voice.pron.failed", { error: err })}</p>}
     </section>
   );
 }
