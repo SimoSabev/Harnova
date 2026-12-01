@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { ADVISOR_SYSTEM, JOB_TEXT_MAX, MandatError, OracleManifest, PLAYBOOK_SYSTEM, PLANNER_SYSTEM, PLAN_ROUNDS, SessionSeal, plannerSystem, Verdict, hashJcs, jcs, jobBranch, oracleHash, sha256Tag, specHash } from "@mandat/contract";
 import type { Spec } from "@mandat/contract";
 import { OWN_API_MARK } from "@mandat/core";
@@ -62,10 +62,18 @@ const patchFor = (name: string, body = name) => `diff --git a/${name} b/${name}\
 type Contract = { task_id: string; base_commit: string; text: string; attempt?: number; oracle_hash?: string };
 type Outcome = { result: "VERIFIED" | "FAILED" | "UNKNOWN"; evidence?: Ev[]; notes?: string; patch?: string; body?: string; reasons?: string[] };
 
+// D-811: every test opens its own in-memory Postgres; each is closed after its test, or 38 of them fill the worker's heap
+// and the garbage collector blocks the event loop for minutes (seen 30.11.2026: tests "timed out" after 1000 s)
+const opened: { end: () => Promise<void> }[] = [];
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((db) => db.end().catch(() => undefined)));
+});
+
 async function setup(o: { plans: string[]; fail?: Error; outcome: (c: Contract, n: number) => Outcome; divisible?: "yes" | "no"; size?: "m" | "l"; solo?: boolean; during?: (n: number) => Promise<void>; files?: { path: string; data: Buffer }[]; api?: string[] }) {
   const home = mkdtempSync(path.join(os.tmpdir(), "mandat-job-"));
   const fx = buildFixture({ repoRoot, mandatHome: home, force: false, name: "demo-shop" });
   const db = await pgliteDb();
+  opened.push(db);
   await seedMinimal(db, { remoteUrl: `file://${fx.mirror}` });
   await db.query(
     "insert into public.conversations (id, org_id, repo_id, agent, budget_usd, expires_at, status, spec, spec_hash, spec_ready, approved_spec, approved_spec_hash, approved_at) values ('c_job1', $1, $2, 'fake:honest-fix', 0.5, now() + interval '1 hour', 'idle', $3::jsonb, $4, true, $3::jsonb, $4, now())",

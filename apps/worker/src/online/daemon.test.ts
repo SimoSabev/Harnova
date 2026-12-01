@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { Verdict, sha256Tag } from "@mandat/contract";
 import { readLedgerOnline, verifyOnlineRows } from "@mandat/ledger";
 import { fakeGitHub } from "@mandat/gate-github";
@@ -24,10 +24,18 @@ const verdict = (result: "VERIFIED" | "FAILED" | "UNKNOWN", base: string, over?:
     usage: { usd: 0.12, input_tokens: 1, output_tokens: 1, requests: 1 }, timings_ms: { provision: 0, install: 0, agent: 0, export: 0, verify: 0, verdict: 0, total: 0 }, created_at: "2026-10-20T00:00:00.000Z",
   });
 
+// D-811: each test's in-memory Postgres is closed after it; 55 open ones fill the worker's heap and the garbage collector
+// blocks the event loop for minutes (seen 30.11.2026: tests "timed out" after 940 s)
+const opened: { end: () => Promise<void> }[] = [];
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((db) => db.end().catch(() => undefined)));
+});
+
 async function setup(level: number, result: "VERIFIED" | "FAILED" | "UNKNOWN" = "VERIFIED", patchOf?: (mirror: string) => Buffer, over?: VerdictOver) {
   const home = mkdtempSync(path.join(os.tmpdir(), "mandat-daemon-"));
   const fx = buildFixture({ repoRoot, mandatHome: home, force: false, name: "demo-shop" });
   const db = await pgliteDb();
+  opened.push(db);
   await seedMinimal(db, { remoteUrl: `file://${fx.mirror}` });
   await db.query("update public.repos set ruleset_strict = true where id = $1", [DEMO_REPO_ID]);
   if (level > 0) await db.query("insert into public.ladder_state (org_id, repo_id, task_type, agent, level) values ($1, $2, 'bugfix', 'fake:honest-fix', $3)", [DEMO_ORG_ID, DEMO_REPO_ID, level]);
