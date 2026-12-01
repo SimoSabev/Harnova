@@ -200,7 +200,8 @@ describe("Simo hears the variants and picks one; the tour's lines in her voice (
     await expect(voiceSay({ fetch: fakeEleven().f, key: KEY, state: st, text: " " })).rejects.toThrow(/voice_bad_text/);
     await expect(voiceSay({ fetch: fakeEleven().f, key: KEY, state: st, text: "a".repeat(601) })).rejects.toThrow(/voice_bad_text/);
     await expect(voiceSay({ fetch: fakeEleven().f, key: KEY, state: st, text: "a", model: "gpt" as "eleven_v4" })).rejects.toThrow(/voice_bad_model/);
-    await expect(voiceSay({ fetch: fakeEleven().f, key: KEY, state: { ...st, voice_id: undefined } as typeof st, text: "a" })).rejects.toThrow(/voice_no_agent/);
+    const { voice_id: _voice, ...noVoice } = st;
+    await expect(voiceSay({ fetch: fakeEleven().f, key: KEY, state: noVoice, text: "a" })).rejects.toThrow(/voice_no_agent/);
   });
 });
 
