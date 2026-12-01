@@ -449,7 +449,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       }
       if (step.action === "send") {
         await say(c, line);
-        press(step.focus);
+        press("send");
         await waitFor(c, () => /[?&]chat=c_/.test(window.location.search), 10_000, 100);
         newChat = new URLSearchParams(window.location.search).get("chat");
         path = where();

@@ -6,7 +6,9 @@ export interface Box { top: number; left: number; width: number; height: number 
 /** the room between the module and its outline */
 export const SPOT_PAD = 8;
 /** the outline keeps this far from the screen's edges (a projector clips them) */
-export const SPOT_EDGE = 12;
+export const SPOT_EDGE = 20;
+/** …and this far from the bottom: the stage line and Nova's caption live there */
+export const SPOT_BOTTOM = 96;
 const RADIUS = 14;
 const RADIUS_MAX = 40;
 /** the glide's time constant: ~95% of the way in 3 × TAU */
@@ -45,7 +47,7 @@ export function inView(b: Box, vw: number, vh: number): Box {
   const m = SPOT_EDGE + SPOT_PAD;
   const top = Math.max(b.top, m);
   const left = Math.max(b.left, m);
-  const bottom = Math.min(b.top + b.height, vh - m);
+  const bottom = Math.min(b.top + b.height, vh - SPOT_BOTTOM - SPOT_PAD);
   const right = Math.min(b.left + b.width, vw - m);
   return { top, left, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
 }

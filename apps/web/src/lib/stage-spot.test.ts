@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SPOT_EDGE, SPOT_PAD, glide, holePath, inView, ringRadius, scrollBlock, settled } from "./stage-spot";
+import { SPOT_BOTTOM, SPOT_EDGE, SPOT_PAD, glide, holePath, inView, ringRadius, scrollBlock, settled } from "./stage-spot";
 
 // D-820 (Simo 1.12.2026: "choppy, and the outline does not go away"): the outline follows its module every frame and
 // glides to the next one; the blur is one layer with a hole cut out of it (an even-odd path), not four boxes on timers.
@@ -39,7 +39,8 @@ describe("the stage's outline (D-820)", () => {
   it("the outline stays inside the screen: a module at an edge or taller than the screen is cut to it (a projector clips edges)", () => {
     const m = SPOT_EDGE + SPOT_PAD;
     expect(inView({ top: 0, left: 380, width: 1060, height: 130 }, 1440, 900)).toEqual({ top: m, left: 380, width: 1440 - m - 380, height: 130 - m });
-    expect(inView({ top: -400, left: 300, width: 800, height: 2000 }, 1440, 900)).toEqual({ top: m, left: 300, width: 800, height: 900 - 2 * m });
+    // the bottom keeps clear of the stage line and Nova's caption
+    expect(inView({ top: -400, left: 300, width: 800, height: 2000 }, 1440, 900)).toEqual({ top: m, left: 300, width: 800, height: 900 - m - SPOT_BOTTOM - SPOT_PAD });
     expect(inView(A, 1440, 900)).toEqual(A);
   });
   it("the ring's corners follow the module's own (its radius and the room around it)", () => {
