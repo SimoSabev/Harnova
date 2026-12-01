@@ -19,12 +19,13 @@ export function stageFeedOf(f: ConversationFeed | null): StageFeed {
 }
 
 /** before the show: what is not ready (empty: ready) */
-export function stagePreflight(d: { task: string; live: StageFeed | null; done: StageFeed | null }): Key[] {
+export function stagePreflight(d: { task: string; live: StageFeed | null; done: StageFeed | null; /** D-816: no finished task (one task on stage) */ single?: boolean }): Key[] {
   const out: Key[] = [];
   if (!d.task.trim()) out.push("stage.pre.task");
   if (!d.live) out.push("stage.pre.live");
   else if (jobStarted(d.live)) out.push("stage.pre.liveStarted");
   else if (d.live.tests === 0) out.push("stage.pre.liveOracle");
+  if (d.single) return out;
   if (!d.done) out.push("stage.pre.done");
   else if (d.done.job?.verdict !== "VERIFIED") out.push("stage.pre.doneVerified");
   return out;
@@ -32,16 +33,22 @@ export function stagePreflight(d: { task: string; live: StageFeed | null; done: 
 
 /** D-814: the panel fills itself — newest first, the first conversation ready to go live (its oracle, no job yet) and the
  * first VERIFIED one (never the same); the live task in words is its approved goal's first sentence (at most 140 chars) */
-export function pickStage(cands: readonly { id: string; feed: StageFeed; goal: string | null }[]): { live: string | null; done: string | null; task: string } {
+export function pickStage(cands: readonly { id: string; feed: StageFeed; goal: string | null }[]): { live: string | null; done: string | null; task: string; template: string | null } {
   const live = cands.find((x) => !jobStarted(x.feed) && x.feed.tests > 0) ?? null;
   const done = cands.find((x) => x.id !== live?.id && x.feed.job?.verdict === "VERIFIED") ?? null;
-  const first = (live?.goal ?? "").trim().split(/(?<=[.!?])\s+/)[0] ?? "";
+  const tpl = cands.find((x) => x.feed.tests > 0) ?? null;
+  const first = (live?.goal ?? tpl?.goal ?? "").trim().split(/(?<=[.!?])\s+/)[0] ?? "";
   const task = first.replace(/[.!?]$/, "").slice(0, 140).trim();
-  return { live: live?.id ?? null, done: done?.id ?? null, task };
+  // D-816: the template — the newest conversation with an oracle, started or not (a fresh copy of it is the live task)
+  const template = tpl?.id ?? null;
+  return { live: live?.id ?? null, done: done?.id ?? null, task, template };
 }
 
-/** D-814: what Fill in says it could not find (null: the request itself failed) */
-export function fillNotes(r: { live: string | null; done: string | null } | null): Key[] {
+/** D-816: the live task was used (its job started) or is missing — the stage makes a fresh copy of the template */
+export const needsCopy = (live: StageFeed | null): boolean => live === null || jobStarted(live);
+
+/** D-814 / D-816: what Prepare says it could not find (null: the request itself failed); the finished task is optional */
+export function fillNotes(r: { live: string | null } | null): Key[] {
   if (!r) return ["stage.fill.failed"];
-  return [...(r.live ? [] : (["stage.fill.noLive"] as const)), ...(r.done ? [] : (["stage.fill.noDone"] as const))];
+  return r.live ? [] : ["stage.fill.noLive"];
 }

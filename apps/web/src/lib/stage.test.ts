@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StageFeed } from "@mandat/contract";
-import { fillNotes, pickStage, stageFeedOf, stagePreflight } from "./stage";
+import { fillNotes, needsCopy, pickStage, stageFeedOf, stagePreflight } from "./stage";
 import type { ConversationFeed } from "./conversation-types";
 
 // D-807 (Simo 30.11.2026): before the show the stage checks the two tasks it will show; the feed gives it the numbers.
@@ -45,10 +45,10 @@ describe("the stage fills itself (D-814)", () => {
       c("c_failed", feed({ job: { status: "sealed", verdict: "FAILED", gates: [] } })),
       c("c_done", feed({ job: verified })),
     ]);
-    expect(r).toEqual({ live: "c_live2", done: "c_done", task: "Безплатна доставка над 50 €" });
+    expect(r).toEqual({ live: "c_live2", done: "c_done", task: "Безплатна доставка над 50 €", template: "c_live2" });
   });
   it("nothing ready: empty, so the check says what to prepare", () => {
-    expect(pickStage([c("c_x", feed({ tests: 0 }))])).toEqual({ live: null, done: null, task: "" });
+    expect(pickStage([c("c_x", feed({ tests: 0 }))])).toEqual({ live: null, done: null, task: "", template: null });
   });
   it("the goal is cut to one short sentence", () => {
     const r = pickStage([c("c_l", feed(), `Безплатна доставка над 50 €. ${"дълго ".repeat(60)}`)]);
@@ -59,10 +59,28 @@ describe("the stage fills itself (D-814)", () => {
 // D-814 (live test 1.12.2026: "Fill in does not work"): with nothing ready it found nothing and said nothing. It now says
 // what each missing task needs, so the person knows what to prepare.
 describe("what Fill in could not find (D-814)", () => {
-  it("names each task it did not find; nothing when both were found", () => {
-    expect(fillNotes({ live: null, done: null, task: "" })).toEqual(["stage.fill.noLive", "stage.fill.noDone"]);
-    expect(fillNotes({ live: "c_a", done: null, task: "x" })).toEqual(["stage.fill.noDone"]);
-    expect(fillNotes({ live: "c_a", done: "c_b", task: "x" })).toEqual([]);
+  it("names the live task when there is none (the finished one is optional, D-816)", () => {
+    expect(fillNotes({ live: null })).toEqual(["stage.fill.noLive"]);
+    expect(fillNotes({ live: "c_a" })).toEqual([]);
     expect(fillNotes(null)).toEqual(["stage.fill.failed"]);
+  });
+});
+
+// D-816: one task — the finished one is optional; the template is the newest conversation with an oracle, started or not
+describe("one task on stage (D-816)", () => {
+  it("without a finished task the check asks only for the live one", () => {
+    expect(stagePreflight({ task: "доставка", live: feed(), done: null, single: true })).toEqual([]);
+    expect(stagePreflight({ task: "доставка", live: feed(), done: null })).toEqual(["stage.pre.done"]);
+  });
+  it("the template is the newest conversation with an oracle, even one already started", () => {
+    const started = feed({ job: { status: "running", verdict: null, gates: [] } });
+    const r = pickStage([{ id: "c_used", feed: started, goal: "Бутон минус" }, { id: "c_old", feed: feed(), goal: "x" }]);
+    expect(r.template).toBe("c_used");
+    expect(pickStage([{ id: "c_x", feed: feed({ tests: 0 }), goal: null }]).template).toBeNull();
+  });
+  it("a used live task needs a fresh copy; an unused one does not", () => {
+    expect(needsCopy(feed())).toBe(false);
+    expect(needsCopy(feed({ job: { status: "running", verdict: null, gates: [] } }))).toBe(true);
+    expect(needsCopy(null)).toBe(true);
   });
 });

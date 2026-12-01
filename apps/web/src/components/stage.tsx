@@ -2,14 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { NOVA_STAGE_FIRST_MESSAGE_BG, STAGE_GO_AHEAD_BG, STAGE_STEPS, jobSealed, jobStarted, sayTimeoutMs, stageCue, stageLine } from "@mandat/contract";
+import { NOVA_STAGE_FIRST_MESSAGE_BG, STAGE_GO_AHEAD_BG, STAGE_STEPS, STAGE_STEPS_ONE, jobSealed, jobStarted, sayTimeoutMs, stageCue, stageLine } from "@mandat/contract";
 import type { StageData, StageFeed, StageStep, StageTarget } from "@mandat/contract";
 import { useT } from "../i18n/client";
 import type { Key } from "../i18n/t";
 import { desktopBridge } from "../lib/client/desktop";
 import { CLAP_START, clapStep } from "../lib/stage-clap";
 import type { ClapState } from "../lib/stage-clap";
-import { fillNotes, stageFeedOf, stagePreflight } from "../lib/stage";
+import { fillNotes, needsCopy, stageFeedOf, stagePreflight } from "../lib/stage";
+import { postJson } from "../lib/client/api";
 import type { NovaStep } from "../lib/nova-start";
 import type { ConversationFeed } from "../lib/conversation-types";
 import { btn, input, label } from "./ui";
@@ -27,8 +28,10 @@ export interface StageHooks { onMode(m: "speaking" | "listening"): void; onHeard
 export interface StageSession { say(cue: string): void; mute(on: boolean): void; end(): Promise<void> }
 export interface NovaStageApi { start(h: StageHooks): Promise<StageSession | null>; caption(text: string): void; idle(): void }
 
-interface Settings { live: string; done: string; task: string; project: string; wait: number }
-const EMPTY: Settings = { live: "", done: "", task: "", project: "", wait: 60 };
+// D-816: template — the demo task each run copies (its spec and oracle); done is optional (one task on stage); autoArm —
+// the stage prepares and arms itself when Harnova opens, so a clap is all that is left
+interface Settings { live: string; done: string; task: string; project: string; wait: number; template: string; autoArm: boolean }
+const EMPTY: Settings = { live: "", done: "", task: "", project: "", wait: 60, template: "", autoArm: false };
 const STORE = "harnova.stage";
 const CID = /^c_[a-z0-9_]{1,40}$/;
 const FRAME_MS = 10;
@@ -128,32 +131,43 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
 
   const check = async (st: Settings = s): Promise<boolean> => {
     const [live, done] = await Promise.all([readFeed(st.live.trim()), readFeed(st.done.trim())]);
-    const p = stagePreflight({ task: st.task, live, done });
+    const p = stagePreflight({ task: st.task, live, done, single: !st.done.trim() });
     setProblems(p);
     return p.length === 0;
   };
 
-  // D-814: the panel fills itself — the newest live task ready to start, the newest VERIFIED one and, for a new live
-  // task, its goal in words — then checks; anything it could not find stays as it was and the check says what is missing
+  // D-814 / D-816: Prepare — the live task stays while it is unused; otherwise the newest unused one, otherwise a fresh copy
+  // of the template (the demo task: its spec and oracle); the template, the finished task (optional) and the task in words
+  // are taken from what was found when empty; then the check. Anything missing stays as it was and is said.
   const [filling, setFilling] = useState(false);
   const [notes, setNotes] = useState<Key[]>([]);
-  const fill = async (): Promise<void> => {
+  const prepare = async (): Promise<boolean> => {
     setFilling(true);
     try {
-      const r = await fetch("/api/stage", { credentials: "same-origin", cache: "no-store" }).then((x) => (x.ok ? (x.json() as Promise<{ live: string | null; done: string | null; task: string }>) : null)).catch(() => null);
-      setNotes(fillNotes(r));
-      const cur = load();
-      const next: Settings = { ...cur, ...(r?.live ? { live: r.live } : {}), ...(r?.done ? { done: r.done } : {}), ...(r?.live && r.task && (r.live !== cur.live || !cur.task.trim()) ? { task: r.task } : {}) };
+      const r = await fetch("/api/stage", { credentials: "same-origin", cache: "no-store" }).then((x) => (x.ok ? (x.json() as Promise<{ live: string | null; done: string | null; task: string; template: string | null }>) : null)).catch(() => null);
+      const next: Settings = { ...load() };
+      if (!next.template.trim() && r?.template) next.template = r.template;
+      const out: Key[] = [];
+      if (needsCopy(next.live.trim() ? await readFeed(next.live.trim()) : null)) {
+        if (r?.live) next.live = r.live;
+        else if (next.template.trim()) {
+          const c = await postJson("/api/stage/copy", { id: next.template.trim() }).catch(() => null);
+          if (c && c.status === 201 && typeof c.body.id === "string") next.live = c.body.id;
+          else out.push("stage.fill.copyFailed");
+        }
+      }
+      if (!next.done.trim() && r?.done) next.done = r.done;
+      if (!next.task.trim() && r?.task) next.task = r.task;
+      setNotes([...fillNotes(r ? { live: next.live.trim() || null } : null), ...out]);
       update(next);
-      await check(next);
+      return await check(next);
     } finally {
       setFilling(false);
     }
   };
   useEffect(() => {
     if (!open) return;
-    const cur = load();
-    if (!cur.live.trim() || !cur.done.trim()) void fill();
+    void prepare();
   }, [open]);
 
   const stopMic = () => {
@@ -304,9 +318,11 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       await waitFor(() => false, 8000); // Simo answers; the clicker goes on sooner
       await say(STAGE_GO_AHEAD_BG);
     }
-    const done = await readFeed(st.done.trim());
+    // D-816: no finished task — one task on stage: its own proof once sealed
+    const single = !st.done.trim();
+    const done = single ? null : await readFeed(st.done.trim());
     let path = "/home";
-    for (const step of STAGE_STEPS) {
+    for (const step of single ? STAGE_STEPS_ONE : STAGE_STEPS) {
       if (c.aborted) break;
       const to = go(step, st);
       if (to !== path) {
@@ -319,7 +335,9 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       }
       await focus(step.focus);
       const live = step.screen === "live" || step.id === "back" ? await readFeed(st.live.trim()) : null;
-      const data = (l: StageFeed | null): StageData => ({ task: st.task, project: st.project, live: l ?? { criteria: 0, tests: 0, job: null }, done: done ?? { criteria: 0, tests: 0, job: null } });
+      if (step.needs === "sealed" && !(live && jobSealed(live))) continue;
+      const none: StageFeed = { criteria: 0, tests: 0, job: null };
+      const data = (l: StageFeed | null): StageData => ({ task: st.task, project: st.project, live: l ?? none, done: (single ? l : done) ?? none });
       if (step.intro) await say(step.intro);
       let now = live;
       if (step.wait === "job_sealed") {
@@ -420,6 +438,18 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     }
   };
 
+  // D-816: Arm prepares first (a fresh copy of the demo task when the last one was used), then listens
+  const armReady = async (): Promise<void> => {
+    await prepare();
+    await arm();
+  };
+  const autoArmed = useRef(false);
+  useEffect(() => {
+    if (autoArmed.current || !load().autoArm) return;
+    autoArmed.current = true;
+    void armReady();
+  }, []);
+
   const disarm = () => {
     stopMic();
     setArmed("off");
@@ -440,9 +470,9 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       <button type="button" aria-label={t(armed === "mic" ? "stage.armed" : "stage.armedNoMic")} title={t(armed === "mic" ? "stage.armed" : "stage.armedNoMic")} onClick={() => setOpen(true)} className="fixed bottom-3 left-3 z-50 size-2.5 rounded-full bg-accent opacity-60" />
     );
   }
-  const field = (k: "live" | "done") => (
+  const field = (k: "template" | "live" | "done") => (
     <div className="space-y-1">
-      <label className={label} htmlFor={`stage-${k}`}>{t(k === "live" ? "stage.live" : "stage.done")}</label>
+      <label className={label} htmlFor={`stage-${k}`}>{t(k === "template" ? "stage.template" : k === "live" ? "stage.live" : "stage.done")}</label>
       <div className="flex gap-2">
         <input id={`stage-${k}`} className={input} value={s[k]} onChange={(e) => update({ [k]: e.target.value } as Partial<Settings>)} spellCheck={false} />
         <button type="button" className={btn.ghost} onClick={() => update({ [k]: openChat() } as Partial<Settings>)}>{t("stage.useOpen")}</button>
@@ -453,6 +483,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     <section aria-label={t("stage.title")} className="fixed bottom-20 left-4 z-50 w-[min(34rem,calc(100vw-2rem))] space-y-3 rounded-[12px] border border-line-strong bg-panel p-5 text-sm shadow-xl">
       <h2 className="text-base font-semibold">{t("stage.title")}</h2>
       <p className="text-xs text-mute">{t("stage.hint")}</p>
+      {field("template")}
       {field("live")}
       {field("done")}
       <div className="space-y-1">
@@ -469,12 +500,16 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
           <input id="stage-wait" type="number" min={10} max={600} className={input} value={s.wait} onChange={(e) => update({ wait: Math.max(10, Math.min(600, Number(e.target.value) || 60)) })} />
         </div>
       </div>
+      <label className="flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={s.autoArm} onChange={(e) => update({ autoArm: e.target.checked })} />
+        {t("stage.autoArm")}
+      </label>
       {notes.length > 0 && <ul className="space-y-0.5 text-xs text-mute">{notes.map((k) => <li key={k}>{t(k)}</li>)}</ul>}
       {problems && (problems.length === 0 ? <p className="text-ok">{t("stage.ready")}</p> : <ul className="list-disc space-y-0.5 pl-5 text-warn">{problems.map((k) => <li key={k}>{t(k)}</li>)}</ul>)}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={btn.secondary} disabled={filling} onClick={() => void fill()}>{t(filling ? "stage.filling" : "stage.fill")}</button>
+        <button type="button" className={btn.secondary} disabled={filling} onClick={() => void prepare()}>{t(filling ? "stage.filling" : "stage.fill")}</button>
         <button type="button" className={btn.secondary} onClick={() => void check()}>{t("stage.check")}</button>
-        {armed === "off" ? <button type="button" className={btn.primary} onClick={() => void arm()}>{t("stage.arm")}</button> : <button type="button" className={btn.secondary} onClick={disarm}>{t("stage.disarm")}</button>}
+        {armed === "off" ? <button type="button" className={btn.primary} onClick={() => void armReady()}>{t("stage.arm")}</button> : <button type="button" className={btn.secondary} onClick={disarm}>{t("stage.disarm")}</button>}
         {armed !== "off" && <button type="button" className={btn.secondary} onClick={wake}>{t("stage.wake")}</button>}
         <button type="button" className={btn.ghost} onClick={() => setOpen(false)}>{t("stage.close")}</button>
       </div>
