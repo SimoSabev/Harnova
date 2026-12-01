@@ -14,7 +14,9 @@ import { BootGate } from "./boot.js";
 import { SEARCH_ROUTES, SEARCH_UPSTREAM, forwardSearch } from "./search-upstream.js";
 import type { SearchProviderId } from "./search-upstream.js";
 import type { BootOptions } from "./boot.js";
-import { VoiceError, ensureVoiceAgent, syncVoiceAgent, voiceSignedUrl } from "./voice-upstream.js";
+import { HARNOVA_DEFAULT, HarnovaSaying } from "@mandat/contract";
+import { SAY_MODELS, VoiceError, choosePronunciation, ensureVoiceAgent, syncVoiceAgent, voiceSay, voiceSignedUrl } from "./voice-upstream.js";
+import type { SayModel } from "./voice-upstream.js";
 import type { VoiceAgentState } from "./voice-upstream.js";
 
 /** D-556: the agent made for the person's key (no key inside); a missing or broken file is no agent yet */
@@ -437,11 +439,34 @@ export function createProxyServer(o: ProxyServerOptions): { inference: http.Serv
   });
 
   /** D-556: make the person's Jarvis agent / one signed URL for a session; the key never leaves this process */
-  const voiceAdmin = async (op: "agent" | "session", body: Buffer | null): Promise<{ status: number; body: Record<string, string> }> => {
+  const voiceAdmin = async (op: "agent" | "session" | "say" | "pronunciation", body: Buffer | null): Promise<{ status: number; body: Record<string, string> }> => {
     const key = voiceKeys.elevenlabs;
     if (!key) return { status: 409, body: { error: "voice_not_configured" } };
     const prev = readVoiceState(voiceFile);
     try {
+      // D-821: a line in her voice (the tour, the variants of the name to hear) and the variant she speaks with
+      if (op === "say" || op === "pronunciation") {
+        let q: unknown;
+        try {
+          q = JSON.parse(body?.toString("utf8") ?? "");
+        } catch {
+          q = null;
+        }
+        const b = (q ?? {}) as { text?: unknown; saying?: unknown; model?: unknown };
+        const saying = b.saying === undefined ? undefined : HarnovaSaying.safeParse(b.saying);
+        if (q === null || typeof q !== "object" || (saying && !saying.success)) return { status: 400, body: { error: "bad_request" } };
+        if (op === "say" && (typeof b.text !== "string" || (b.model !== undefined && !SAY_MODELS.includes(b.model as SayModel)))) return { status: 400, body: { error: "bad_request" } };
+        if (!prev) return { status: 409, body: { error: "voice_no_agent" } };
+        if (op === "pronunciation") {
+          if (!saying) return { status: 200, body: { pron: prev.pron ?? HARNOVA_DEFAULT } };
+          const next = await choosePronunciation({ fetch: voiceFetch, key, state: prev, saying: saying.data });
+          writeFileSync(voiceFile, JSON.stringify(next), { mode: 0o600 });
+          return { status: 200, body: { pron: next.pron ?? HARNOVA_DEFAULT } };
+        }
+        const r = await voiceSay({ fetch: voiceFetch, key, state: prev, text: b.text as string, ...(saying ? { saying: saying.data } : {}), ...(b.model !== undefined ? { model: b.model as SayModel } : {}) });
+        if (r.state !== prev) writeFileSync(voiceFile, JSON.stringify(r.state), { mode: 0o600 });
+        return { status: 200, body: { audio: r.audio } };
+      }
       if (op === "session") {
         if (!prev) return { status: 409, body: { error: "voice_no_agent" } };
         // D-588: bring the agent up to date with this code first; a failure keeps the old agent (and is logged)
@@ -467,7 +492,8 @@ export function createProxyServer(o: ProxyServerOptions): { inference: http.Serv
       return { status: 200, body: { agent_id: next.agent_id } };
     } catch (e) {
       if (e instanceof VoiceError && e.detail) voiceLog({ voice_error: e.code, detail: e.detail });
-      return { status: 502, body: { error: e instanceof VoiceError ? e.code : "voice_unreachable" } };
+      const code = e instanceof VoiceError ? e.code : "voice_unreachable";
+      return { status: code === "voice_bad_text" || code === "voice_bad_model" ? 400 : code === "voice_no_agent" ? 409 : 502, body: { error: code } };
     }
   };
 
@@ -524,9 +550,10 @@ export function createProxyServer(o: ProxyServerOptions): { inference: http.Serv
         res.writeHead(204).end();
         return;
       }
-      if (req.method === "POST" && (url.pathname === "/admin/voice/agent" || url.pathname === "/admin/voice/session")) {
+      const voiceOp = ({ "/admin/voice/agent": "agent", "/admin/voice/session": "session", "/admin/voice/say": "say", "/admin/voice/pronunciation": "pronunciation" } as const)[url.pathname as "/admin/voice/agent"];
+      if (req.method === "POST" && voiceOp) {
         const body = await readBody(req);
-        const r = await voiceAdmin(url.pathname === "/admin/voice/agent" ? "agent" : "session", body);
+        const r = await voiceAdmin(voiceOp, body);
         res.writeHead(r.status, { "content-type": "application/json" }).end(JSON.stringify(r.body));
         return;
       }

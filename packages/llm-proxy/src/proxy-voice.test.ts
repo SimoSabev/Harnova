@@ -47,6 +47,8 @@ function fakeEleven(o: { refuseCreate?: boolean } = {}) {
     if (m === "GET" && url.startsWith(`${ELEVEN_BASE}/v1/convai/agents/`)) return Response.json({ conversation_config: { tts: { voice_id: "voice_1" } } });
     if (url.startsWith(`${ELEVEN_BASE}/v1/convai/conversation/get-signed-url`)) return Response.json({ signed_url: "wss://api.elevenlabs.io/v1/convai/conversation?agent_id=agent_j&conversation_signature=s" });
     if (m === "PATCH" && url.startsWith(`${ELEVEN_BASE}/v1/convai/agents/`)) return Response.json({ agent_id: "agent_j" });
+    if (m === "POST" && url === `${ELEVEN_BASE}/v1/pronunciation-dictionaries/add-from-rules`) return Response.json({ id: `dict_${++n}`, version_id: `ver_${n}` });
+    if (m === "POST" && url.startsWith(`${ELEVEN_BASE}/v1/text-to-speech/`)) return new Response(new Uint8Array([0x49, 0x44, 0x33, 9]), { headers: { "content-type": "audio/mpeg" } });
     return new Response("{}", { status: 500 });
   };
   return { f, keys };
@@ -130,5 +132,28 @@ describe("Jarvis through the proxy (D-556)", () => {
     expect(saved.hash).not.toBe("old");
     expect(saved.tool_ids.length).toBeGreaterThan(1);
   });
-});
 
+  it("D-821: say — a line in her voice as mp3 (base64); pronunciation — the variant she speaks with, kept on disk", async () => {
+    const p = await proxy({ voice: { elevenlabs: XI } });
+    await call(p.adm, "/admin/voice/agent", { headers: auth, body: JSON.stringify({ voice_id: "voice_1" }) });
+    const said = await call(p.adm, "/admin/voice/say", { headers: auth, body: JSON.stringify({ text: "Това е Harnova.", saying: "schwa_spelling" }) });
+    expect(said.status).toBe(200);
+    expect(JSON.parse(said.body)).toEqual({ audio: Buffer.from([0x49, 0x44, 0x33, 9]).toString("base64") });
+    expect(JSON.parse(readFileSync(path.join(p.dir, "voice-agent.json"), "utf8")).tries.schwa_spelling).toBeDefined();
+    const now = await call(p.adm, "/admin/voice/pronunciation", { headers: auth, body: "{}" });
+    expect(JSON.parse(now.body)).toEqual({ pron: "ipa_reduced" });
+    const picked = await call(p.adm, "/admin/voice/pronunciation", { headers: auth, body: JSON.stringify({ saying: "schwa_spelling" }) });
+    expect([picked.status, JSON.parse(picked.body)]).toEqual([200, { pron: "schwa_spelling" }]);
+    expect(JSON.parse(readFileSync(path.join(p.dir, "voice-agent.json"), "utf8")).pron).toBe("schwa_spelling");
+    for (const r of [said, now, picked]) expect(r.body).not.toContain(XI);
+  });
+  it("D-821: a bad text or variant is refused before anything is sent; without the agent: voice_no_agent", async () => {
+    const p = await proxy({ voice: { elevenlabs: XI } });
+    expect(JSON.parse((await call(p.adm, "/admin/voice/say", { headers: auth, body: JSON.stringify({ text: "x" }) })).body)).toEqual({ error: "voice_no_agent" });
+    await call(p.adm, "/admin/voice/agent", { headers: auth, body: JSON.stringify({ voice_id: "voice_1" }) });
+    expect((await call(p.adm, "/admin/voice/say", { headers: auth, body: JSON.stringify({ text: 5 }) })).status).toBe(400);
+    expect((await call(p.adm, "/admin/voice/say", { headers: auth, body: JSON.stringify({ text: "x", saying: "nope" }) })).status).toBe(400);
+    expect((await call(p.adm, "/admin/voice/pronunciation", { headers: auth, body: JSON.stringify({ saying: "nope" }) })).status).toBe(400);
+    expect((await call(p.adm, "/admin/voice/say", { body: "{}" })).status).toBe(401);
+  });
+});
