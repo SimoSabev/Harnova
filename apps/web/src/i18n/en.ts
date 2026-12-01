@@ -1917,6 +1917,7 @@ export const en = {
   "stage.check": "Check",
   "stage.autoStart": "Start the demo task by itself (no waiting for the approval on stage)",
   "stage.pre.voice": "Nova has no voice key: add it in Settings → Voice.",
+  "stage.fakeNova": "test mode: silent Nova (?nova=fake), no voice",
   "stage.novaFailed": "Nova did not start — see the reason at Nova, bottom right.",
   "stage.fill.copyFailed": "The demo task could not be copied: it needs an approved spec and an oracle.",
   "stage.autoArm": "Arm when Harnova opens (then a double clap is all that is left)",

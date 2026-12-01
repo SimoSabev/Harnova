@@ -77,6 +77,20 @@ function setNative(e: HTMLInputElement | HTMLTextAreaElement, value: string): vo
   e.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
+/** D-820: the stage types like a person, at a pace the hall can follow (about totalMs for the whole text) */
+export async function typeVisibly(e: HTMLElement | null, value: string, totalMs: number, stop: () => boolean = () => false): Promise<boolean> {
+  if (!(e instanceof HTMLTextAreaElement || e instanceof HTMLInputElement)) return false;
+  reveal(e);
+  e.focus({ preventScroll: true });
+  const steps = Math.max(1, Math.min(value.length, Math.round(totalMs / 45)));
+  for (let i = 1; i <= steps; i++) {
+    if (stop()) return false;
+    setNative(e, value.slice(0, Math.round((value.length * i) / steps)));
+    if (i < steps) await new Promise((r) => setTimeout(r, totalMs / steps));
+  }
+  return true;
+}
+
 export function domUi(): VoiceUi {
   return {
     scan: () => [...document.querySelectorAll<HTMLElement>(SELECTOR)].filter((e) => visible(e) || inClosedDetails(e)).map(describe),

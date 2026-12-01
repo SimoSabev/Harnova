@@ -14,13 +14,14 @@ import { NOVA_START_MS, startWithin } from "../lib/nova-start";
 import type { NovaStep } from "../lib/nova-start";
 import { NovaRibbon } from "./nova-ribbon";
 import { Stage } from "./stage";
+import { fakeNova, fakeNovaWanted, setStageTestLog } from "../lib/stage-fake-nova";
 import type { NovaStageApi, StageHooks, StageSession } from "./stage";
 
 // D-556, D-596: Nova — the voice of Harnova. One button on every page (in the root layout, so a conversation survives
 // moving between screens). The session goes straight to ElevenLabs with a signed URL from the proxy; the tools run here,
 // through the same API as the screens. D-599: the button is the star and the ribbon of the brand kit; every tool call is a
 // step with its verb and target, her speech and the person's are captions, and the control she acts on gets the clamp.
-interface Session { endSession(): Promise<void>; sendUserMessage(text: string): void; sendContextualUpdate(text: string): void; setMicMuted(muted: boolean): void }
+interface Session { endSession(): Promise<void>; sendUserMessage(text: string): void; sendContextualUpdate(text: string): void; setMicMuted(muted: boolean): void; sendUserActivity(): void }
 const CLAMP_MS = 2500;
 
 /** D-599: the clamp (four accent corners) on the control Nova acts on, for a moment */
@@ -156,6 +157,19 @@ export function VoiceButton() {
     // D-817 / D-819: the same Nova as "Talk to Nova" — no override; on stage the stage's rules come as context
     start: async (hooks, context): Promise<StageSession | null> => {
       await stop();
+      // D-820: the silent test Nova (?nova=fake): captions and mode events, no sound, no ElevenLabs
+      if (fakeNovaWanted(window.location.search, window.sessionStorage)) {
+        const f = fakeNova({ ...hooks, onMode: (m) => {
+          send({ type: "mode", mode: m });
+          hooks.onMode(m);
+        } }, { scale: 1, caption: (text) => send({ type: "said", text }) });
+        setStageTestLog(f.log);
+        send({ type: "mode", mode: "listening" });
+        return { ...f.session, end: async () => {
+          await f.session.end();
+          send({ type: "stop" });
+        }, fake: true };
+      }
       // D-813: past NOVA_START_MS the stage goes on without her voice, and says at which step she was stuck
       const r = await startWithin((step) => start(hooks, step), NOVA_START_MS);
       if (!r.ok) {
@@ -167,7 +181,7 @@ export function VoiceButton() {
       const s = r.value;
       if (!s) return null;
       if (context) s.sendContextualUpdate(context);
-      return { say: (cue) => s.sendUserMessage(cue), mute: (on) => s.setMicMuted(on), end: () => stop() };
+      return { say: (cue) => s.sendUserMessage(cue), mute: (on) => s.setMicMuted(on), activity: () => s.sendUserActivity(), end: () => stop() };
     },
     caption: (text) => send({ type: "said", text }),
     idle: () => send({ type: "stop" }),

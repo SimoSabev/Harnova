@@ -40,6 +40,8 @@ body {
 
 /* D-807: on stage the clamp is a spotlight — the rest of the screen dims, the corners are bolder (seen from the hall) */
 .stage-spot { border-radius: 12px; box-shadow: 0 0 0 200vmax rgb(0 0 0 / 0.42); }
+/* D-820: while the stage runs her dock (captions) stays above the blur (components/stage-spot.tsx, z-45) */
+body[data-stage-on] .nova-dock { z-index: 50; }
 .stage-spot.clamp::after { inset: -8px; border-width: 3px; border-radius: 14px; mask: conic-gradient(at 22px 22px, transparent 75%, #000 0) 0 0 / calc(100% - 22px) calc(100% - 22px); }
 
 /* D-599: a profile tile that a note just wrote lands with an accent flash */

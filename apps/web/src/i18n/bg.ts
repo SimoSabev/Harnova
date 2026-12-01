@@ -1893,6 +1893,7 @@ export const bg: Record<Key, string> = {
   "stage.check": "Провери",
   "stage.autoStart": "Пусни демо задачата сама (без да чака одобрение на сцената)",
   "stage.pre.voice": "Nova няма ключ за глас: добави го в Настройки → Глас.",
+  "stage.fakeNova": "тестов режим: Nova без глас (?nova=fake)",
   "stage.novaFailed": "Nova не тръгна — причината е при Nova, долу вдясно.",
   "stage.fill.copyFailed": "Демо задачата не можа да се копира: трябват ѝ одобрена спецификация и оракул.",
   "stage.autoArm": "Нагласи сам, когато Harnova се отвори (тогава остава само двойното пляскане)",
