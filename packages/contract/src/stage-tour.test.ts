@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NOVA_STAGE_CONTEXT_BG, TOUR_FILLERS, TOUR_STEPS, tourLine } from "./stage-tour.js";
+import { NOVA_STAGE_CONTEXT_BG, TOUR_APPROVE_BY_PERSON, TOUR_FILLERS, TOUR_HOOK, TOUR_SLATE, TOUR_STEPS, tourLine, tourLinesAhead } from "./stage-tour.js";
 import type { StageFeed } from "./stage.js";
 import { stageCue, stageLineOf } from "./voice.js";
 
@@ -75,5 +75,20 @@ describe("Nova's tour of Harnova (D-819)", () => {
   it("D-820: she answers Simo's go-ahead herself with the short line, and stays silent in a silence", () => {
     expect(NOVA_STAGE_CONTEXT_BG).toContain("„С удоволствие. Гледайте екрана.“");
     expect(NOVA_STAGE_CONTEXT_BG).toMatch(/не питаш дали някой е там/);
+  });
+  it("D-821: one story with a hook, big words on the key beats and a closing slate — short, spoken, no ids", () => {
+    expect(TOUR_HOOK.split(/\s+/).length).toBeLessThanOrEqual(8);
+    expect(TOUR_SLATE.line).toBe("Агентите пишат. Harnova доказва.");
+    const kicked = TOUR_STEPS.filter((s) => s.kicker).map((s) => [s.id, s.kicker]);
+    expect(kicked).toEqual([["type", "ЗАДАЧА"], ["interview", "ИНТЕРВЮ"], ["research", "ПРОУЧВАНЕ"], ["memory", "ПАМЕТ"], ["final", "СПЕЦИФИКАЦИЯ"], ["oracle", "СКРИТИ ТЕСТОВЕ"], ["working", "ПЯСЪЧНИК"], ["verdict", "ПРИСЪДА"]]);
+    for (const [, k] of kicked) expect(String(k).length).toBeLessThanOrEqual(16);
+  });
+  it("D-821: every line the tour may say before the verdict, to be made in her voice before she says it", () => {
+    const lines = tourLinesAhead(data());
+    expect(lines).toContain(tourLine(TOUR_STEPS.find((s) => s.id === "home")!, data()));
+    expect(lines).toContain(TOUR_APPROVE_BY_PERSON);
+    for (const f of TOUR_FILLERS) expect(lines).toContain(f);
+    expect(lines.some((l) => l.startsWith("Присъдата"))).toBe(false);
+    expect(new Set(lines).size).toBe(lines.length);
   });
 });

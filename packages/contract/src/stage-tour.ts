@@ -20,31 +20,38 @@ export interface TourStep {
   action?: TourAction;
   /** said only when the demo task is sealed */
   needs?: "sealed";
+  /** D-821: the big word on the screen for this beat (kinetic caption) */
+  kicker?: string;
 }
 
 export const TOUR_STEPS: readonly TourStep[] = [
   { id: "home", path: "/home", focus: "home-tiles" },
   { id: "home-next", path: "/home", focus: "home-next" },
   { id: "start", path: "/", focus: "composer" },
-  { id: "type", path: "/", focus: "composer", action: "type_prompt" },
+  { id: "type", path: "/", focus: "composer", action: "type_prompt", kicker: "ЗАДАЧА" },
   { id: "send", path: "/", focus: "composer", action: "send" },
-  { id: "interview", path: "new_chat", focus: "path|interview" },
+  { id: "interview", path: "new_chat", focus: "path|interview", kicker: "ИНТЕРВЮ" },
   { id: "thinking", path: "new_chat", focus: "thinking|interview", action: "wait_turn" },
   { id: "questions", path: "new_chat", focus: "questions" },
-  { id: "research", path: "/research?new=1", focus: "research-form" },
+  { id: "research", path: "/research?new=1", focus: "research-form", kicker: "ПРОУЧВАНЕ" },
   { id: "research-type", path: "/research?new=1", focus: "research-question", action: "type_research" },
   { id: "projects", path: "/harness", focus: "css:main section" },
-  { id: "memory", path: "/memory", focus: "memory|css:main section" },
+  { id: "memory", path: "/memory", focus: "memory|css:main section", kicker: "ПАМЕТ" },
   { id: "models", path: "/settings/models", focus: "models|css:main section" },
-  { id: "final", path: "live", focus: "spec" },
-  { id: "oracle", path: "live", focus: "oracle" },
+  { id: "final", path: "live", focus: "spec", kicker: "СПЕЦИФИКАЦИЯ" },
+  { id: "oracle", path: "live", focus: "oracle", kicker: "СКРИТИ ТЕСТОВЕ" },
   { id: "approve", path: "live", focus: "oracle-start", action: "approve" },
-  { id: "working", path: "live", focus: "job" },
+  { id: "working", path: "live", focus: "job", kicker: "ПЯСЪЧНИК" },
   { id: "waiting", path: "live", focus: "job", action: "wait_sealed" },
-  { id: "verdict", path: "live", focus: "seal", needs: "sealed" },
+  { id: "verdict", path: "live", focus: "seal", needs: "sealed", kicker: "ПРИСЪДА" },
   { id: "change", path: "live", focus: "diff", needs: "sealed" },
   { id: "handover", path: "/home", focus: null },
 ];
+
+// D-821 (Simo 1.12.2026: "boring — I want it like those AI OS demo videos, one demo"): one story with a hook first and
+// a slate last; a big word on the key beats (TourStep.kicker)
+export const TOUR_HOOK = "Агентите пишат код. Кой го проверява?";
+export const TOUR_SLATE = { title: "Harnova", line: "Агентите пишат. Harnova доказва." } as const;
 
 /** said one by one while the agent works (about every 20 s), so the hall never waits in silence */
 export const TOUR_FILLERS: readonly string[] = [
@@ -130,6 +137,18 @@ export function tourLine(step: TourStep, d: StageData): string {
     default:
       return "";
   }
+}
+
+/** D-821: every line the tour may say before the verdict (the verdict's own lines are made when it comes) — to make them in
+ * her voice while she greets Simo, so each one is ready the moment its screen is */
+export function tourLinesAhead(d: StageData): string[] {
+  const out = new Set<string>();
+  for (const s of TOUR_STEPS) if (s.needs !== "sealed" && s.id !== "waiting") out.add(tourLine(s, d));
+  out.add(tourLine({ id: "waiting", path: "live", focus: null }, { ...d, live: { ...d.live, job: null } }));
+  out.add(tourLine({ id: "verdict", path: "live", focus: null }, { ...d, live: { ...d.live, job: null } }));
+  out.add(TOUR_APPROVE_BY_PERSON);
+  for (const f of TOUR_FILLERS) out.add(f);
+  return [...out].filter((l) => l.trim() !== "");
 }
 
 /** D-819: the stage's rules for Nova, given as context after her normal start (no override of her prompt) */
