@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NOVA_FIRST_MESSAGE_BG, NOVA_PROMPT_BG, VOICE_TOOLS, VoiceProviderId, VoiceToolCall, voiceToolNames } from "./voice.js";
+import { NOVA_FIRST_MESSAGE_BG, NOVA_PROMPT_BG, VOICE_TOOLS, VoiceProviderId, VoiceToolCall, voiceToolNames, NOVA_DEMO_CUE, NOVA_STAGE_FIRST_MESSAGE_BG, STAGE_CUE_MARK, novaDemoBrief } from "./voice.js";
 
 // D-556 (Simo 20.11.2026): Jarvis — a voice that listens, speaks Bulgarian and acts through the same actions as the
 // screens. The tools are one list in the contract; every voice engine gets the same list.
@@ -126,5 +126,34 @@ describe("Nova on stage (D-807)", () => {
     expect(stageCue("  Готово.  ")).toBe("[СЦЕНА] Кажи: Готово.");
     expect(() => stageCue("   ")).toThrow();
     expect(() => stageCue("а".repeat(STAGE_LINE_MAX + 1))).toThrow();
+  });
+});
+
+// D-817 (Simo 1.12.2026: "the clap wakes the real Nova, in a demo mode, prepared and tested"): no scripted director and
+// no other voice — the same Nova as "Talk to Nova" (her voice, her tools) gets the demo plan as context and a cue to greet
+describe("Nova's demo mode (D-817)", () => {
+  const d = { task: "Двойно обозначаване на цените в евро и лева", project: "„Пекарна“ — онлайн магазин", criteria: 5, tests: 1, waitSec: 180 };
+  it("the plan has the prepared facts, every step, and the rules", () => {
+    const b = novaDemoBrief(d);
+    expect(b).toContain("РЕЖИМ ДЕМО");
+    expect(b).toContain("„Двойно обозначаване на цените в евро и лева“");
+    expect(b).toContain("5 проверими критерия");
+    expect(b).toContain("1 скрит тест");
+    expect(b).toContain(NOVA_STAGE_FIRST_MESSAGE_BG);
+    expect(b).toMatch(/Одобри и започни/);
+    expect(b).toMatch(/task_status/);
+    expect(b).toMatch(/180 секунди/);
+    expect(b).toMatch(/връщам ти думата/);
+    expect(b).toMatch(/не одобряваш/);
+    expect(b).not.toMatch(/c_[a-z0-9]/);
+  });
+  it("a missing project or count drops its clause, never a zero", () => {
+    const b = novaDemoBrief({ ...d, project: "", criteria: 0, tests: 0 });
+    expect(b).not.toMatch(/ 0 /);
+    expect(b).not.toContain("Проектът:");
+  });
+  it("the cue is the app's, not a person's, and starts the greeting", () => {
+    expect(NOVA_DEMO_CUE.startsWith(STAGE_CUE_MARK)).toBe(true);
+    expect(NOVA_DEMO_CUE).toMatch(/поздрави/i);
   });
 });
