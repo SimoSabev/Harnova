@@ -438,6 +438,7 @@ export function createProxyServer(o: ProxyServerOptions): { inference: http.Serv
     })();
   });
 
+  let voiceQueue: Promise<unknown> = Promise.resolve();
   /** D-556: make the person's Jarvis agent / one signed URL for a session; the key never leaves this process */
   const voiceAdmin = async (op: "agent" | "session" | "say" | "pronunciation", body: Buffer | null): Promise<{ status: number; body: Record<string, string> }> => {
     const key = voiceKeys.elevenlabs;
@@ -553,7 +554,10 @@ export function createProxyServer(o: ProxyServerOptions): { inference: http.Serv
       const voiceOp = ({ "/admin/voice/agent": "agent", "/admin/voice/session": "session", "/admin/voice/say": "say", "/admin/voice/pronunciation": "pronunciation" } as const)[url.pathname as "/admin/voice/agent"];
       if (req.method === "POST" && voiceOp) {
         const body = await readBody(req);
-        const r = await voiceAdmin(voiceOp, body);
+        // D-821: one voice operation at a time — they read and write the agent's state file (the tour makes 3 lines at once)
+        const mine = voiceQueue.catch(() => undefined).then(() => voiceAdmin(voiceOp, body));
+        voiceQueue = mine;
+        const r = await mine;
         res.writeHead(r.status, { "content-type": "application/json" }).end(JSON.stringify(r.body));
         return;
       }
