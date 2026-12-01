@@ -1909,6 +1909,8 @@ export const bg: Record<Key, string> = {
   "stage.close": "Затвори",
   "stage.armed": "Нагласено: двойно пляскане, ⌥⌘N или кликерът събуждат Nova",
   "stage.armedNoMic": "Нагласено без микрофон: ⌥⌘N или кликерът събуждат Nova",
+  "stage.agentWorking": "Агентът работи · реално време {time}",
+  "stage.music": "Музика под обиколката (създадена в приложението, стихва под гласа на Nova)",
   "stage.running": "На сцената · Nova показва Harnova · Esc спира",
   "stage.pre.task": "Липсва задачата с няколко думи.",
   "stage.pre.live": "Няма жив разговор или не се чете.",

@@ -11,6 +11,7 @@ import { STAGE_TASK, stageTemplate } from "./stage-fixture";
 // research question typed and not sent; "Approve and start" is pressed only with autoStart; the outline is gone at the
 // end and on Esc.
 interface Log {
+  shows: string[];
   fake: { lines: { text: string; sent: number; start: number | null; end: number | null }[]; cut: unknown[]; muted: boolean; ended: boolean; activity: number };
   steps: { id: string; path: string; mark: string | null; at: number }[];
   approved: number;
@@ -88,6 +89,13 @@ test("the whole tour: every screen and module, every line to its end, typed, sen
   expect(research).toEqual([]);
   // autoStart: the stage pressed "Approve and start" once
   expect(log.approved).toBe(1);
+  // D-821: one story — the hook first, the big words on the beats, the cursor that clicks, the agent's real time, the slate last
+  expect(log.shows[0]).toBe("hook");
+  expect(log.shows.at(-1)).toBe("slate");
+  for (const w of ["kicker:ЗАДАЧА", "kicker:ИНТЕРВЮ", "kicker:СПЕЦИФИКАЦИЯ", "kicker:СКРИТИ ТЕСТОВЕ", "cursor", "click", "clock"]) expect(log.shows, w).toContain(w);
+  expect(lines.some((l) => l.text === "Агентите пишат код. Кой го проверява?")).toBe(true);
+  await expect(page.locator("[data-stage-card], [data-stage-cursor], [data-stage-clock], [data-stage-kicker]")).toHaveCount(0);
+  expect(await page.locator("main").evaluate((m) => (m as HTMLElement).style.transform)).toBe("");
 
   // the end: no outline, no blur
   await expect(page.locator("[data-stage-spot]")).toHaveCount(0);
@@ -105,6 +113,8 @@ test("without autoStart she asks Simo to press it and the stage never presses; E
   await expect(page.locator("[data-stage-spot][data-visible='true']")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-stage-spot]")).toHaveCount(0, { timeout: 1000 });
+  await expect(page.locator("[data-stage-card], [data-stage-cursor], [data-stage-clock], [data-stage-kicker]")).toHaveCount(0);
+  expect(await page.locator("main").evaluate((m) => (m as HTMLElement).style.transform)).toBe("");
   const log = (await readLog(page)) as Log;
   expect(log.approved).toBe(0);
   expect(log.fake.ended).toBe(true);

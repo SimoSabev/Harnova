@@ -78,7 +78,7 @@ function setNative(e: HTMLInputElement | HTMLTextAreaElement, value: string): vo
 }
 
 /** D-820: the stage types like a person, at a pace the hall can follow (about totalMs for the whole text) */
-export async function typeVisibly(e: HTMLElement | null, value: string, totalMs: number, stop: () => boolean = () => false): Promise<boolean> {
+export async function typeVisibly(e: HTMLElement | null, value: string, totalMs: number, stop: () => boolean = () => false, onStep: () => void = () => undefined): Promise<boolean> {
   if (!(e instanceof HTMLTextAreaElement || e instanceof HTMLInputElement)) return false;
   reveal(e);
   e.focus({ preventScroll: true });
@@ -86,6 +86,7 @@ export async function typeVisibly(e: HTMLElement | null, value: string, totalMs:
   for (let i = 1; i <= steps; i++) {
     if (stop()) return false;
     setNative(e, value.slice(0, Math.round((value.length * i) / steps)));
+    onStep();
     if (i < steps) await new Promise((r) => setTimeout(r, totalMs / steps));
   }
   return true;

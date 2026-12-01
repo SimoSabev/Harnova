@@ -1,0 +1,33 @@
+// D-821 (Simo 1.12.2026: "boring — like those AI OS demo videos"): the stage's virtual camera, pure. The page (<main>)
+// zooms into a small module so the hall can read it, the module brought towards the middle; a module that already fills
+// much of the screen is shown as it is. The zoomed page always covers its own box, so no empty space shows. Boxes are in
+// the page's own (untransformed) coordinates; `unproject` turns a box seen through the camera back into them.
+
+export interface Rect { top: number; left: number; width: number; height: number }
+export interface Camera { scale: number; tx: number; ty: number }
+export const IDENTITY: Camera = { scale: 1, tx: 0, ty: 0 };
+export const CAMERA_MAX = 1.3;
+/** the module fills at most this share of the screen after the zoom */
+const FILL = 0.72;
+const MIN_ZOOM = 1.08;
+
+export function cameraFor(target: Rect, main: Rect, view: { width: number; height: number }): Camera {
+  const raw = Math.min(CAMERA_MAX, (FILL * view.width) / Math.max(1, target.width), (FILL * view.height) / Math.max(1, target.height));
+  if (raw < MIN_ZOOM) return IDENTITY;
+  const s = Math.round(raw * 100) / 100;
+  const cx = target.left + target.width / 2;
+  const cy = target.top + target.height / 2;
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  const tx = clamp(view.width / 2 - main.left - s * (cx - main.left), -(s - 1) * main.width, 0);
+  const ty = clamp(view.height / 2 - main.top - s * (cy - main.top), -(s - 1) * main.height, 0);
+  return { scale: s, tx: Math.round(tx), ty: Math.round(ty) };
+}
+
+export function unproject(seen: Rect, main: Rect, c: Camera): Rect {
+  return {
+    top: main.top + (seen.top - main.top - c.ty) / c.scale,
+    left: main.left + (seen.left - main.left - c.tx) / c.scale,
+    width: seen.width / c.scale,
+    height: seen.height / c.scale,
+  };
+}

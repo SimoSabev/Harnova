@@ -184,6 +184,7 @@ export function VoiceButton() {
       return { say: (cue) => s.sendUserMessage(cue), mute: (on) => s.setMicMuted(on), activity: () => s.sendUserActivity(), end: () => stop() };
     },
     caption: (text) => send({ type: "said", text }),
+    listening: () => send({ type: "mode", mode: "listening" }),
     idle: () => send({ type: "stop" }),
   };
 
