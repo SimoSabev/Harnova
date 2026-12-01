@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STAGE_STEPS, gateFacts, jobSealed, stageLine, verdictBg } from "./stage.js";
+import { STAGE_STEPS, STAGE_STEPS_ONE, gateFacts, jobSealed, stageLine, verdictBg } from "./stage.js";
 import type { StageData, StageFeed, StageGate } from "./stage.js";
 
 // D-807 (Simo 30.11.2026): Nova's part on stage. The steps and their lines are fixed; every number in a line comes from the
@@ -102,5 +102,31 @@ describe("lines that follow what really happened (D-807, stage dry run 30.11)", 
     const notYet = line("working", data({ live: feed() }));
     expect(notYet).not.toMatch(/тръгна/);
     expect(notYet).toMatch(/Симо/);
+  });
+});
+
+// D-816 (Simo 1.12.2026: "one project, always one task"): with no finished task Nova shows the live task's own proof —
+// she explains what will be checked while the agent works, then the verdict, the checks, the change and the ledger of
+// that same task; if it is not sealed in time she says it is still being proven and the proof steps are skipped.
+describe("one task on stage (D-816)", () => {
+  const one = (id: string) => {
+    const s = STAGE_STEPS_ONE.find((x) => x.id === id);
+    if (!s) throw new Error(id);
+    return s;
+  };
+  it("never leaves the live task; the proof steps need its seal", () => {
+    expect(STAGE_STEPS_ONE.map((s) => s.id)).toEqual(["hello", "task", "oracle", "approve", "working", "waiting", "verdict", "checks", "change", "ledger", "handover"]);
+    expect(STAGE_STEPS_ONE.every((s) => s.screen !== "done")).toBe(true);
+    expect(one("waiting").wait).toBe("job_sealed");
+    expect(["verdict", "checks", "change", "ledger"].map((id) => one(id).needs)).toEqual(["sealed", "sealed", "sealed", "sealed"]);
+    expect(STAGE_STEPS.every((s) => s.needs === undefined)).toBe(true);
+  });
+  it("while waiting she says what will be checked; after it, that the verdict came or that it is still being proven", () => {
+    expect(one("waiting").intro).toMatch(/скритите тестове/);
+    const live = feed({ job: { status: "running", verdict: null, gates: [] } });
+    expect(stageLine(one("waiting"), data({ live, done: live }))).toMatch(/още работи/);
+    const done = feed({ job: sealed("VERIFIED") });
+    expect(stageLine(one("waiting"), data({ live: done, done }))).toMatch(/присъдата/i);
+    expect(stageLine(one("verdict"), data({ live: done, done }))).toMatch(/ПРОВЕРЕНО/);
   });
 });

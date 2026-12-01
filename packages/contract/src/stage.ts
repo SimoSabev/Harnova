@@ -29,6 +29,8 @@ export interface StageStep {
   intro?: string;
   /** approve: the line, then wait for the job; back: the intro, wait for the seal (or the time), then the line */
   wait?: "job_started" | "job_sealed";
+  /** D-816: said only when the live task is sealed (the one-task script's proof steps) */
+  needs?: "sealed";
 }
 
 export const STAGE_STEPS: readonly StageStep[] = [
@@ -43,6 +45,28 @@ export const STAGE_STEPS: readonly StageStep[] = [
   { id: "change", screen: "done", focus: "diff" },
   { id: "ledger", screen: "done", focus: "seal" },
   { id: "back", screen: "live", focus: "job", intro: "Да се върнем на нашата задача.", wait: "job_sealed" },
+  { id: "handover", screen: "home", focus: null },
+];
+
+/** D-816 (Simo 1.12.2026: "one project, always one task"): no finished task — Nova stays on the live one, says what will
+ * be checked while the agent works, then shows that same task's proof once it is sealed (or that it is still proven) */
+export const STAGE_STEPS_ONE: readonly StageStep[] = [
+  { id: "hello", screen: "home", focus: null },
+  { id: "task", screen: "live", focus: "spec" },
+  { id: "oracle", screen: "live", focus: "oracle" },
+  { id: "approve", screen: "live", focus: "oracle-start", wait: "job_started" },
+  { id: "working", screen: "live", focus: "job" },
+  {
+    id: "waiting",
+    screen: "live",
+    focus: "job",
+    intro: "Докато агентът пише, ще ви кажа какво ще провери Harnova, когато той свърши: скритите тестове, старите тестове на проекта, дали нещо е изтрито или отслабено, типовете и мутациите. Всичко това — в нов пясъчник, до който агентът няма достъп.",
+    wait: "job_sealed",
+  },
+  { id: "verdict", screen: "live", focus: "seal", needs: "sealed" },
+  { id: "checks", screen: "live", focus: "gates", needs: "sealed" },
+  { id: "change", screen: "live", focus: "diff", needs: "sealed" },
+  { id: "ledger", screen: "live", focus: "seal", needs: "sealed" },
   { id: "handover", screen: "home", focus: null },
 ];
 
@@ -125,6 +149,8 @@ export function stageLine(step: StageStep, d: StageData): string {
       return "Всяка присъда се записва в дневник — верига от хешове. Ако някой промени дори един ред в него, проверката казва точно кой.";
     case "back":
       return backLine(d.live);
+    case "waiting":
+      return d.live.job?.verdict ? "Готово — присъдата дойде. Ето я." : "Агентът още работи, а проверката в нов пясъчник отнема време. Присъдата ще е на екрана до края на презентацията — и ще бъде само доказана.";
     case "handover":
       return "Това беше Harnova. Агентите пишат, Harnova доказва. Симо, връщам ти думата.";
     default:
