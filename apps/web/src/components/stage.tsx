@@ -9,7 +9,7 @@ import type { Key } from "../i18n/t";
 import { desktopBridge } from "../lib/client/desktop";
 import { CLAP_START, clapStep } from "../lib/stage-clap";
 import type { ClapState } from "../lib/stage-clap";
-import { stageFeedOf, stagePreflight } from "../lib/stage";
+import { fillNotes, stageFeedOf, stagePreflight } from "../lib/stage";
 import type { NovaStep } from "../lib/nova-start";
 import type { ConversationFeed } from "../lib/conversation-types";
 import { btn, input, label } from "./ui";
@@ -136,10 +136,12 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
   // D-814: the panel fills itself — the newest live task ready to start, the newest VERIFIED one and, for a new live
   // task, its goal in words — then checks; anything it could not find stays as it was and the check says what is missing
   const [filling, setFilling] = useState(false);
+  const [notes, setNotes] = useState<Key[]>([]);
   const fill = async (): Promise<void> => {
     setFilling(true);
     try {
       const r = await fetch("/api/stage", { credentials: "same-origin", cache: "no-store" }).then((x) => (x.ok ? (x.json() as Promise<{ live: string | null; done: string | null; task: string }>) : null)).catch(() => null);
+      setNotes(fillNotes(r));
       const cur = load();
       const next: Settings = { ...cur, ...(r?.live ? { live: r.live } : {}), ...(r?.done ? { done: r.done } : {}), ...(r?.live && r.task && (r.live !== cur.live || !cur.task.trim()) ? { task: r.task } : {}) };
       update(next);
@@ -467,6 +469,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
           <input id="stage-wait" type="number" min={10} max={600} className={input} value={s.wait} onChange={(e) => update({ wait: Math.max(10, Math.min(600, Number(e.target.value) || 60)) })} />
         </div>
       </div>
+      {notes.length > 0 && <ul className="space-y-0.5 text-xs text-mute">{notes.map((k) => <li key={k}>{t(k)}</li>)}</ul>}
       {problems && (problems.length === 0 ? <p className="text-ok">{t("stage.ready")}</p> : <ul className="list-disc space-y-0.5 pl-5 text-warn">{problems.map((k) => <li key={k}>{t(k)}</li>)}</ul>)}
       <div className="flex flex-wrap gap-2">
         <button type="button" className={btn.secondary} disabled={filling} onClick={() => void fill()}>{t(filling ? "stage.filling" : "stage.fill")}</button>

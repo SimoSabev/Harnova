@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StageFeed } from "@mandat/contract";
-import { pickStage, stageFeedOf, stagePreflight } from "./stage";
+import { fillNotes, pickStage, stageFeedOf, stagePreflight } from "./stage";
 import type { ConversationFeed } from "./conversation-types";
 
 // D-807 (Simo 30.11.2026): before the show the stage checks the two tasks it will show; the feed gives it the numbers.
@@ -53,5 +53,16 @@ describe("the stage fills itself (D-814)", () => {
   it("the goal is cut to one short sentence", () => {
     const r = pickStage([c("c_l", feed(), `Безплатна доставка над 50 €. ${"дълго ".repeat(60)}`)]);
     expect(r.task).toBe("Безплатна доставка над 50 €");
+  });
+});
+
+// D-814 (live test 1.12.2026: "Fill in does not work"): with nothing ready it found nothing and said nothing. It now says
+// what each missing task needs, so the person knows what to prepare.
+describe("what Fill in could not find (D-814)", () => {
+  it("names each task it did not find; nothing when both were found", () => {
+    expect(fillNotes({ live: null, done: null, task: "" })).toEqual(["stage.fill.noLive", "stage.fill.noDone"]);
+    expect(fillNotes({ live: "c_a", done: null, task: "x" })).toEqual(["stage.fill.noDone"]);
+    expect(fillNotes({ live: "c_a", done: "c_b", task: "x" })).toEqual([]);
+    expect(fillNotes(null)).toEqual(["stage.fill.failed"]);
   });
 });

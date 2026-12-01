@@ -39,3 +39,9 @@ export function pickStage(cands: readonly { id: string; feed: StageFeed; goal: s
   const task = first.replace(/[.!?]$/, "").slice(0, 140).trim();
   return { live: live?.id ?? null, done: done?.id ?? null, task };
 }
+
+/** D-814: what Fill in says it could not find (null: the request itself failed) */
+export function fillNotes(r: { live: string | null; done: string | null } | null): Key[] {
+  if (!r) return ["stage.fill.failed"];
+  return [...(r.live ? [] : (["stage.fill.noLive"] as const)), ...(r.done ? [] : (["stage.fill.noDone"] as const))];
+}
