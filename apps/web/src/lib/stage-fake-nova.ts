@@ -1,4 +1,4 @@
-import { NOVA_FIRST_MESSAGE_BG, NOVA_STAGE_FIRST_MESSAGE_BG, STAGE_GO_AHEAD_BG } from "@mandat/contract";
+import { NOVA_FIRST_MESSAGE_BG, NOVA_STAGE_FIRST_MESSAGE_BG, STAGE_GO_AHEAD_BG, TOUR_TEST_ANSWER, stageLineOf } from "@mandat/contract";
 import type { VoiceMode } from "./stage-say";
 
 // D-820: a silent Nova for tests (the e2e and a visual run without ElevenLabs). She makes no sound — there is no other
@@ -12,7 +12,7 @@ export interface FakeLine { text: string; sent: number; start: number | null; en
 export interface FakeLog { lines: FakeLine[]; cut: { line: string; by: string }[]; muted: boolean; ended: boolean; activity: number }
 export interface FakeSession { say(cue: string): void; mute(on: boolean): void; activity(): void; end(): Promise<void> }
 
-export const FAKE_SIMO = "Да, твой ред е.";
+export const FAKE_SIMO = TOUR_TEST_ANSWER;
 export const FAKE_REPLY = STAGE_GO_AHEAD_BG;
 const LATENCY_MS = 600;
 const WORDS_PER_SEC = 3;
@@ -32,11 +32,6 @@ export function fakeNovaWanted(search: string, store: Store | null): boolean {
     return q === "fake";
   }
 }
-
-const lineOf = (cue: string): string => {
-  const i = cue.indexOf("Кажи:");
-  return (i >= 0 ? cue.slice(i + 5) : cue).trim();
-};
 
 export function fakeNova(h: FakeHooks, o: { scale: number; caption(text: string): void; now?: () => number }): { session: FakeSession; log: FakeLog } {
   const now = o.now ?? (() => Date.now());
@@ -88,7 +83,7 @@ export function fakeNova(h: FakeHooks, o: { scale: number; caption(text: string)
   return {
     log,
     session: {
-      say: (cue) => speak(lineOf(cue)),
+      say: (cue) => speak(stageLineOf(cue)),
       mute: (on) => {
         log.muted = on;
       },
