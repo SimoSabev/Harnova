@@ -45,7 +45,9 @@ export function pickStage(cands: readonly { id: string; feed: StageFeed; goal: s
 }
 
 /** D-816: the live task was used (its job started) or is missing — the stage makes a fresh copy of the template */
-export const needsCopy = (live: StageFeed | null): boolean => live === null || jobStarted(live);
+export const needsCopy = (live: StageFeed | null): boolean => live === null || jobStarted(live) || live.tests === 0;
+/** D-816: the finished task stays only while it is VERIFIED (it is optional: one task on stage without it) */
+export const keepDone = (done: StageFeed | null): boolean => done?.job?.verdict === "VERIFIED";
 
 /** D-814 / D-816: what Prepare says it could not find (null: the request itself failed); the finished task is optional */
 export function fillNotes(r: { live: string | null } | null): Key[] {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StageFeed } from "@mandat/contract";
-import { fillNotes, needsCopy, pickStage, stageFeedOf, stagePreflight } from "./stage";
+import { fillNotes, keepDone, needsCopy, pickStage, stageFeedOf, stagePreflight } from "./stage";
 import type { ConversationFeed } from "./conversation-types";
 
 // D-807 (Simo 30.11.2026): before the show the stage checks the two tasks it will show; the feed gives it the numbers.
@@ -82,5 +82,15 @@ describe("one task on stage (D-816)", () => {
     expect(needsCopy(feed())).toBe(false);
     expect(needsCopy(feed({ job: { status: "running", verdict: null, gates: [] } }))).toBe(true);
     expect(needsCopy(null)).toBe(true);
+    // a conversation with no oracle (an old one left in the field) cannot go live either
+    expect(needsCopy(feed({ tests: 0 }))).toBe(true);
+  });
+});
+
+describe("Prepare keeps only what can run (D-816)", () => {
+  it("a finished task that is not VERIFIED is dropped (it is optional); a VERIFIED one stays", () => {
+    expect(keepDone(feed({ job: { status: "running", verdict: null, gates: [] } }))).toBe(false);
+    expect(keepDone(null)).toBe(false);
+    expect(keepDone(feed({ job: verified }))).toBe(true);
   });
 });

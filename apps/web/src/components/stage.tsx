@@ -9,7 +9,7 @@ import type { Key } from "../i18n/t";
 import { desktopBridge } from "../lib/client/desktop";
 import { CLAP_START, clapStep } from "../lib/stage-clap";
 import type { ClapState } from "../lib/stage-clap";
-import { fillNotes, needsCopy, stageFeedOf, stagePreflight } from "../lib/stage";
+import { fillNotes, keepDone, needsCopy, stageFeedOf, stagePreflight } from "../lib/stage";
 import { postJson } from "../lib/client/api";
 import type { NovaStep } from "../lib/nova-start";
 import type { ConversationFeed } from "../lib/conversation-types";
@@ -145,7 +145,8 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     setFilling(true);
     try {
       const r = await fetch("/api/stage", { credentials: "same-origin", cache: "no-store" }).then((x) => (x.ok ? (x.json() as Promise<{ live: string | null; done: string | null; task: string; template: string | null }>) : null)).catch(() => null);
-      const next: Settings = { ...load() };
+      const cur = load();
+      const next: Settings = { ...cur };
       if (!next.template.trim() && r?.template) next.template = r.template;
       const out: Key[] = [];
       if (needsCopy(next.live.trim() ? await readFeed(next.live.trim()) : null)) {
@@ -156,8 +157,10 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
           else out.push("stage.fill.copyFailed");
         }
       }
+      if (next.done.trim() && !keepDone(await readFeed(next.done.trim()))) next.done = "";
       if (!next.done.trim() && r?.done) next.done = r.done;
-      if (!next.task.trim() && r?.task) next.task = r.task;
+      // a new live task brings its own words (the template's goal); words typed for the same task stay
+      if (r?.task && (next.live !== cur.live || !next.task.trim())) next.task = r.task;
       setNotes([...fillNotes(r ? { live: next.live.trim() || null } : null), ...out]);
       update(next);
       return await check(next);
