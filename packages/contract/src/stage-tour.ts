@@ -9,7 +9,8 @@ import type { StageData, StageFeed } from "./stage.js";
 // The lines are Bulgarian only — the demo's script, not screen text (apps/web keeps no Cyrillic outside its catalog).
 
 /** where a step happens: a path, the conversation the prompt just started, or the prepared demo task */
-export type TourPath = "/home" | "/" | "/research" | "/harness" | "/memory" | "/settings/models" | "new_chat" | "live";
+// D-820: the research form itself (a plain /research opens the latest report when there is one)
+export type TourPath = "/home" | "/" | "/research?new=1" | "/harness" | "/memory" | "/settings/models" | "new_chat" | "live";
 export type TourAction = "type_prompt" | "send" | "wait_turn" | "type_research" | "approve" | "wait_started" | "wait_sealed";
 export interface TourStep {
   id: string;
@@ -30,8 +31,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
   { id: "interview", path: "new_chat", focus: "path|interview" },
   { id: "thinking", path: "new_chat", focus: "thinking|interview", action: "wait_turn" },
   { id: "questions", path: "new_chat", focus: "questions" },
-  { id: "research", path: "/research", focus: "research-form" },
-  { id: "research-type", path: "/research", focus: "research-question", action: "type_research" },
+  { id: "research", path: "/research?new=1", focus: "research-form" },
+  { id: "research-type", path: "/research?new=1", focus: "research-question", action: "type_research" },
   { id: "projects", path: "/harness", focus: "css:main section" },
   { id: "memory", path: "/memory", focus: "memory|css:main section" },
   { id: "models", path: "/settings/models", focus: "models|css:main section" },

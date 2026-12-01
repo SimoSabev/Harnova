@@ -24,6 +24,8 @@ describe("Nova's tour of Harnova (D-819)", () => {
     expect(TOUR_STEPS.find((s) => s.id === "approve")?.action).toBe("approve");
     expect(TOUR_STEPS.find((s) => s.id === "waiting")?.action).toBe("wait_sealed");
     for (const id of ["verdict", "change"]) expect(TOUR_STEPS.find((s) => s.id === id)?.needs).toBe("sealed");
+    // D-820: the research form itself, not the latest report
+    expect(TOUR_STEPS.find((s) => s.id === "research")?.path).toBe("/research?new=1");
   });
   it("every module she talks about is outlined; every line is short and spoken", () => {
     for (const s of TOUR_STEPS) {
