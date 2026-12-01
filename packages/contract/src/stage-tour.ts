@@ -22,6 +22,8 @@ export interface TourStep {
   needs?: "sealed";
   /** D-821: the big word on the screen for this beat (kinetic caption) */
   kicker?: string;
+  /** D-821: shown while the agent works (the agent's clock stays on the screen) */
+  meanwhile?: true;
 }
 
 export const TOUR_STEPS: readonly TourStep[] = [
@@ -33,15 +35,16 @@ export const TOUR_STEPS: readonly TourStep[] = [
   { id: "interview", path: "new_chat", focus: "path|interview", kicker: "ИНТЕРВЮ" },
   { id: "thinking", path: "new_chat", focus: "thinking|interview", action: "wait_turn" },
   { id: "questions", path: "new_chat", focus: "questions" },
-  { id: "research", path: "/research?new=1", focus: "research-form", kicker: "ПРОУЧВАНЕ" },
-  { id: "research-type", path: "/research?new=1", focus: "research-question", action: "type_research" },
-  { id: "projects", path: "/harness", focus: "css:main section" },
-  { id: "memory", path: "/memory", focus: "memory|css:main section", kicker: "ПАМЕТ" },
-  { id: "models", path: "/settings/models", focus: "models|css:main section" },
   { id: "final", path: "live", focus: "spec", kicker: "СПЕЦИФИКАЦИЯ" },
   { id: "oracle", path: "live", focus: "oracle", kicker: "СКРИТИ ТЕСТОВЕ" },
   { id: "approve", path: "live", focus: "oracle-start", action: "approve" },
   { id: "working", path: "live", focus: "job", kicker: "ПЯСЪЧНИК" },
+  // D-821: the rest of Harnova while the agent works (one story: the task goes on, the clock keeps running)
+  { id: "research", path: "/research?new=1", focus: "research-form", kicker: "ПРОУЧВАНЕ", meanwhile: true },
+  { id: "research-type", path: "/research?new=1", focus: "research-question", action: "type_research", meanwhile: true },
+  { id: "projects", path: "/harness", focus: "css:main section", meanwhile: true },
+  { id: "memory", path: "/memory", focus: "memory|css:main section", kicker: "ПАМЕТ", meanwhile: true },
+  { id: "models", path: "/settings/models", focus: "models|css:main section", meanwhile: true },
   { id: "waiting", path: "live", focus: "job", action: "wait_sealed" },
   { id: "verdict", path: "live", focus: "seal", needs: "sealed", kicker: "ПРИСЪДА" },
   { id: "change", path: "live", focus: "diff", needs: "sealed" },
@@ -59,6 +62,9 @@ export const TOUR_FILLERS: readonly string[] = [
   "Всяка присъда се записва в дневник с хешове — никой не може тихо да я промени.",
   "Падне ли дори една проверка, присъдата е провал.",
 ];
+
+/** D-821: the live task is not done in time — the same task, run earlier today, shows its verdict (said as such) */
+export const TOUR_EARLIER = "Агентът още работи. Ето същата задача, пусната по-рано днес.";
 
 /** when the stage does not start the task itself (autoStart off): the approval is Simo's */
 export const TOUR_APPROVE_BY_PERSON = "Пуска човекът, не аз. Симо, натисни „Одобри и започни“.";
@@ -101,7 +107,7 @@ export function tourLine(step: TourStep, d: StageData): string {
     case "questions":
       return "Пита само това, което кодът не казва.";
     case "research":
-      return "Тук е проучването — отговори от мрежата, с източници и цитати.";
+      return "Докато агентът работи — проучването: отговори от мрежата, с източници и цитати.";
     case "research-type":
       return "Например този въпрос.";
     case "projects":
@@ -147,6 +153,7 @@ export function tourLinesAhead(d: StageData): string[] {
   out.add(tourLine({ id: "waiting", path: "live", focus: null }, { ...d, live: { ...d.live, job: null } }));
   out.add(tourLine({ id: "verdict", path: "live", focus: null }, { ...d, live: { ...d.live, job: null } }));
   out.add(TOUR_APPROVE_BY_PERSON);
+  out.add(TOUR_EARLIER);
   for (const f of TOUR_FILLERS) out.add(f);
   return [...out].filter((l) => l.trim() !== "");
 }

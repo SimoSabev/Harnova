@@ -14,9 +14,12 @@ describe("Nova's tour of Harnova (D-819)", () => {
   it("goes Home → a new task she types and sends → the real interview → research → other pages → one task to its verdict → hands over", () => {
     expect(TOUR_STEPS.map((s) => s.id)).toEqual([
       "home", "home-next", "start", "type", "send", "interview", "thinking", "questions",
+      "final", "oracle", "approve", "working",
       "research", "research-type", "projects", "memory", "models",
-      "final", "oracle", "approve", "working", "waiting", "verdict", "change", "handover",
+      "waiting", "verdict", "change", "handover",
     ]);
+    // D-821: the other pages come while the agent works — one story, the clock running
+    expect(TOUR_STEPS.filter((s) => s.meanwhile).map((s) => s.id)).toEqual(["research", "research-type", "projects", "memory", "models"]);
     expect(TOUR_STEPS.find((s) => s.id === "type")?.action).toBe("type_prompt");
     expect(TOUR_STEPS.find((s) => s.id === "send")?.action).toBe("send");
     expect(TOUR_STEPS.find((s) => s.id === "thinking")?.action).toBe("wait_turn");
@@ -80,7 +83,7 @@ describe("Nova's tour of Harnova (D-819)", () => {
     expect(TOUR_HOOK.split(/\s+/).length).toBeLessThanOrEqual(8);
     expect(TOUR_SLATE.line).toBe("Агентите пишат. Harnova доказва.");
     const kicked = TOUR_STEPS.filter((s) => s.kicker).map((s) => [s.id, s.kicker]);
-    expect(kicked).toEqual([["type", "ЗАДАЧА"], ["interview", "ИНТЕРВЮ"], ["research", "ПРОУЧВАНЕ"], ["memory", "ПАМЕТ"], ["final", "СПЕЦИФИКАЦИЯ"], ["oracle", "СКРИТИ ТЕСТОВЕ"], ["working", "ПЯСЪЧНИК"], ["verdict", "ПРИСЪДА"]]);
+    expect(kicked).toEqual([["type", "ЗАДАЧА"], ["interview", "ИНТЕРВЮ"], ["final", "СПЕЦИФИКАЦИЯ"], ["oracle", "СКРИТИ ТЕСТОВЕ"], ["working", "ПЯСЪЧНИК"], ["research", "ПРОУЧВАНЕ"], ["memory", "ПАМЕТ"], ["verdict", "ПРИСЪДА"]]);
     for (const [, k] of kicked) expect(String(k).length).toBeLessThanOrEqual(16);
   });
   it("D-821: every line the tour may say before the verdict, to be made in her voice before she says it", () => {
