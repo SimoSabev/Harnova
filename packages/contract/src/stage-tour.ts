@@ -57,6 +57,9 @@ export const TOUR_APPROVE_BY_PERSON = "Пуска човекът, не аз. С�
 /** the prompt she types when the stage has no task in words */
 export const TOUR_DEFAULT_PROMPT = "Двойно обозначаване на цените в евро и лева";
 
+/** D-820: what "Simo" answers her greeting with in a test run (the silent test Nova, ?nova=fake) */
+export const TOUR_TEST_ANSWER = "Да, твой ред е.";
+
 /** the research question she types (not sent: the form is shown, not run) */
 export const TOUR_RESEARCH_QUESTION = "Как онлайн магазините показват цените в евро и в лева през 2026 година?";
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NOVA_STAGE_CONTEXT_BG, TOUR_FILLERS, TOUR_STEPS, tourLine } from "./stage-tour.js";
 import type { StageFeed } from "./stage.js";
+import { stageCue, stageLineOf } from "./voice.js";
 
 // D-819 (Simo 1.12.2026): Nova shows Harnova — a short, quick tour where she works the app herself: Home, where a task
 // starts, she types the prompt and sends it, the real interview begins, research (marked and typed, not sent), the other
@@ -64,6 +65,10 @@ describe("Nova's tour of Harnova (D-819)", () => {
     expect(NOVA_STAGE_CONTEXT_BG).toContain("[СЦЕНА]");
     expect(NOVA_STAGE_CONTEXT_BG).toMatch(/дословно/);
     expect(NOVA_STAGE_CONTEXT_BG).toMatch(/не викаш инструменти/);
+  });
+  it("D-820: a cue's line comes back out of it whole", () => {
+    expect(stageLineOf(stageCue("Пиша задачата."))).toBe("Пиша задачата.");
+    expect(stageLineOf("без реплика")).toBe("без реплика");
   });
   it("D-820: she answers Simo's go-ahead herself with the short line, and stays silent in a silence", () => {
     expect(NOVA_STAGE_CONTEXT_BG).toContain("„С удоволствие. Гледайте екрана.“");

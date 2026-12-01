@@ -145,7 +145,14 @@ export const NOVA_STAGE_PROMPT_BG = [
 export function stageCue(line: string): string {
   const t = line.trim();
   if (!t || t.length > STAGE_LINE_MAX) throw new MandatError("E_USAGE", "a stage line is empty or too long", { length: t.length });
-  return `${STAGE_CUE_MARK} Кажи: ${t}`;
+  return `${STAGE_CUE_MARK} ${STAGE_SAY} ${t}`;
+}
+
+const STAGE_SAY = "Кажи:";
+/** D-820: the line a stage cue carries (the inverse of stageCue; the whole text when it carries none) */
+export function stageLineOf(cue: string): string {
+  const i = cue.indexOf(STAGE_SAY);
+  return (i >= 0 ? cue.slice(i + STAGE_SAY.length) : cue).trim();
 }
 
 /** D-817: the cue that starts the demo — the app's (it carries the stage mark), never shown as the person's words */
