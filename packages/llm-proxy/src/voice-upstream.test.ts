@@ -195,6 +195,18 @@ describe("Simo hears the variants and picks one; the tour's lines in her voice (
     const again = fakeEleven();
     expect(await syncVoiceAgent({ fetch: again.f, key: KEY, prev: r })).toEqual(r);
   });
+  it("a key that may not make dictionaries: the line is said without one, and the next lines do not ask again (for an hour)", async () => {
+    const st = await ready();
+    const { pron: _p, dict: _d, ...noDict } = st;
+    const a = fakeEleven({ dictRefused: true });
+    const r = await voiceSay({ fetch: a.f, key: KEY, state: noDict, text: "Едно.", saying: "ipa_schwa", now: 0 });
+    expect(r.state.dict_tried_at).toBe(0);
+    const tts = a.calls.find((c) => c.url.includes("/v1/text-to-speech/"));
+    expect(tts?.body).not.toHaveProperty("pronunciation_dictionary_locators");
+    const b = fakeEleven();
+    await voiceSay({ fetch: b.f, key: KEY, state: r.state, text: "Две.", saying: "ipa_schwa", now: 60_000 });
+    expect(b.calls.some((c) => c.url.includes("add-from-rules"))).toBe(false);
+  });
   it("say refuses an empty or too long text and an unknown model; with no agent yet it says so", async () => {
     const st = await ready();
     await expect(voiceSay({ fetch: fakeEleven().f, key: KEY, state: st, text: " " })).rejects.toThrow(/voice_bad_text/);

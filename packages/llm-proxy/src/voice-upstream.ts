@@ -128,7 +128,8 @@ export async function ensureVoiceAgent(o: { fetch: Fetch; key: string; voiceId: 
     toolIds.push(id);
   }
   const pron = pronOf(o.prev);
-  const dict = o.prev?.dict?.rules === rulesKey(pron) ? o.prev.dict : await makeDict(o.fetch, o.key, pron);
+  const tried = o.prev?.tries?.[pron];
+  const dict = o.prev?.dict?.rules === rulesKey(pron) ? o.prev.dict : tried?.rules === rulesKey(pron) ? tried : await makeDict(o.fetch, o.key, pron);
   const body = elevenAgentBody({ voiceId: o.voiceId, toolIds, llm, ...(dict ? { dict } : {}) });
   const kept = { ...(dict ? { dict } : { dict_tried_at: o.now ?? Date.now() }), ...(o.prev?.pron ? { pron: o.prev.pron } : {}), ...(o.prev?.tries ? { tries: o.prev.tries } : {}) };
   if (exists) {
@@ -194,10 +195,12 @@ export const SAY_MODELS = ["eleven_v4", "eleven_v4_turbo", "eleven_multilingual_
 export type SayModel = (typeof SAY_MODELS)[number];
 const SAY_TEXT_MAX = 600;
 const SAY_AUDIO_MAX = 4 * 1024 * 1024;
+/** one line never holds the proxy's voice queue longer than this */
+const SAY_TIMEOUT_MS = 30_000;
 const VOICE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** the text in the agent's voice through a variant's dictionary (the chosen one by default; another is made once and kept) */
-export async function voiceSay(o: { fetch: Fetch; key: string; state: VoiceAgentState; text: string; saying?: HarnovaSaying; model?: SayModel }): Promise<{ audio: string; state: VoiceAgentState }> {
+export async function voiceSay(o: { fetch: Fetch; key: string; state: VoiceAgentState; text: string; saying?: HarnovaSaying; model?: SayModel; now?: number }): Promise<{ audio: string; state: VoiceAgentState }> {
   const text = o.text.trim();
   if (!text || text.length > SAY_TEXT_MAX) throw new VoiceError("voice_bad_text");
   const model = o.model ?? "eleven_v4";
@@ -207,16 +210,20 @@ export async function voiceSay(o: { fetch: Fetch; key: string; state: VoiceAgent
   const saying = o.saying ?? pronOf(o.state);
   let state = o.state;
   let dict = state.dict?.rules === rulesKey(saying) ? state.dict : state.tries?.[saying]?.rules === rulesKey(saying) ? state.tries[saying] : undefined;
-  if (!dict) {
+  // a key that may not make dictionaries is not asked again for every line (an hour later it is)
+  const now = o.now ?? Date.now();
+  if (!dict && !(state.dict_tried_at !== undefined && now - state.dict_tried_at < DICT_RETRY_MS)) {
     dict = await makeDict(o.fetch, o.key, saying);
-    if (dict) state = { ...state, tries: { ...(state.tries ?? {}), [saying]: dict } };
+    state = dict ? { ...state, tries: { ...(state.tries ?? {}), [saying]: dict } } : { ...state, dict_tried_at: now };
   }
   const body = {
     text, model_id: model, language_code: "bg", seed: 7,
     voice_settings: { stability: 0.5, similarity_boost: 0.8, speed: 1 },
     ...(dict ? { pronunciation_dictionary_locators: [{ pronunciation_dictionary_id: dict.id, version_id: dict.version_id }] } : {}),
   };
-  const r = await o.fetch(`${ELEVEN_BASE}/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, { method: "POST", headers: { "xi-api-key": o.key, "content-type": "application/json", accept: "audio/mpeg" }, body: JSON.stringify(body) });
+  const r = await o.fetch(`${ELEVEN_BASE}/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, { method: "POST", headers: { "xi-api-key": o.key, "content-type": "application/json", accept: "audio/mpeg" }, body: JSON.stringify(body), signal: AbortSignal.timeout(SAY_TIMEOUT_MS) }).catch(() => {
+    throw new VoiceError("voice_say_failed", "timeout or network");
+  });
   if (!r.ok) throw new VoiceError(r.status === 401 ? "voice_key_rejected" : "voice_say_failed", await refusalDetail(r, o.key));
   const bytes = Buffer.from(await r.arrayBuffer());
   if (bytes.length === 0 || bytes.length > SAY_AUDIO_MAX) throw new VoiceError("voice_say_failed");
