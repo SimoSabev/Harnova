@@ -138,7 +138,7 @@ export function setVoiceKey(o: { mandatHome: string; env: Record<string, string 
 }
 
 /** D-556: ask the running proxy's admin port for the person's Jarvis agent or a session's signed URL */
-export async function proxyVoice(o: { mandatHome: string; port: number; fetch?: typeof fetch }, op: "agent" | "session", body: unknown): Promise<{ status: number; body: Record<string, string> }> {
+export async function proxyVoice(o: { mandatHome: string; port: number; fetch?: typeof fetch }, op: "agent" | "session" | "say" | "pronunciation", body: unknown): Promise<{ status: number; body: Record<string, string> }> {
   try {
     const bearer = adminBearer(readFileSync(path.join(o.mandatHome, "proxy", "secret")));
     const r = await (o.fetch ?? fetch)(`http://127.0.0.1:${o.port}/admin/voice/${op}`, { method: "POST", headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(60_000) });

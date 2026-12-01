@@ -389,6 +389,9 @@ export async function localCommand(io: Io, o: { home: string; dbPort: number; si
       },
       agent: (voiceId) => proxyVoice({ mandatHome: o.home, port: host.proxyAdminPort }, "agent", { voice_id: voiceId }),
       session: () => proxyVoice({ mandatHome: o.home, port: host.proxyAdminPort }, "session", {}),
+      // D-821: a line in her voice and the variant of the name she speaks with
+      say: (b) => proxyVoice({ mandatHome: o.home, port: host.proxyAdminPort }, "say", b),
+      pronunciation: (b) => proxyVoice({ mandatHome: o.home, port: host.proxyAdminPort }, "pronunciation", b),
     },
     accounts,
     login: new LoginSessions(loginDeps(deps)),

@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import type { IncomingMessage } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { AccountName, AddProjectBody, BringBody, ConnectionId, LocalPath, LoginCode, LoginStart, SubscriptionId, SystemJob } from "@mandat/contract";
+import { AccountName, AddProjectBody, BringBody, ConnectionId, HarnovaSaying, LocalPath, LoginCode, LoginStart, SubscriptionId, SystemJob } from "@mandat/contract";
 import type { AddConnectionReply, AddProjectReply, BringReply, CheckKeyReply, ConnectionsReply, DetectReply, FolderListing, FoundProjects, JobState, LoginState } from "@mandat/contract";
 
 // D-293: the web UI of `mandat local` hands API keys to the proxy through this control endpoint: 127.0.0.1 only,
@@ -16,6 +16,9 @@ export const ResearchKeyBody = z.object({ exa: Key }).strict();
 /** D-556: Jarvis's voice key (ElevenLabs) and the agent's voice */
 export const VoiceKeyBody = z.object({ elevenlabs: Key }).strict();
 export const VoiceAgentBody = z.object({ voice_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) }).strict();
+/** D-821: a line in Nova's voice (the tour, the variants of the name) and the variant she speaks with */
+export const VoiceSayBody = z.object({ text: z.string().trim().min(1).max(600), saying: HarnovaSaying.optional(), model: z.enum(["eleven_v4", "eleven_v4_turbo", "eleven_multilingual_v2"]).optional() }).strict();
+export const VoicePronunciationBody = z.object({ saying: HarnovaSaying.optional() }).strict();
 export interface VoiceReply { status: number; body: Record<string, string> }
 
 export interface ControlDeps {
@@ -38,7 +41,10 @@ export interface ControlDeps {
   /** D-440: the research search key — sealed by `mandat local` and the proxy restarted with it */
   research?: { set(k: z.infer<typeof ResearchKeyBody>): Promise<boolean>; clear(): Promise<boolean> };
   /** D-556: the voice key (sealed, the proxy restarted with it), the person's Jarvis agent and a session's signed URL */
-  voice?: { set(k: z.infer<typeof VoiceKeyBody>): Promise<boolean>; clear(): Promise<boolean>; agent(voiceId: string): Promise<VoiceReply>; session(): Promise<VoiceReply> };
+  voice?: {
+    set(k: z.infer<typeof VoiceKeyBody>): Promise<boolean>; clear(): Promise<boolean>; agent(voiceId: string): Promise<VoiceReply>; session(): Promise<VoiceReply>;
+    say?(b: z.infer<typeof VoiceSayBody>): Promise<VoiceReply>; pronunciation?(b: z.infer<typeof VoicePronunciationBody>): Promise<VoiceReply>;
+  };
   /** D-393: saved connections, local model discovery, the task box defaults (connections.ts) */
   connections?: {
     list(): Promise<ConnectionsReply>;
@@ -205,6 +211,27 @@ export async function startControl(d: ControlDeps): Promise<{ url: string; token
         const b = ResearchKeyBody.safeParse(await readJson(req));
         if (!b.success) return send(400, { error: "bad_keys" });
         return (await r.set(b.data)) ? send(200, await status()) : send(502, { error: "proxy_start_failed" });
+      })().catch(() => send(500, { error: "internal" }));
+      return;
+    }
+    if (req.url === "/voice/say" || req.url === "/voice/pronunciation") {
+      const v = d.voice;
+      const url = req.url;
+      if (!v?.say || !v.pronunciation) return send(404, { error: "not_found" });
+      if (req.method !== "POST") return send(405, { error: "method" });
+      const { say, pronunciation } = v as Required<typeof v>;
+      void (async () => {
+        const raw = await readJson(req);
+        if (url === "/voice/say") {
+          const b = VoiceSayBody.safeParse(raw);
+          if (!b.success) return send(400, { error: "bad_body" });
+          const r = await say(b.data);
+          return send(r.status, r.body);
+        }
+        const b = VoicePronunciationBody.safeParse(raw);
+        if (!b.success) return send(400, { error: "bad_body" });
+        const r = await pronunciation(b.data);
+        return send(r.status, r.body);
       })().catch(() => send(500, { error: "internal" }));
       return;
     }

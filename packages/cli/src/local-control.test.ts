@@ -315,4 +315,29 @@ describe("the voice through the control (D-556)", () => {
       await c.close();
     }
   });
+  it("D-821: /voice/say and /voice/pronunciation pass a checked body to the proxy and its answer back", async () => {
+    const said: unknown[] = [];
+    const picked: unknown[] = [];
+    const c = await startControl({
+      start: async () => true, stop: async () => undefined, providers: async () => ["elevenlabs"], accounts: async () => [], ...base(),
+      voice: {
+        set: async () => true, clear: async () => true, agent: async () => ({ status: 200, body: {} }), session: async () => ({ status: 200, body: {} }),
+        say: async (b) => (said.push(b), { status: 200, body: { audio: "SUQz" } }),
+        pronunciation: async (b) => (picked.push(b), { status: 200, body: { pron: b.saying ?? "ipa_reduced" } }),
+      },
+    });
+    const call = (p: string, body: unknown) => fetch(`${c.url}${p}`, { method: "POST", headers: { authorization: `Bearer ${c.token}` }, body: JSON.stringify(body) });
+    try {
+      expect(await (await call("/voice/say", { text: "Това е Harnova.", saying: "schwa_spelling" })).json()).toEqual({ audio: "SUQz" });
+      expect((await call("/voice/say", { text: "" })).status).toBe(400);
+      expect((await call("/voice/say", { text: "x", saying: "nope" })).status).toBe(400);
+      expect((await call("/voice/say", { text: "x", model: "gpt" })).status).toBe(400);
+      expect(await (await call("/voice/pronunciation", {})).json()).toEqual({ pron: "ipa_reduced" });
+      expect(await (await call("/voice/pronunciation", { saying: "ipa_schwa" })).json()).toEqual({ pron: "ipa_schwa" });
+      expect((await call("/voice/pronunciation", { saying: 1 })).status).toBe(400);
+      expect([said, picked]).toEqual([[{ text: "Това е Harnova.", saying: "schwa_spelling" }], [{}, { saying: "ipa_schwa" }]]);
+    } finally {
+      await c.close();
+    }
+  });
 });
