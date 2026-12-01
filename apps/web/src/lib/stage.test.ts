@@ -94,3 +94,13 @@ describe("Prepare keeps only what can run (D-816)", () => {
     expect(keepDone(feed({ job: verified }))).toBe(true);
   });
 });
+
+// D-816: Nova says the task in the person's own words (the first message, up to its first ":" or sentence end), not the
+// model's technical goal; the goal only when there are no words
+describe("the task in words (D-816)", () => {
+  it("the person's first words, up to the first colon or sentence end", () => {
+    const r = pickStage([{ id: "c_t", feed: feed(), goal: "Добавяне на експортирана функция formatDual(amount: Cents)", words: "Двойно обозначаване на цените в евро и лева: нова функция formatDual. Още нещо." }]);
+    expect(r.task).toBe("Двойно обозначаване на цените в евро и лева");
+    expect(pickStage([{ id: "c_t", feed: feed(), goal: "Безплатна доставка над 50 €.", words: null }]).task).toBe("Безплатна доставка над 50 €");
+  });
+});

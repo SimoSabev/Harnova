@@ -33,11 +33,14 @@ export function stagePreflight(d: { task: string; live: StageFeed | null; done: 
 
 /** D-814: the panel fills itself — newest first, the first conversation ready to go live (its oracle, no job yet) and the
  * first VERIFIED one (never the same); the live task in words is its approved goal's first sentence (at most 140 chars) */
-export function pickStage(cands: readonly { id: string; feed: StageFeed; goal: string | null }[]): { live: string | null; done: string | null; task: string; template: string | null } {
+export function pickStage(cands: readonly { id: string; feed: StageFeed; goal: string | null; /** D-816: the person's first message */ words?: string | null }[]): { live: string | null; done: string | null; task: string; template: string | null } {
   const live = cands.find((x) => !jobStarted(x.feed) && x.feed.tests > 0) ?? null;
   const done = cands.find((x) => x.id !== live?.id && x.feed.job?.verdict === "VERIFIED") ?? null;
   const tpl = cands.find((x) => x.feed.tests > 0) ?? null;
-  const first = (live?.goal ?? tpl?.goal ?? "").trim().split(/(?<=[.!?])\s+/)[0] ?? "";
+  const pick = live ?? tpl;
+  // D-816: the person's own words first (up to the first colon or sentence end), else the model's goal
+  const own = (pick?.words ?? "").trim().split(/:|(?<=[.!?])\s+/)[0]?.trim() ?? "";
+  const first = own || ((pick?.goal ?? "").trim().split(/(?<=[.!?])\s+/)[0] ?? "");
   const task = first.replace(/[.!?]$/, "").slice(0, 140).trim();
   // D-816: the template — the newest conversation with an oracle, started or not (a fresh copy of it is the live task)
   const template = tpl?.id ?? null;

@@ -375,15 +375,15 @@ function oracleView(o: OracleDbRow, spec: Spec): OracleView {
 
 /** D-814: the stage's candidates — the newest 20 conversations of the org (as the person, RLS), each with its stage view
  * and its approved goal (the live task in words); the choice itself is pickStage (pure) */
-export async function stageCandidates(db: Db, uid: string, org: string): Promise<{ id: string; feed: StageFeed; goal: string | null }[]> {
-  const rows = await asUser(db, uid, async (sql) => (await sql.query<{ id: string; goal: string | null }>(
-    "select c.id, left(c.approved_spec->>'goal', 400) as goal from public.conversations c where c.org_id = $1::uuid order by c.updated_at desc limit 20",
+export async function stageCandidates(db: Db, uid: string, org: string): Promise<{ id: string; feed: StageFeed; goal: string | null; words: string | null }[]> {
+  const rows = await asUser(db, uid, async (sql) => (await sql.query<{ id: string; goal: string | null; words: string | null }>(
+    "select c.id, left(c.approved_spec->>'goal', 400) as goal, (select left(t.data->>'text', 400) from public.conversation_turns t where t.conversation_id = c.id and t.kind = 'human' order by t.seq limit 1) as words from public.conversations c where c.org_id = $1::uuid order by c.updated_at desc limit 20",
     [org],
   )).rows);
-  const out: { id: string; feed: StageFeed; goal: string | null }[] = [];
+  const out: { id: string; feed: StageFeed; goal: string | null; words: string | null }[] = [];
   for (const r of rows) {
     const f = await conversationFeed(db, uid, org, r.id, 999_999);
-    if (f) out.push({ id: r.id, feed: stageFeedOf(f), goal: r.goal });
+    if (f) out.push({ id: r.id, feed: stageFeedOf(f), goal: r.goal, words: r.words });
   }
   return out;
 }
