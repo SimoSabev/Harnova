@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { VOICE_TOOLS } from "@mandat/contract";
-import { ELEVEN_BASE, VoiceError, elevenAgentBody, elevenToolConfig, ensureVoiceAgent, syncVoiceAgent, voiceSignedUrl } from "./voice-upstream.js";
+import { ELEVEN_BASE, NOVA_PRONUNCIATION, VoiceError, elevenAgentBody, elevenToolConfig, ensureVoiceAgent, syncVoiceAgent, voiceSignedUrl } from "./voice-upstream.js";
 
 // D-556: Jarvis on ElevenLabs Agents. The key stays in the proxy (AGENTS.md rule 2): the proxy creates the person's
 // agent and its tools, and hands out a short-lived signed URL only (docs: elevenlabs.io/docs/eleven-agents, 20.11.2026).
 const KEY = "xi_" + "k".repeat(40);
 
 interface Call { method: string; url: string; headers: Record<string, string>; body: unknown }
-function fakeEleven(o: { agentMissing?: boolean; signed?: string; agentVoice?: string } = {}) {
+function fakeEleven(o: { agentMissing?: boolean; signed?: string; agentVoice?: string; dictRefused?: boolean } = {}) {
   const calls: Call[] = [];
   let n = 0;
   const f = async (url: string | URL, init?: RequestInit): Promise<Response> => {
@@ -16,6 +16,7 @@ function fakeEleven(o: { agentMissing?: boolean; signed?: string; agentVoice?: s
     calls.push({ method, url: u, headers: Object.fromEntries(new Headers(init?.headers).entries()), body: init?.body ? JSON.parse(String(init.body)) : null });
     if (method === "POST" && u === `${ELEVEN_BASE}/v1/convai/tools`) return Response.json({ id: `tool_${++n}` });
     if (method === "POST" && u === `${ELEVEN_BASE}/v1/convai/agents/create`) return Response.json({ agent_id: "agent_new" });
+    if (method === "POST" && u === `${ELEVEN_BASE}/v1/pronunciation-dictionaries/add-from-rules`) return o.dictRefused ? Response.json({ detail: { status: "missing_permissions", message: "no" } }, { status: 403 }) : Response.json({ id: "dict_1", version_id: "ver_1", name: "x" });
     if (method === "GET" && u.startsWith(`${ELEVEN_BASE}/v1/convai/agents/`)) return o.agentMissing ? new Response("{}", { status: 404 }) : Response.json({ agent_id: u.split("/").pop(), conversation_config: { tts: { voice_id: o.agentVoice ?? "voice_old" } } });
     if (method === "PATCH") return Response.json({ agent_id: u.split("/").pop() });
     if (u.startsWith(`${ELEVEN_BASE}/v1/convai/conversation/get-signed-url`)) return Response.json({ signed_url: o.signed ?? "wss://api.elevenlabs.io/v1/convai/conversation?agent_id=agent_new&conversation_signature=abc" });
@@ -100,6 +101,42 @@ describe("Jarvis on ElevenLabs: the agent and its tools (D-556)", () => {
     expect(await voiceSignedUrl({ fetch: fakeEleven().f, key: KEY, agentId: "agent_new" })).toMatch(/^wss:\/\/api\.elevenlabs\.io\//);
     await expect(voiceSignedUrl({ fetch: fakeEleven({ signed: "wss://evil.example/x" }).f, key: KEY, agentId: "agent_new" })).rejects.toThrow(/voice_bad_signed_url/);
     await expect(voiceSignedUrl({ fetch: fakeEleven().f, key: KEY, agentId: "../x" })).rejects.toThrow(/voice_bad_agent/);
+  });
+});
+
+describe("Harnova is said with the stress on the first syllable (D-820)", () => {
+  it("a pronunciation dictionary of IPA rules: Harnova and Харнова, in any case, as whole words, ˈxarnova", () => {
+    for (const r of NOVA_PRONUNCIATION) {
+      expect(r).toMatchObject({ type: "phoneme", alphabet: "ipa", phoneme: "ˈxarnova", case_sensitive: false, word_boundaries: true });
+    }
+    expect(NOVA_PRONUNCIATION.map((r) => r.string_to_replace)).toEqual(["Harnova", "Харнова"]);
+  });
+  it("the agent's speech goes through the dictionary; a longer call (the tour and the questions after it)", () => {
+    const c = elevenAgentBody({ voiceId: "voice_1", toolIds: [], dict: { id: "dict_1", version_id: "ver_1" } }).conversation_config;
+    expect(c.tts.pronunciation_dictionary_locators).toEqual([{ pronunciation_dictionary_id: "dict_1", version_id: "ver_1" }]);
+    expect(c.conversation.max_duration_seconds).toBe(1800);
+    expect(elevenAgentBody({ voiceId: "voice_1", toolIds: [] }).conversation_config.tts).not.toHaveProperty("pronunciation_dictionary_locators");
+  });
+  it("first time: the dictionary is made and the agent uses it; the same settings again make nothing", async () => {
+    const { f, calls } = fakeEleven();
+    const r = await ensureVoiceAgent({ fetch: f, key: KEY, voiceId: "voice_1", prev: null });
+    const made = calls.find((c) => c.url.endsWith("/v1/pronunciation-dictionaries/add-from-rules"));
+    expect((made?.body as { rules: unknown[] }).rules).toEqual([...NOVA_PRONUNCIATION]);
+    expect(made?.headers["xi-api-key"]).toBe(KEY);
+    const create = calls.find((c) => c.url.endsWith("/v1/convai/agents/create"));
+    expect((create?.body as { conversation_config: { tts: { pronunciation_dictionary_locators: unknown } } }).conversation_config.tts.pronunciation_dictionary_locators).toEqual([{ pronunciation_dictionary_id: "dict_1", version_id: "ver_1" }]);
+    expect(r.dict).toMatchObject({ id: "dict_1", version_id: "ver_1" });
+    const again = fakeEleven();
+    expect(await ensureVoiceAgent({ fetch: again.f, key: KEY, voiceId: "voice_2", prev: r })).toMatchObject({ dict: r.dict });
+    expect(again.calls.some((c) => c.url.includes("pronunciation-dictionaries"))).toBe(false);
+  });
+  it("a key that may not make dictionaries: Nova still starts, without it", async () => {
+    const { f, calls } = fakeEleven({ dictRefused: true });
+    const r = await ensureVoiceAgent({ fetch: f, key: KEY, voiceId: "voice_1", prev: null });
+    expect(r.agent_id).toBe("agent_new");
+    expect(r.dict).toBeUndefined();
+    const create = calls.find((c) => c.url.endsWith("/v1/convai/agents/create"));
+    expect((create?.body as { conversation_config: { tts: object } }).conversation_config.tts).not.toHaveProperty("pronunciation_dictionary_locators");
   });
 });
 

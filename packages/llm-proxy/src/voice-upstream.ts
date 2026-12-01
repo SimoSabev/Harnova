@@ -17,7 +17,22 @@ const DEFAULT_LLM = "claude-haiku-5-5";
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 /** voice_id and llm since D-588 (older files lack them; the voice is then read from the agent at ElevenLabs) */
-export interface VoiceAgentState { agent_id: string; tool_ids: string[]; hash: string; voice_id?: string; llm?: string }
+/** D-820: dict — the pronunciation dictionary made for these rules (rules: their hash) */
+export interface VoiceAgentState { agent_id: string; tool_ids: string[]; hash: string; voice_id?: string; llm?: string; dict?: VoiceDict }
+export interface VoiceDict { id: string; version_id: string; rules?: string }
+
+// D-820 (Simo 1.12.2026: "Harnova is said wrong — the stress is on the first syllable, ХА́Р-нова"): a pronunciation
+// dictionary of IPA rules on the agent's speech, so every "Harnova" she says — the stage's lines and her own words — is
+// [ˈxarnova]. Docs (read 1.12.2026): POST /v1/pronunciation-dictionaries/add-from-rules {name, rules[]} → {id,
+// version_id} (elevenlabs.io/docs/api-reference/pronunciation-dictionaries/create-from-rules); the agent's
+// conversation_config.tts.pronunciation_dictionary_locators [{pronunciation_dictionary_id, version_id}]
+// (elevenlabs.io/docs/eleven-agents/customization/voice/pronunciation-dictionary); phoneme rules work with eleven_v4,
+// eleven_v4_turbo, eleven_flash_v2 and eleven_v3 (same page). [НП] by ear: that v4_turbo says it so in Bulgarian.
+export const NOVA_PRONUNCIATION = (["Harnova", "Харнова"] as const).map((w) => ({ string_to_replace: w, type: "phoneme" as const, phoneme: "ˈxarnova", alphabet: "ipa" as const, case_sensitive: false, word_boundaries: true }));
+const DICT_RULES = createHash("sha256").update(JSON.stringify(NOVA_PRONUNCIATION)).digest("hex").slice(0, 16);
+const DICT_ID = /^[A-Za-z0-9_-]{1,80}$/;
+/** D-820: the tour, the agent's work and Simo's questions after it fit (the default is 600 s; range 60–7200) */
+const MAX_CALL_SECS = 1800;
 
 export class VoiceError extends Error {
   /** D-579: why ElevenLabs refused — the status and its own message, short, without the key; for the proxy's log */
@@ -55,14 +70,15 @@ export function elevenToolConfig(t: VoiceTool) {
   };
 }
 
-export function elevenAgentBody(o: { voiceId: string; toolIds: string[]; llm?: string }) {
+export function elevenAgentBody(o: { voiceId: string; toolIds: string[]; llm?: string; dict?: VoiceDict }) {
   return {
     name: "Harnova · Nova", // D-596; a changed name changes specHash, so syncVoiceAgent renames an existing agent
     conversation_config: {
       // D-584: the greeting can be cut off too (barge-in is on by default; this keeps it on for the first message)
       agent: { language: "bg", first_message: NOVA_FIRST_MESSAGE_BG, disable_first_message_interruptions: false, prompt: { prompt: NOVA_PROMPT_BG, llm: o.llm ?? DEFAULT_LLM, tool_ids: o.toolIds } },
       // D-584: a little faster speech
-      tts: { voice_id: o.voiceId, model_id: "eleven_v4_turbo", speed: 1.1 },
+      tts: { voice_id: o.voiceId, model_id: "eleven_v4_turbo", speed: 1.1, ...(o.dict ? { pronunciation_dictionary_locators: [{ pronunciation_dictionary_id: o.dict.id, version_id: o.dict.version_id }] } : {}) },
+      conversation: { max_duration_seconds: MAX_CALL_SECS },
       asr: { provider: "scribe_realtime" },
       // D-584: answer as soon as the person stops (eager) and start the reply during the pause (speculative)
       turn: { turn_eagerness: "eager", speculative_turn: true },
@@ -76,7 +92,7 @@ export function elevenAgentBody(o: { voiceId: string; toolIds: string[]; llm?: s
 
 /** what the agent is made of; the same hash → nothing to change at ElevenLabs */
 function specHash(voiceId: string, llm: string): string {
-  const spec = { tools: VOICE_TOOLS.map(elevenToolConfig), agent: elevenAgentBody({ voiceId, toolIds: [], llm }) };
+  const spec = { tools: VOICE_TOOLS.map(elevenToolConfig), agent: elevenAgentBody({ voiceId, toolIds: [], llm }), pronunciation: NOVA_PRONUNCIATION };
   return createHash("sha256").update(JSON.stringify(spec)).digest("hex");
 }
 
@@ -104,14 +120,26 @@ export async function ensureVoiceAgent(o: { fetch: Fetch; key: string; voiceId: 
     if (typeof id !== "string") throw new VoiceError("voice_tool_create_failed");
     toolIds.push(id);
   }
-  const body = elevenAgentBody({ voiceId: o.voiceId, toolIds, llm });
+  const dict = o.prev?.dict?.rules === DICT_RULES ? o.prev.dict : await makeDict(o.fetch, o.key);
+  const body = elevenAgentBody({ voiceId: o.voiceId, toolIds, llm, ...(dict ? { dict } : {}) });
+  const kept = dict ? { dict } : {};
   if (exists) {
     await json(await call(o.fetch, o.key, "PATCH", `/v1/convai/agents/${prev.agent_id}`, { name: body.name, conversation_config: body.conversation_config, platform_settings: body.platform_settings }), "voice_agent_update_failed", o.key);
-    return { agent_id: prev.agent_id, tool_ids: toolIds, hash, voice_id: o.voiceId, llm };
+    return { agent_id: prev.agent_id, tool_ids: toolIds, hash, voice_id: o.voiceId, llm, ...kept };
   }
   const id = (await json(await call(o.fetch, o.key, "POST", "/v1/convai/agents/create", body), "voice_agent_create_failed", o.key)).agent_id;
   if (typeof id !== "string" || !AGENT_ID.test(id)) throw new VoiceError("voice_agent_create_failed");
-  return { agent_id: id, tool_ids: toolIds, hash, voice_id: o.voiceId, llm };
+  return { agent_id: id, tool_ids: toolIds, hash, voice_id: o.voiceId, llm, ...kept };
+}
+
+/** D-820: the dictionary for NOVA_PRONUNCIATION; a key that may not make one leaves Nova as she was (never stops her) */
+async function makeDict(f: Fetch, key: string): Promise<VoiceDict | undefined> {
+  try {
+    const v = await json(await call(f, key, "POST", "/v1/pronunciation-dictionaries/add-from-rules", { name: "Harnova · Nova", rules: NOVA_PRONUNCIATION }), "voice_dict_failed", key);
+    return typeof v.id === "string" && DICT_ID.test(v.id) && typeof v.version_id === "string" && DICT_ID.test(v.version_id) ? { id: v.id, version_id: v.version_id, rules: DICT_RULES } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
