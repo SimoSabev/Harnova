@@ -559,9 +559,12 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       const f = await readFeed(liveId);
       return f !== null && jobStarted(f);
     };
-    /** the cursor glides to the control and stops on it */
+    let pointed: Element | null = null;
+    /** the cursor glides to the control and stops on it (already there: nothing to wait for) */
     const point = async (el: Element | null) => {
       if (!el || c.aborted) return;
+      if (el === pointed && Date.now() - camAt.current > CAMERA_GLIDE_MS) return;
+      pointed = el;
       cursorGen += 1;
       // the camera's glide first: the box is where the hall sees it only when the page stands still
       const settle = camAt.current + CAMERA_GLIDE_MS - Date.now();
@@ -586,12 +589,15 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       setClicks(clicks);
       shown("click");
       now.click();
+      (document.activeElement as HTMLElement | null)?.blur();
       cursorAway();
       return true;
     };
-    const typing = async (el: HTMLElement | null, text: string, ms: number) => {
+    const typing = async (el: HTMLElement | null, text: string, ms: number, step0?: string) => {
       await point(el);
       const ok = await typeVisibly(el, text, ms, () => c.aborted, () => sound.tick());
+      // the field she typed in keeps no focus ring of its own (one outline on the screen: the stage's)
+      if (step0 !== "type_prompt") el?.blur();
       cursorAway();
       return ok;
     };
@@ -640,7 +646,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         continue;
       }
       if (step.action === "type_prompt") {
-        await Promise.all([speak(line), typing(el?.querySelector<HTMLElement>("textarea") ?? null, st.task.trim() || TOUR_DEFAULT_PROMPT, TYPE_PROMPT_MS)]);
+        await Promise.all([speak(line), typing(el?.querySelector<HTMLElement>("textarea") ?? null, st.task.trim() || TOUR_DEFAULT_PROMPT, TYPE_PROMPT_MS, "type_prompt")]);
         continue;
       }
       if (step.action === "type_research") {
@@ -648,7 +654,8 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         continue;
       }
       if (step.action === "send") {
-        await speak(line);
+        // the cursor is on the button while she says it, and presses it when she has
+        await Promise.all([speak(line), point(target("send"))]);
         await press("send");
         await waitFor(c, () => /[?&]chat=c_/.test(window.location.search), 10_000, 100);
         newChat = new URLSearchParams(window.location.search).get("chat");
@@ -830,13 +837,15 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
   useEffect(() => () => stopMic(), []);
 
   // D-819 / D-820: the module she talks about is outlined; the rest of the page is blurred and dimmed (components/stage-spot)
+  // D-821: the card (the hook, the slate) keeps one place in the tree, so the slate does not fade in again when the tour ends
+  const cardLayer = <StageCard card={card} />;
   if (running) {
     return (
       <>
+        {cardLayer}
         <StageSpot mark={mark} find={target} />
         <StageCursor at={cursor} clicks={clicks} />
         <StageKicker word={kicker?.word ?? null} n={kicker?.n ?? 0} />
-        <StageCard card={card} />
         {clock ? <StageClock label={t("stage.agentWorking")} time={clock} /> : null}
         <p className="pointer-events-none fixed bottom-2 left-3 z-50 text-[11px] text-faint">
           {t("stage.running")}
@@ -848,10 +857,13 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     );
   }
   // D-821: after the tour the slate stays while Nova answers questions (Esc ends both)
-  if (onAir && card) return <StageCard card={card} />;
+  if (onAir && card) return <>{cardLayer}</>;
   if (!open) {
-    return armed === "off" ? null : (
-      <button type="button" aria-label={t(armed === "mic" ? "stage.armed" : "stage.armedNoMic")} title={t(armed === "mic" ? "stage.armed" : "stage.armedNoMic")} onClick={() => setOpen(true)} className="fixed bottom-3 left-3 z-50 size-2.5 rounded-full bg-accent opacity-60" />
+    return (
+      <>
+        {cardLayer}
+        {armed !== "off" && <button type="button" aria-label={t(armed === "mic" ? "stage.armed" : "stage.armedNoMic")} title={t(armed === "mic" ? "stage.armed" : "stage.armedNoMic")} onClick={() => setOpen(true)} className="fixed bottom-3 left-3 z-50 size-2.5 rounded-full bg-accent opacity-60" />}
+      </>
     );
   }
   const field = (k: "template" | "live" | "done") => (
@@ -864,6 +876,8 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     </div>
   );
   return (
+    <>
+    {cardLayer}
     <section aria-label={t("stage.title")} className="fixed bottom-20 left-4 z-50 w-[min(34rem,calc(100vw-2rem))] space-y-3 rounded-[12px] border border-line-strong bg-panel p-5 text-sm shadow-xl">
       <h2 className="text-base font-semibold">{t("stage.title")}</h2>
       <p className="text-xs text-mute">{t("stage.hint")}</p>
@@ -909,5 +923,6 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       </div>
       {armed !== "off" && <p className="text-xs text-accent">{t(armed === "mic" ? "stage.armed" : "stage.armedNoMic")}</p>}
     </section>
+    </>
   );
 }
