@@ -44,7 +44,7 @@ describe("Nova's tour of Harnova (D-819)", () => {
     const oracle = TOUR_STEPS.find((s) => s.id === "oracle")!;
     expect(tourLine(spec, data())).toContain("5 проверими критерия");
     // D-820: 1 and 2 as words, in the noun's gender (a voice reads "2" as "две")
-    expect(tourLine(oracle, data())).toContain("един скрит тест");
+    expect(tourLine(oracle, data())).toBe("Ето един скрит тест. Агентът не го вижда, а старият код не го минава.");
     expect(tourLine(oracle, data({ live: feed({ tests: 2 }) }))).toContain("два скрити теста");
     expect(tourLine(spec, data({ live: feed({ criteria: 2 }) }))).toContain("два проверими критерия");
     expect(tourLine(spec, data({ live: feed({ criteria: 0 }) }))).not.toMatch(/\b0\b/);

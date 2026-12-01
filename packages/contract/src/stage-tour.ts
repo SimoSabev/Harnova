@@ -121,7 +121,10 @@ export function tourLine(step: TourStep, d: StageData): string {
         ? `А сега една задача докрай. Спецификацията има ${counted(live.criteria, "m", "проверим критерий", "проверими критерия")}.`
         : "А сега една задача докрай. Ето спецификацията с проверимите критерии.";
     case "oracle":
-      return `Ето ${live.tests > 0 ? counted(live.tests, "m", "скрит тест", "скрити теста") : "скритите тестове"}. Агентът не ги вижда, а старият код не ги минава.`;
+      {
+        const it = live.tests === 1 ? "го" : "ги";
+        return `Ето ${live.tests > 0 ? counted(live.tests, "m", "скрит тест", "скрити теста") : "скритите тестове"}. Агентът не ${it} вижда, а старият код не ${it} минава.`;
+      }
     case "approve":
       return "За демото я пускам аз.";
     case "working":
