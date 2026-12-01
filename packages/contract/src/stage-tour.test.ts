@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { NOVA_STAGE_CONTEXT_BG, TOUR_FILLERS, TOUR_STEPS, tourLine } from "./stage-tour.js";
+import type { StageFeed } from "./stage.js";
+
+// D-819 (Simo 1.12.2026): Nova shows Harnova — a short, quick tour where she works the app herself: Home, where a task
+// starts, she types the prompt and sends it, the real interview begins, research (marked and typed, not sent), the other
+// pages at a glance, then one prepared task to its verdict, started by her (no waiting for Simo). Every module she talks
+// about is outlined and the rest blurred. Lines are short and spoken; every number comes from the screen.
+const feed = (o: Partial<StageFeed> = {}): StageFeed => ({ criteria: 5, tests: 1, job: null, ...o });
+const data = (o: Partial<{ live: StageFeed }> = {}) => ({ task: "Двойно обозначаване на цените в евро и лева", project: "", live: feed(), done: feed(), ...o });
+
+describe("Nova's tour of Harnova (D-819)", () => {
+  it("goes Home → a new task she types and sends → the real interview → research → other pages → one task to its verdict → hands over", () => {
+    expect(TOUR_STEPS.map((s) => s.id)).toEqual([
+      "home", "home-next", "start", "type", "send", "interview", "thinking", "questions",
+      "research", "research-type", "projects", "memory", "models",
+      "final", "oracle", "approve", "working", "waiting", "verdict", "change", "handover",
+    ]);
+    expect(TOUR_STEPS.find((s) => s.id === "type")?.action).toBe("type_prompt");
+    expect(TOUR_STEPS.find((s) => s.id === "send")?.action).toBe("send");
+    expect(TOUR_STEPS.find((s) => s.id === "thinking")?.action).toBe("wait_turn");
+    expect(TOUR_STEPS.find((s) => s.id === "research-type")?.action).toBe("type_research");
+    expect(TOUR_STEPS.find((s) => s.id === "approve")?.action).toBe("approve");
+    expect(TOUR_STEPS.find((s) => s.id === "waiting")?.action).toBe("wait_sealed");
+    for (const id of ["verdict", "change"]) expect(TOUR_STEPS.find((s) => s.id === id)?.needs).toBe("sealed");
+  });
+  it("every module she talks about is outlined; every line is short and spoken", () => {
+    for (const s of TOUR_STEPS) {
+      if (s.id !== "handover") expect(s.focus, s.id).not.toBeNull();
+      const line = tourLine(s, data({ live: feed({ job: { status: "sealed", verdict: "VERIFIED", gates: [{ id: "D5.hidden", status: "pass" }, { id: "D1.base_tests", status: "pass" }] } }) }));
+      expect(line.length, s.id).toBeGreaterThan(5);
+      expect(line.split(/\s+/).length, s.id).toBeLessThanOrEqual(26);
+      expect(line, s.id).not.toMatch(/c_[a-z0-9]|t_[a-z0-9]|\bVERIFIED\b/);
+    }
+  });
+  it("the numbers come from the task on the screen; a missing one drops its clause", () => {
+    const spec = TOUR_STEPS.find((s) => s.id === "final")!;
+    const oracle = TOUR_STEPS.find((s) => s.id === "oracle")!;
+    expect(tourLine(spec, data())).toContain("5 проверими критерия");
+    expect(tourLine(oracle, data())).toContain("1 скрит тест");
+    expect(tourLine(spec, data({ live: feed({ criteria: 0 }) }))).not.toMatch(/\b0\b/);
+    expect(tourLine(oracle, data({ live: feed({ tests: 0 }) }))).not.toMatch(/\b0\b/);
+  });
+  it("the verdict is said as it is, with the checks that ran; still working is said too", () => {
+    const v = TOUR_STEPS.find((s) => s.id === "verdict")!;
+    const sealed = (verdict: "VERIFIED" | "FAILED" | "UNKNOWN") => data({ live: feed({ job: { status: "sealed", verdict, gates: [{ id: "D5.hidden", status: "pass" }, { id: "D1.base_tests", status: verdict === "FAILED" ? "fail" : "pass" }] } }) });
+    expect(tourLine(v, sealed("VERIFIED"))).toMatch(/ПРОВЕРЕНО.*2 от 2/);
+    expect(tourLine(v, sealed("FAILED"))).toMatch(/ПРОВАЛ/);
+    expect(tourLine(v, sealed("UNKNOWN"))).toMatch(/НЕЯСНО/);
+    const w = TOUR_STEPS.find((s) => s.id === "waiting")!;
+    expect(tourLine(w, data({ live: feed({ job: { status: "running", verdict: null, gates: [] } }) }))).toMatch(/не вярва на думата/);
+  });
+  it("while the agent works she fills the wait with short facts, never the same one twice", () => {
+    expect(TOUR_FILLERS.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(TOUR_FILLERS).size).toBe(TOUR_FILLERS.length);
+    for (const f of TOUR_FILLERS) expect(f.split(/\s+/).length).toBeLessThanOrEqual(22);
+  });
+  it("the stage context: lines word for word, no tools while the tour runs, short answers if Simo asks", () => {
+    expect(NOVA_STAGE_CONTEXT_BG).toContain("[СЦЕНА]");
+    expect(NOVA_STAGE_CONTEXT_BG).toMatch(/дословно/);
+    expect(NOVA_STAGE_CONTEXT_BG).toMatch(/не викаш инструменти/);
+  });
+});

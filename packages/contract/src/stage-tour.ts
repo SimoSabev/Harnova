@@ -1,0 +1,132 @@
+import { STAGE_CUE_MARK } from "./voice.js";
+import type { StageData, StageFeed } from "./stage.js";
+
+// D-819 (Simo 1.12.2026: "she must show Harnova — Home, where a task starts, she types the prompt and sends it, the real
+// interview, research marked and typed, the other pages, then one task to the end, started without waiting for me; blur
+// and outline every module; quick, natural, no long explanations"). Pure: the app (components/stage.tsx) opens each
+// screen, outlines the module, types and presses like a person, and hands Nova one short line at a time in her own voice.
+// The lines are Bulgarian only — the demo's script, not screen text (apps/web keeps no Cyrillic outside its catalog).
+
+/** where a step happens: a path, the conversation the prompt just started, or the prepared demo task */
+export type TourPath = "/home" | "/" | "/research" | "/harness" | "/memory" | "/settings/models" | "new_chat" | "live";
+export type TourAction = "type_prompt" | "send" | "wait_turn" | "type_research" | "approve" | "wait_started" | "wait_sealed";
+export interface TourStep {
+  id: string;
+  path: TourPath;
+  /** the module outlined (a data-stage name, or "css:<selector>" for a page's first section); null: none */
+  focus: string | null;
+  action?: TourAction;
+  /** said only when the demo task is sealed */
+  needs?: "sealed";
+}
+
+export const TOUR_STEPS: readonly TourStep[] = [
+  { id: "home", path: "/home", focus: "home-tiles" },
+  { id: "home-next", path: "/home", focus: "home-next" },
+  { id: "start", path: "/", focus: "composer" },
+  { id: "type", path: "/", focus: "composer", action: "type_prompt" },
+  { id: "send", path: "/", focus: "send", action: "send" },
+  { id: "interview", path: "new_chat", focus: "path" },
+  { id: "thinking", path: "new_chat", focus: "interview", action: "wait_turn" },
+  { id: "questions", path: "new_chat", focus: "questions" },
+  { id: "research", path: "/research", focus: "research-form" },
+  { id: "research-type", path: "/research", focus: "research-question", action: "type_research" },
+  { id: "projects", path: "/harness", focus: "css:main section" },
+  { id: "memory", path: "/memory", focus: "css:main section" },
+  { id: "models", path: "/settings/models", focus: "css:main section" },
+  { id: "final", path: "live", focus: "spec" },
+  { id: "oracle", path: "live", focus: "oracle" },
+  { id: "approve", path: "live", focus: "oracle-start", action: "approve" },
+  { id: "working", path: "live", focus: "job" },
+  { id: "waiting", path: "live", focus: "job", action: "wait_sealed" },
+  { id: "verdict", path: "live", focus: "seal", needs: "sealed" },
+  { id: "change", path: "live", focus: "diff", needs: "sealed" },
+  { id: "handover", path: "/home", focus: null },
+];
+
+/** said one by one while the agent works (about every 20 s), so the hall never waits in silence */
+export const TOUR_FILLERS: readonly string[] = [
+  "Скритите тестове, старите тестове, дали нещо е изтрито или отслабено, мутациите — всичко се проверява.",
+  "Всяка присъда отива в дневник — верига от хешове. Никой не може да я промени тихо.",
+  "Ако една проверка падне, присъдата е ПРОВАЛ. Тук недоказаното не минава.",
+];
+
+/** when the stage does not start the task itself (autoStart off): the approval is Simo's */
+export const TOUR_APPROVE_BY_PERSON = "Пускането е решение на човека. Симо, натисни „Одобри и започни“.";
+/** the prompt she types when the stage has no task in words */
+export const TOUR_DEFAULT_PROMPT = "Двойно обозначаване на цените в евро и лева";
+
+/** the research question she types (not sent: the form is shown, not run) */
+export const TOUR_RESEARCH_QUESTION = "Как онлайн магазините показват цените в евро и в лева през 2026 година?";
+
+const counted = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+const ran = (f: StageFeed) => {
+  const gates = (f.job?.gates ?? []).filter((g) => g.status === "pass" || g.status === "fail" || g.status === "unknown");
+  return { ran: gates.length, passed: gates.filter((g) => g.status === "pass").length };
+};
+
+export function tourLine(step: TourStep, d: StageData): string {
+  const live = d.live;
+  switch (step.id) {
+    case "home":
+      return "Това е Harnova. С един поглед: какво чака теб, какво върви и какво е готово.";
+    case "home-next":
+      return "Тук Harnova сама казва коя е следващата стъпка.";
+    case "start":
+      return "Нова задача започва оттук — с едно изречение, като към колега.";
+    case "type":
+      return "Пиша задачата.";
+    case "send":
+      return "И я пускам.";
+    case "interview":
+      return "Harnova не започва с кода. Първо — интервю.";
+    case "thinking":
+      return "Моделът мисли на живо. Виждате всяка негова стъпка.";
+    case "questions":
+      return "Пита само това, което кодът не казва.";
+    case "research":
+      return "Проучване е за въпроси за света — с източници и цитати.";
+    case "research-type":
+      return "Например този въпрос.";
+    case "projects":
+      return "Всеки проект има свое описание и свои правила за агентите.";
+    case "memory":
+      return "Harnova помни решенията ви и ги дава на всеки следващ агент.";
+    case "models":
+      return "Моделите: абонамент, ключ или локален модел на този компютър.";
+    case "final":
+      return live.criteria > 0
+        ? `А сега една задача докрай. Спецификацията: ${counted(live.criteria, "проверим критерий", "проверими критерия")}.`
+        : "А сега една задача докрай. Ето спецификацията с проверимите критерии.";
+    case "oracle":
+      return `${live.tests > 0 ? counted(live.tests, "скрит тест", "скрити теста") : "Скрити тестове"} — агентът, който пише кода, никога не ги вижда. Днес падат.`;
+    case "approve":
+      return "Пускам я.";
+    case "working":
+      return "Агентът работи в затворен пясъчник — без истинския ключ и без свободен интернет.";
+    case "waiting":
+      return live.job?.verdict ? "Готово — присъдата дойде." : "Когато свърши, Harnova не вярва на думата му. Проверява всичко наново, в нов пясъчник.";
+    case "verdict": {
+      const v = live.job?.verdict;
+      const r = ran(live);
+      if (v === "VERIFIED") return `Присъдата: ПРОВЕРЕНО. ${r.passed} от ${r.ran} независими проверки минаха.`;
+      if (v === "FAILED") return `Присъдата: ПРОВАЛ — ${counted(r.ran - r.passed, "проверка не мина", "проверки не минаха")}. Недоказан код не минава.`;
+      if (v === "UNKNOWN") return `Присъдата: НЕЯСНО. ${r.passed} от ${r.ran} проверки минаха, останалото решава човек.`;
+      return "Агентът още работи. Присъдата ще е на екрана — и ще бъде само доказана.";
+    }
+    case "change":
+      return "Ето точно какво е променено, ред по ред. Последната дума е на човека.";
+    case "handover":
+      return "Агентите пишат. Harnova доказва. Симо, връщам ти думата.";
+    default:
+      return "";
+  }
+}
+
+/** D-819: the stage's rules for Nova, given as context after her normal start (no override of her prompt) */
+export const NOVA_STAGE_CONTEXT_BG = [
+  "РЕЖИМ ДЕМО. Сега си на сцена, на живо, пред жури. Симо е създателят на Harnova. Приложението показва екраните, а ти говориш.",
+  `Съобщенията, които започват с „${STAGE_CUE_MARK}“, идват от приложението, не от човек. Ако в тях пише „Кажи:“, казваш текста след него дословно — без да добавяш, махаш или коментираш — с естествена, уверена интонация, и спираш. Не казваш думата „СЦЕНА“.`,
+  "Докато трае обиколката, не викаш инструменти: екраните ги сменя приложението.",
+  "Ако Симо те попита нещо, отговаряш кратко, с едно изречение, и чакаш следващата реплика.",
+].join("\n");

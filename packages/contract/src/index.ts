@@ -52,3 +52,4 @@ export * from "./runner.js";
 export * from "./audit.js";
 export * from "./limit-windows.js";
 export * from "./stage.js";
+export * from "./stage-tour.js";
