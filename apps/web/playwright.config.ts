@@ -6,6 +6,8 @@ export const E2E_DB = process.env.MANDAT_E2E_DB_URL ?? "postgresql://postgres:po
 
 export default defineConfig({
   testDir: "e2e",
+  // D-820: the stage tour needs the local mode (playwright.stage.config.ts)
+  testIgnore: "stage-tour.spec.ts",
   timeout: 60_000,
   workers: 1,
   reporter: [["list"]],
