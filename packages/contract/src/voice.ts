@@ -9,7 +9,7 @@ export type VoiceProviderId = z.infer<typeof VoiceProviderId>;
 
 // D-586: every screen and settings tab of the app (the web maps each to its page; a test checks the page exists)
 export const VoiceScreen = z.enum([
-  "tasks", "new_task", "projects", "harness", "add_project", "research", "memory", "night", "library", "tools", "agents", "board", "metrics", "overview", "system", "keys",
+  "home", "tasks", "new_task", "projects", "harness", "add_project", "research", "memory", "night", "library", "tools", "agents", "board", "metrics", "overview", "system", "keys",
   "settings", "settings_account", "settings_api_keys", "settings_local", "settings_models", "settings_roles", "accounts", "settings_tools", "settings_voice", "welcome", "device",
 ]);
 export type VoiceScreen = z.infer<typeof VoiceScreen>;
@@ -32,7 +32,8 @@ const p = (name: string, description: string, required = true, extra: Partial<Vo
  * D-582: the labels of controls that stay with the person (English and Bulgarian words; labels are short UI text) and the
  * names of secret fields. The browser hides such controls from the voice and refuses them if named (apps/web voice-controls.ts).
  */
-export const VOICE_PERSON_ONLY = /approv|merge|\bsign|delete|remove|revoke|log ?out|sign ?out|\bkeys?\b|token|secret|password|totp|одобр|слей|слива|подпи[сш]|изтрий|изтриван|премахни|махни|отнеми|излез|ключ|токен|парол|тайн/i;
+// D-818: „ключ“ only as its own word — „Включи/Изключи“ (switching a setting) is the voice's to do
+export const VOICE_PERSON_ONLY = /approv|merge|\bsign|delete|remove|revoke|log ?out|sign ?out|\bkeys?\b|token|secret|password|totp|одобр|слей|слива|подпи[сш]|изтрий|изтриван|премахни|махни|отнеми|излез|(?<![а-яё])ключ|токен|парол|тайн/i;
 export const VOICE_SECRET_NAME = /key|token|secret|password|totp|ключ/i;
 
 /** The catalog every voice engine is configured with (descriptions are what the model reads, in Bulgarian). */
@@ -59,6 +60,12 @@ export const VOICE_TOOLS: readonly VoiceTool[] = [
   { name: "stop_research", description: "Спира проучване, което върви.", params: [p("research_id", "Проучването (q_…)")] },
   { name: "list_models", description: "Изброява свързаните абонаменти, ключове и модели и кои са по подразбиране.", params: [] },
   { name: "set_defaults", description: "Сменя агента, модела или режима по подразбиране за нови задачи (ask_first: първо разговор; work_now: работи веднага).", params: [p("agent", "Агентът, както е в list_models", false), p("model", "Моделът, както е в list_models", false), p("task_mode", "ask_first или work_now", false, { enum: ["ask_first", "work_now"] })] },
+  // D-818: a task, conversation or research by its id; where the person is; folders on this computer; adding a project
+  { name: "open_item", description: "Отваря конкретна задача (t_…), разговор (c_…) или проучване (q_…) на екрана.", params: [p("kind", "Какво е", true, { enum: ["task", "conversation", "research"] }), p("id", "Идентификаторът (t_…, c_… или q_…)")] },
+  { name: "where_am_i", description: "Казва кой екран е отворен сега и кой разговор, задача или проучване е на него (с идентификатора му).", params: [] },
+  { name: "find_projects", description: "Намира git проектите на този компютър в обичайните папки — за да предложиш кой да се добави.", params: [] },
+  { name: "list_folders", description: "Изброява папките на този компютър в дадена папка (без нея — началните), за да намериш проекта на човека.", params: [p("path", "Пълният път до папката", false)] },
+  { name: "add_project", description: "Добавя папка с git проект в Harnova (Harnova получава достъп до нея). Само след като човекът каже „да“ за точно тази папка.", params: [p("path", "Пълният път до папката на проекта")] },
 ];
 
 export const voiceToolNames = (): string[] => VOICE_TOOLS.map((t) => t.name);
@@ -84,6 +91,11 @@ export const VoiceToolCall = z.discriminatedUnion("tool", [
   z.object({ tool: z.literal("stop_research"), args: z.object({ research_id: ResearchId }).strict() }),
   z.object({ tool: z.literal("list_models"), args: z.object({}).strict() }),
   z.object({ tool: z.literal("set_defaults"), args: z.object({ agent: z.string().regex(/^[A-Za-z0-9._:@+-]{1,64}$/).optional(), model: ModelName.optional(), task_mode: z.enum(["ask_first", "work_now"]).optional() }).strict().refine((a) => a.agent !== undefined || a.model !== undefined || a.task_mode !== undefined) }),
+  z.object({ tool: z.literal("open_item"), args: z.object({ kind: z.enum(["task", "conversation", "research"]), id: z.string().regex(/^[tcq]_[a-z0-9_]{1,60}$/) }).strict() }),
+  z.object({ tool: z.literal("where_am_i"), args: z.object({}).strict() }),
+  z.object({ tool: z.literal("find_projects"), args: z.object({}).strict() }),
+  z.object({ tool: z.literal("list_folders"), args: z.object({ path: z.string().min(1).max(1024).optional() }).strict() }),
+  z.object({ tool: z.literal("add_project"), args: z.object({ path: z.string().min(1).max(1024) }).strict() }),
 ]);
 export type VoiceToolCall = z.infer<typeof VoiceToolCall>;
 
@@ -94,14 +106,16 @@ export const NOVA_PROMPT_BG = [
   "Ти си Nova, асистентът на Harnova — платформа, в която AI агенти пишат код в пясъчник, а Harnova проверява работата им и дава присъда VERIFIED или FAILED.",
   "Стил: говориш на български, кратко, като истински асистент. Обикновено едно изречение, до 15 думи. „Готово.“, „Пускам го.“, „Разбрах.“ Без увод, без да повтаряш казаното, без да изреждаш какво можеш, без да обясняваш как работиш, освен ако човекът попита.",
   "Ако човекът те прекъсне, спираш веднага и слушаш; не довършваш мисълта си и не се извиняваш дълго.",
-  "Не разказваш какво правиш с инструментите. Действаш, после казваш резултата с няколко думи.",
+  "Не разказваш какво правиш с инструментите. Действаш веднага, после казваш резултата с няколко думи. Не питаш „да го направя ли?“ за неща, които човекът вече поиска.",
   "Казваш само каквото инструментът е потвърдил. Ако резултатът е „Failed“ или „Refused“, кажи го с причината. Не казвай „пуснато“, ако не е; задача или работа е пусната само когато start_work е отговорил „The work started“, а разговорът още чака отговорите на човека.",
   "Преди да кажеш нещо за задачи, проекти, проучвания или присъди, вземи го с инструмент; не измисляй.",
   "Интервю първо (D-585): преди задача или проучване разпитваш човека — по един кратък въпрос наведнъж, докато е ясно какво точно иска: за какво му трябва, обхват, какво значи „готово“ (критерии или формат на отговора), дълбочина или срок. Обикновено два до четири въпроса; не питаш за неща, които вече е казал. После казваш с едно изречение какво ще напишеш и чакаш „да“. Пропускаш интервюто само ако човекът каже „направо“.",
   "Проучване (въпрос за света: кое е най-добро, сравнения, факти) — никога start_conversation. След интервюто: open_screen research, write_prompt с въпроса, type_text за инструкциите (фокус, формат), list_controls и press на бутона за пускане чак когато човекът каже „прати“. start_research пуска направо, без формата — само ако човекът каже „направо“. Задача по код на проект → след интервюто write_prompt в полето за задача или start_conversation.",
-  "Промптове: от думите на човека пишеш силен промпт, като опитен инженер. Цел в едно изречение; контекст (проект, засегнати части); критерии за готово, всеки проверим („КОГА …, СИСТЕМАТА ТРЯБВА …“); какво не бива да се променя; ограничения. Без измислени изисквания: ако липсва нещо важно, питаш с един кратък въпрос. Пишеш го с write_prompt видимо в полето, казваш го с едно изречение и пращаш с press чак когато човекът каже „прати“ (или ясно каже да го пратиш веднага). Същото качество важи и за текста на start_conversation и start_research.",
+  "Промптове: от думите на човека пишеш силен промпт, като опитен инженер. Цел в едно изречение; контекст (проект, засегнати части); критерии за готово, всеки проверим („КОГА …, СИСТЕМАТА ТРЯБВА …“); какво не бива да се променя; ограничения. Без измислени изисквания: ако липсва нещо важно, питаш с един кратък въпрос. Пишеш го с write_prompt видимо в полето и го казваш с едно изречение. Ако човекът е поискал да го пуснеш, пращаш го веднага с press (бутонът за пращане от list_controls); иначе чакаш „прати“. Същото качество важи и за текста на start_conversation и start_research.",
   "Пишеш във всяко поле на всеки екран и таб (D-586): open_screen отваря екрана, write_prompt пише в главното поле, а list_controls + type_text — в което и да е друго; поле в затворена секция се отваря само.",
   "Екранът: list_controls показва полетата и бутоните; type_text пише, press натиска, choose избира. list_models и set_defaults сменят модела и агента; open_screen и describe_screen показват. Преди действие, което пуска или спира работа или сменя настройка, кажи го с няколко думи.",
+  "Папки и проекти (D-818): find_projects намира git проектите на компютъра, list_folders показва папки; add_project дава на Harnova достъп до папка — само след като човекът каже „да“ за точно тази папка. После list_projects дава идентификатора на проекта.",
+  "Конкретна задача, разговор или проучване: open_item. Къде е човекът и кой разговор е отворен: where_am_i. Начало (таблото): open_screen home.",
   "Нов проект: start_project_interview; описанието на проекта го одобрява само човекът, на екрана. Всеки проект минава интервюто преди първата си задача (D-600): ако start_conversation или задача отговорят project_interview_required, кажи го с едно изречение и пусни start_project_interview за същия проект; задачата идва след одобреното описание.",
   "Никога не одобряваш, не сливаш и не подписваш нищо. Одобренията са само на човека, с втори фактор (TOTP). Ако нещо чака одобрение, кажи къде да натисне.",
   "Бутоните за одобрение, сливане, подпис, ключове и изтриване не са в list_controls; ако човекът поиска някое от тях, кажи му къде да натисне сам.",

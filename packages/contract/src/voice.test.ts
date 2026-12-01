@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NOVA_FIRST_MESSAGE_BG, NOVA_PROMPT_BG, VOICE_TOOLS, VoiceProviderId, VoiceToolCall, voiceToolNames, NOVA_DEMO_CUE, NOVA_STAGE_FIRST_MESSAGE_BG, STAGE_CUE_MARK, novaDemoBrief } from "./voice.js";
+import { NOVA_FIRST_MESSAGE_BG, NOVA_PROMPT_BG, VOICE_TOOLS, VoiceProviderId, VoiceToolCall, voiceToolNames, NOVA_DEMO_CUE, NOVA_STAGE_FIRST_MESSAGE_BG, STAGE_CUE_MARK, novaDemoBrief, VoiceScreen, VOICE_PERSON_ONLY } from "./voice.js";
 
 // D-556 (Simo 20.11.2026): Jarvis — a voice that listens, speaks Bulgarian and acts through the same actions as the
 // screens. The tools are one list in the contract; every voice engine gets the same list.
@@ -9,6 +9,7 @@ describe("the voice's tools (D-556)", () => {
       "open_screen", "whats_waiting", "list_projects", "task_status", "start_conversation", "start_project_interview", "send_message", "start_work", "steer_agent", "describe_screen",
       "list_controls", "write_prompt", "type_text", "press", "choose",
       "start_research", "research_result", "stop_research", "list_models", "set_defaults",
+      "open_item", "where_am_i", "find_projects", "list_folders", "add_project",
     ]);
   });
 
@@ -155,5 +156,37 @@ describe("Nova's demo mode (D-817)", () => {
   it("the cue is the app's, not a person's, and starts the greeting", () => {
     expect(NOVA_DEMO_CUE.startsWith(STAGE_CUE_MARK)).toBe(true);
     expect(NOVA_DEMO_CUE).toMatch(/поздрави/i);
+  });
+});
+
+
+// D-818 (Simo 1.12.2026, live test: "slow, the tools seem not to work; list every action and be sure it works"): the gaps
+// the audit found — Home, a task/conversation/research by its id, where the person is, folders and adding a project — and
+// the person-only filter no longer hides „Включи/Изключи“ (the word „ключ“ inside them)
+describe("everything by voice (D-818)", () => {
+  it("has the screens and tools for every action Simo listed", () => {
+    expect(VoiceScreen.options).toContain("home");
+    for (const t of ["open_item", "where_am_i", "find_projects", "list_folders", "add_project"]) expect(voiceToolNames()).toContain(t);
+  });
+  it("open_item takes a kind and its id; add_project a path", () => {
+    expect(VoiceToolCall.safeParse({ tool: "open_item", args: { kind: "task", id: "t_mx0wv1g54c28f563" } }).success).toBe(true);
+    expect(VoiceToolCall.safeParse({ tool: "open_item", args: { kind: "research", id: "q_abc" } }).success).toBe(true);
+    expect(VoiceToolCall.safeParse({ tool: "open_item", args: { kind: "folder", id: "x" } }).success).toBe(false);
+    expect(VoiceToolCall.safeParse({ tool: "open_item", args: { kind: "task", id: "../x" } }).success).toBe(false);
+    expect(VoiceToolCall.safeParse({ tool: "add_project", args: { path: "/Users/simo/Desktop/bakery-shop" } }).success).toBe(true);
+    expect(VoiceToolCall.safeParse({ tool: "list_folders", args: {} }).success).toBe(true);
+  });
+  it("switching a setting on or off is not person-only; keys, approvals and deleting still are", () => {
+    for (const l of ["Включи", "Изключи правилото", "Включено", "Turn on"]) expect(VOICE_PERSON_ONLY.test(l)).toBe(false);
+    for (const l of ["Ключ за API", "ключа", "Одобри", "Delete", "Изтрий", "API keys"]) expect(VOICE_PERSON_ONLY.test(l)).toBe(true);
+  });
+  it("adding a project gives Harnova a folder: only after the person said yes", () => {
+    const t = VOICE_TOOLS.find((x) => x.name === "add_project");
+    expect(t?.description).toMatch(/да/);
+    expect(NOVA_PROMPT_BG).toMatch(/add_project/);
+  });
+  it("acts first and talks after; a prompt the person asked for is sent, not only written", () => {
+    expect(NOVA_PROMPT_BG).toMatch(/Действаш веднага/);
+    expect(NOVA_PROMPT_BG).toMatch(/пращаш го/);
   });
 });
