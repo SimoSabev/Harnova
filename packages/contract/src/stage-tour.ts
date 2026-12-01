@@ -26,7 +26,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   { id: "home-next", path: "/home", focus: "home-next" },
   { id: "start", path: "/", focus: "composer" },
   { id: "type", path: "/", focus: "composer", action: "type_prompt" },
-  { id: "send", path: "/", focus: "send", action: "send" },
+  { id: "send", path: "/", focus: "composer", action: "send" },
   { id: "interview", path: "new_chat", focus: "path|interview" },
   { id: "thinking", path: "new_chat", focus: "thinking|interview", action: "wait_turn" },
   { id: "questions", path: "new_chat", focus: "questions" },
