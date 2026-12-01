@@ -1,7 +1,7 @@
 import { VOICE_TOOLS } from "@mandat/contract";
 import { describe, expect, it } from "vitest";
 import { en } from "../i18n/en";
-import { actionLine, clip, novaReducer, NOVA_START } from "./nova-line";
+import { CAPTION_MAX, actionLine, clip, novaReducer, NOVA_START } from "./nova-line";
 import type { NovaState } from "./nova-line";
 
 // D-599: Nova's ribbon always says what she is doing now — never only "Thinking…". Every tool has a verb and its target;
@@ -47,6 +47,11 @@ describe("novaReducer (D-599)", () => {
     const s = run({ type: "connecting" }, { type: "mode", mode: "speaking" }, { type: "said", text: "Пуснах я. u1 започна." });
     expect(s.phase).toBe("speaking");
     expect(s.line).toEqual({ key: "nova.line.says", params: { target: "Пуснах я. u1 започна." } });
+  });
+  it("D-820: her caption keeps a whole stage line (the ribbon cuts it to one line off stage; on stage it wraps)", () => {
+    const line = "Когато свърши, Harnova не вярва на думата му. Проверява всичко наново, в нов пясъчник.";
+    expect(run({ type: "said", text: line }).line).toEqual({ key: "nova.line.says", params: { target: line } });
+    expect(String(run({ type: "said", text: "дума ".repeat(60) }).line?.params?.target).length).toBeLessThanOrEqual(CAPTION_MAX + 1);
   });
   it("keeps the last 6 steps and the last 4 lines of the conversation", () => {
     let s = run({ type: "connecting" });

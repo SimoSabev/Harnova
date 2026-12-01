@@ -24,6 +24,12 @@ export const NOVA_START: NovaState = { phase: "idle", line: null, steps: [], lin
 const STEPS = 6;
 const LINES = 4;
 export { clip } from "./clip";
+/** D-820: her caption keeps a whole stage line — off stage the ribbon still shows one line (CSS), on stage it wraps */
+export const CAPTION_MAX = 160;
+const caption = (t: string): string => {
+  const one = t.replace(/\s+/g, " ").trim();
+  return one.length > CAPTION_MAX ? `${one.slice(0, CAPTION_MAX).trimEnd()}…` : one;
+};
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
 
@@ -51,7 +57,7 @@ export function novaReducer(s: NovaState, e: NovaEvent): NovaState {
     case "heard":
       return { ...s, phase: "thinking", line: { key: "nova.line.thinking", params: { target: clip(e.text) } }, lines: keep([...s.lines, { who: "you", text: e.text }], LINES) };
     case "said":
-      return { ...s, phase: "speaking", line: { key: "nova.line.says", params: { target: clip(e.text) } }, lines: keep([...s.lines, { who: "nova", text: e.text }], LINES) };
+      return { ...s, phase: "speaking", line: { key: "nova.line.says", params: { target: caption(e.text) } }, lines: keep([...s.lines, { who: "nova", text: e.text }], LINES) };
     case "tool": {
       const step: NovaStep = { key: e.key, ...(e.params ? { params: e.params } : {}), at: e.at, done: false };
       return { ...s, phase: "acting", line: { key: e.key, ...(e.params ? { params: e.params } : {}) }, steps: keep([...s.steps, step], STEPS) };
