@@ -494,7 +494,7 @@ export function createProxyServer(o: ProxyServerOptions): { inference: http.Serv
     } catch (e) {
       if (e instanceof VoiceError && e.detail) voiceLog({ voice_error: e.code, detail: e.detail });
       const code = e instanceof VoiceError ? e.code : "voice_unreachable";
-      return { status: code === "voice_bad_text" || code === "voice_bad_model" ? 400 : code === "voice_no_agent" ? 409 : 502, body: { error: code } };
+      return { status: code === "voice_bad_text" || code === "voice_bad_model" ? 400 : code === "voice_no_agent" ? 409 : code === "voice_plan_required" ? 402 : 502, body: { error: code } };
     }
   };
 

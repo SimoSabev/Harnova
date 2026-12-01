@@ -224,7 +224,8 @@ export async function voiceSay(o: { fetch: Fetch; key: string; state: VoiceAgent
   const r = await o.fetch(`${ELEVEN_BASE}/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, { method: "POST", headers: { "xi-api-key": o.key, "content-type": "application/json", accept: "audio/mpeg" }, body: JSON.stringify(body), signal: AbortSignal.timeout(SAY_TIMEOUT_MS) }).catch(() => {
     throw new VoiceError("voice_say_failed", "timeout or network");
   });
-  if (!r.ok) throw new VoiceError(r.status === 401 ? "voice_key_rejected" : "voice_say_failed", await refusalDetail(r, o.key));
+  // 402: the free plan may not use a library voice through the API (the agent may) — said as such (live, 1.12.2026)
+  if (!r.ok) throw new VoiceError(r.status === 401 ? "voice_key_rejected" : r.status === 402 ? "voice_plan_required" : "voice_say_failed", await refusalDetail(r, o.key));
   const bytes = Buffer.from(await r.arrayBuffer());
   if (bytes.length === 0 || bytes.length > SAY_AUDIO_MAX) throw new VoiceError("voice_say_failed");
   return { audio: bytes.toString("base64"), state };

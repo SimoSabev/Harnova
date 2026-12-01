@@ -8,7 +8,7 @@ import { ELEVEN_BASE, VoiceError, choosePronunciation, elevenAgentBody, elevenTo
 const KEY = "xi_" + "k".repeat(40);
 
 interface Call { method: string; url: string; headers: Record<string, string>; body: unknown }
-function fakeEleven(o: { agentMissing?: boolean; signed?: string; agentVoice?: string; dictRefused?: boolean } = {}) {
+function fakeEleven(o: { agentMissing?: boolean; signed?: string; agentVoice?: string; dictRefused?: boolean; freePlan?: boolean } = {}) {
   const calls: Call[] = [];
   let n = 0;
   let d = 0;
@@ -19,6 +19,7 @@ function fakeEleven(o: { agentMissing?: boolean; signed?: string; agentVoice?: s
     if (method === "POST" && u === `${ELEVEN_BASE}/v1/convai/tools`) return Response.json({ id: `tool_${++n}` });
     if (method === "POST" && u === `${ELEVEN_BASE}/v1/convai/agents/create`) return Response.json({ agent_id: "agent_new" });
     if (method === "POST" && u === `${ELEVEN_BASE}/v1/pronunciation-dictionaries/add-from-rules`) return o.dictRefused ? Response.json({ detail: { status: "missing_permissions", message: "no" } }, { status: 403 }) : Response.json({ id: `dict_${++d}`, version_id: `ver_${d}`, name: "x" });
+    if (method === "POST" && u.startsWith(`${ELEVEN_BASE}/v1/text-to-speech/`) && o.freePlan) return Response.json({ detail: { status: "payment_required", message: "Free users cannot use library voices via the API." } }, { status: 402 });
     if (method === "POST" && u.startsWith(`${ELEVEN_BASE}/v1/text-to-speech/`)) return new Response(new Uint8Array([0x49, 0x44, 0x33, 1, 2, 3]), { headers: { "content-type": "audio/mpeg" } });
     if (method === "GET" && u.startsWith(`${ELEVEN_BASE}/v1/convai/agents/`)) return o.agentMissing ? new Response("{}", { status: 404 }) : Response.json({ agent_id: u.split("/").pop(), conversation_config: { tts: { voice_id: o.agentVoice ?? "voice_old" } } });
     if (method === "PATCH") return Response.json({ agent_id: u.split("/").pop() });
@@ -206,6 +207,10 @@ describe("Simo hears the variants and picks one; the tour's lines in her voice (
     const b = fakeEleven();
     await voiceSay({ fetch: b.f, key: KEY, state: r.state, text: "Две.", saying: "ipa_schwa", now: 60_000 });
     expect(b.calls.some((c) => c.url.includes("add-from-rules"))).toBe(false);
+  });
+  it("a free plan with a library voice: voice_plan_required (the agent may use it, the TTS may not)", async () => {
+    const st = await ready();
+    await expect(voiceSay({ fetch: fakeEleven({ freePlan: true }).f, key: KEY, state: st, text: "Едно." })).rejects.toThrow(/voice_plan_required/);
   });
   it("say refuses an empty or too long text and an unknown model; with no agent yet it says so", async () => {
     const st = await ready();
