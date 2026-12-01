@@ -78,7 +78,7 @@ export default async function MemoryPage({ searchParams }: { searchParams: Promi
         {o.pending > 0 && <li className="text-warn">{t("mem.stat.pending", { n: o.pending })}</li>}
       </ul>
       <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="flex min-h-0 flex-col gap-3">
+        <div data-stage="memory" className="flex min-h-0 flex-col gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <nav aria-label={t("mem.views")} className="flex gap-1">
               {MEMORY_VIEWS.map((v) => <Link key={v} className={chip} href={memoryHref(q, { view: v })} aria-current={q.view === v ? "page" : undefined}>{t(`mem.view.${v}`)}</Link>)}

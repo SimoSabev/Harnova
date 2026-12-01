@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { SPOT_PAD, glide, holePath } from "../lib/stage-spot";
+import { SPOT_PAD, glide, holePath, inView, ringRadius } from "../lib/stage-spot";
 import type { Box } from "../lib/stage-spot";
 
 // D-820 (Simo 1.12.2026: "choppy, and the outline does not go away"): the stage's outline, in a portal on <body> (the
@@ -33,18 +33,26 @@ export function StageSpot({ mark, find }: { mark: string | null; find(name: stri
     let hiddenAt = 0;
     let last = performance.now();
     let frame = 0;
+    let radiusOf = "";
+    let radius = 14;
     const tick = (now: number) => {
       const dt = now - last;
       last = now;
       const name = want.current;
-      const r = name ? find(name)?.getBoundingClientRect() : undefined;
+      const target = name ? find(name) : null;
+      const raw = target?.getBoundingClientRect();
+      const r = raw ? inView({ top: raw.top, left: raw.left, width: raw.width, height: raw.height }, window.innerWidth, window.innerHeight) : undefined;
       const el = root.current;
-      if (el && r && r.width > 0 && r.height > 0) {
-        const to = { top: r.top, left: r.left, width: r.width, height: r.height };
-        cur = cur ? glide(cur, to, dt) : to;
-        blur.current?.style.setProperty("clip-path", `path(evenodd, "${holePath(window.innerWidth, window.innerHeight, cur)}")`);
+      if (el && target && r && r.width > 0 && r.height > 0) {
+        if (radiusOf !== name) {
+          radiusOf = name ?? "";
+          radius = ringRadius(getComputedStyle(target).borderTopLeftRadius);
+        }
+        cur = cur ? glide(cur, r, dt) : r;
+        blur.current?.style.setProperty("clip-path", `path(evenodd, "${holePath(window.innerWidth, window.innerHeight, cur, radius)}")`);
         const g = ring.current;
         if (g) {
+          g.style.borderRadius = `${radius}px`;
           g.style.transform = `translate(${cur.left - SPOT_PAD}px, ${cur.top - SPOT_PAD}px)`;
           g.style.width = `${cur.width + 2 * SPOT_PAD}px`;
           g.style.height = `${cur.height + 2 * SPOT_PAD}px`;
@@ -75,7 +83,7 @@ export function StageSpot({ mark, find }: { mark: string | null; find(name: stri
   return createPortal(
     <div ref={root} aria-hidden="true" data-stage-spot="" data-visible="false" className="pointer-events-none fixed inset-0 z-[45]" style={{ opacity: 0, transition: `opacity ${FADE_MS}ms ease` }}>
       <div ref={blur} className="absolute inset-0 bg-black/40 backdrop-blur-[3px]" />
-      <div ref={ring} className="absolute left-0 top-0 rounded-[14px] border-[3px] border-accent shadow-[0_0_0_4px_rgb(0_0_0/0.25),0_0_28px_rgb(0_0_0/0.35)]" />
+      <div ref={ring} className="absolute left-0 top-0 border-[3px] border-accent shadow-[0_0_0_4px_rgb(0_0_0/0.25),0_0_28px_rgb(0_0_0/0.35)]" />
     </div>,
     document.body,
   );

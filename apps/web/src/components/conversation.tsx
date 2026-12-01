@@ -424,7 +424,8 @@ export function ChatThread({ chat, onRetry, onNew, busy, canApprove = false, onA
       {chat.row.approved_spec_hash !== null && chat.oracleRequired && <OracleCard oracle={chat.oracle ?? null} criteria={approvedCriteria(chat)} t={t} a={{ canApprove, busy, onBuild: onBuildOracle, onApprove: onApproveOracle, jobParked: chat.job?.status === "parked", jobDecided: chat.job !== undefined && chat.job !== null && ["sealed", "approved", "delivered"].includes(chat.job.status) }} />}
       {chat.job && <JobCard job={chat.job} t={t} conversation={chat.row.id} a={{ canApprove, busy, onApprove: onApproveJob, brought, localApproval, ...(onBring ? { onBring } : {}), ...(onRecheckJob ? { onRecheck: onRecheckJob } : {}) }} />}
       {isAnswering(chat.row.status) && (
-        <div className="space-y-2">
+        // D-820: the stage outlines the model thinking live
+        <div data-stage="thinking" className="space-y-2">
           <p className="flex items-center gap-2 text-sm text-mute">
             <span aria-hidden="true" className="inline-flex gap-1"><span className="size-1.5 animate-bounce rounded-full bg-mute" /><span className="size-1.5 animate-bounce rounded-full bg-mute [animation-delay:150ms]" /><span className="size-1.5 animate-bounce rounded-full bg-mute [animation-delay:300ms]" /></span>
             {/* D-599: what it answers, never only "Thinking…" */}

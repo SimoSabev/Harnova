@@ -38,11 +38,10 @@ body {
   mask: conic-gradient(at 12px 12px, transparent 75%, #000 0) 0 0 / calc(100% - 12px) calc(100% - 12px);
 }
 
-/* D-807: on stage the clamp is a spotlight — the rest of the screen dims, the corners are bolder (seen from the hall) */
-.stage-spot { border-radius: 12px; box-shadow: 0 0 0 200vmax rgb(0 0 0 / 0.42); }
-/* D-820: while the stage runs her dock (captions) stays above the blur (components/stage-spot.tsx, z-45) */
+/* D-820: while the stage runs her dock stays above the blur (components/stage-spot.tsx, z-45) and her line wraps to
+   three lines instead of being cut (the D-807 spotlight classes are gone: their shadow got stuck) */
 body[data-stage-on] .nova-dock { z-index: 50; }
-.stage-spot.clamp::after { inset: -8px; border-width: 3px; border-radius: 14px; mask: conic-gradient(at 22px 22px, transparent 75%, #000 0) 0 0 / calc(100% - 22px) calc(100% - 22px); }
+body[data-stage-on] .nova-dock [aria-live="polite"] { white-space: normal; max-width: 22rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* D-599: a profile tile that a note just wrote lands with an accent flash */
 @keyframes land { 0% { transform: translateY(6px); opacity: .3; background: var(--accent-soft); } 40% { transform: none; opacity: 1; } }

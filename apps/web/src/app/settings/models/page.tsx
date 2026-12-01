@@ -36,7 +36,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Promi
       <UsagePanel v={usage} days={days} t={t} />
       {!v.local ? <p className={`${card} p-5 text-sm text-mute`}>{t("conn.onlyLocal")}</p>
         : c.role !== "owner" ? <p className={`${card} p-5 text-sm text-mute`}>{t("error.keys_not_an_owner")}</p>
-        : <ConnectionsManager connections={v.connections} agents={v.agents} preferred={{ agent: v.prefs.defaultAgent, model: v.prefs.defaultModel }} />}
+        : <div data-stage="models"><ConnectionsManager connections={v.connections} agents={v.agents} preferred={{ agent: v.prefs.defaultAgent, model: v.prefs.defaultModel }} /></div>}
     </Shell>
   );
 }
