@@ -9,7 +9,7 @@ import { HIDDEN_SEGMENT, MandatError, OracleManifest, hashJcs, oracleHash, oracl
 import { contractForTask } from "../../../../worker/src/online/daemon";
 import { getJobDiff, postConversation, postConversationApprove, postConversationApprovePlan, postConversationJobApprove, postConversationJobRecheck, postConversationOracle, postConversationOracleApprove, postConversationOracleStart, postConversationRetry, postConversationStart, streamConversation } from "./api";
 import type { ApiDeps } from "./api";
-import { approveAndStart, approveOracle, approvePlan, approveSpec, buildOracle, conversationFeed, openConversations, retryConversation, sendMessage, startWork, workText } from "./conversation";
+import { approveAndStart, approveOracle, approvePlan, approveSpec, buildOracle, conversationFeed, copyForStage, openConversations, retryConversation, sendMessage, startWork, workText } from "./conversation";
 import { RateLimiter } from "./guard";
 import { approveJob, recheckJob } from "./job";
 import { asService } from "./sql";
@@ -715,6 +715,32 @@ describe("the two gates (D-714)", () => {
     expect(f.job).toMatchObject({ id: s.body.job, status: "planning" });
     const mine = (await ledgerRows("oracle_approved")).filter((x) => (JSON.parse(x.payload_jcs) as { conversation: string }).conversation === id);
     expect(mine).toHaveLength(1);
+  });
+  it("D-816: a stage copy of a task with an approved spec and an oracle is ready to start again; its own approval is in the ledger; the template stays as it is", async () => {
+    const id = await proposed(known);
+    const hash = (await conversationFeed(db, U.viewer, DEMO_ORG_ID, id, -1))!.conversation.spec_hash!;
+    const p = await approvePlan(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { spec_hash: hash } });
+    const h = await workerMadeReady(String(p.body.oracle), hash);
+    expect((await approveAndStart(db, { uid: U.approver, org: DEMO_ORG_ID, id, body: { oracle_hash: h } })).status).toBe(201);
+    expect((await copyForStage(db, { uid: U.viewer, org: DEMO_ORG_ID, id })).status).toBe(403);
+    const c = await copyForStage(db, { uid: U.approver, org: DEMO_ORG_ID, id });
+    expect(c).toMatchObject({ status: 201, body: { id: expect.stringMatching(/^c_/) } });
+    const nid = String(c.body.id);
+    expect(nid).not.toBe(id);
+    const f = (await conversationFeed(db, U.viewer, DEMO_ORG_ID, nid, -1))!;
+    expect(f.conversation).toMatchObject({ phase: "conversation", status: "idle", approved_spec_hash: hash });
+    expect(f.oracle).toMatchObject({ status: "ready", oracle_hash: h });
+    expect(f.job ?? null).toBeNull();
+    expect(f.turns.length).toBeGreaterThan(0);
+    const approved = (await ledgerRows("spec_approved")).map((x) => JSON.parse(x.payload_jcs) as { conversation: string; copy_of?: string });
+    expect(approved.filter((x) => x.conversation === nid)).toEqual([expect.objectContaining({ conversation: nid, spec_hash: hash, copy_of: id })]);
+    const s = await approveAndStart(db, { uid: U.approver, org: DEMO_ORG_ID, id: nid, body: { oracle_hash: h } });
+    expect(s).toMatchObject({ status: 201, body: { job: expect.stringMatching(/^j_/) } });
+    expect((await conversationFeed(db, U.viewer, DEMO_ORG_ID, id, -1))!.oracle?.status).toBe("approved");
+    // a conversation with no approved spec and oracle is not a template
+    const bare = await proposed(known);
+    expect((await copyForStage(db, { uid: U.approver, org: DEMO_ORG_ID, id: bare })).body).toEqual({ error: "not_a_stage_template" });
+    expect((await copyForStage(db, { uid: U.approver, org: DEMO_ORG_ID, id: "c_nope" })).status).toBe(404);
   });
   it("the routes: a person's session with CSRF and origin; a bad id is unknown", async () => {
     const id = await proposed(known);

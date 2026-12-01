@@ -387,3 +387,43 @@ export async function stageCandidates(db: Db, uid: string, org: string): Promise
   }
   return out;
 }
+
+/** D-816 (Simo 1.12.2026: "one project, always one task"): the stage's live task is used once — Approve and start makes
+ * its job. A person's "Prepare the demo task" copies a template conversation (its approved spec, checked again, and its
+ * latest ready or approved oracle for that spec) into a new conversation where nothing has started: the same turns, the
+ * spec approved by this person (its own spec_approved ledger line, with copy_of), the oracle ready for the person to
+ * approve on stage. The hidden tests are the template's own (the same version); nothing is generated. */
+export async function copyForStage(db: Db, o: { uid: string; org: string; id: string }): Promise<Result> {
+  const t = await approvedOf(db, o.id, o.org);
+  if (!t) return err(404, "unknown_conversation");
+  if (!(await hasCap(db, o.uid, o.org, "approve.level1", { repo: t.row.repo }))) return err(403, "not_an_approver");
+  const spec = t.spec;
+  const oracle = spec
+    ? (await asService(db, (sql) => sql.query<{ id: string; manifest: unknown; oracle_hash: string | null; hidden_version: number | null; red_on_base: unknown; review_status: string; advice: unknown }>(
+        "select id, manifest, oracle_hash, hidden_version, red_on_base, review_status, advice from public.oracles where conversation_id = $1 and spec_hash = $2 and status in ('ready', 'approved') order by created_at desc, id desc limit 1",
+        [o.id, spec.hash],
+      ))).rows[0]
+    : undefined;
+  const m = OracleManifest.safeParse(oracle?.manifest);
+  if (!spec || !oracle || !m.success || oracle.hidden_version === null || oracle.oracle_hash !== oracleHash(m.data)) return err(409, "not_a_stage_template");
+  const id = `c_${Date.now().toString(36)}${randomBytes(4).toString("hex")}`;
+  const oid = `o_${Date.now().toString(36)}${randomBytes(4).toString("hex")}`;
+  await asService(db, async (sql) => {
+    await sql.query(
+      `insert into public.conversations (id, org_id, repo_id, created_by, agent, model, budget_usd, expires_at, status, phase, purpose, axes, profile, unknown_axes, spec, spec_hash, spec_ready, approved_spec, approved_spec_hash, approved_by, approved_at)
+       select $1, c.org_id, c.repo_id, $3::uuid, c.agent, c.model, $4, now() + make_interval(mins => $5), 'idle', 'conversation', c.purpose, c.axes, c.profile, c.unknown_axes, c.approved_spec, c.approved_spec_hash, true, c.approved_spec, c.approved_spec_hash, $3::uuid, now()
+       from public.conversations c where c.id = $2`,
+      [id, o.id, o.uid, CHAT_BUDGET_USD, CHAT_MINUTES],
+    );
+    await sql.query("insert into public.conversation_turns (org_id, conversation_id, seq, kind, data) select org_id, $1, seq, kind, data from public.conversation_turns where conversation_id = $2", [id, o.id]);
+    await sql.query(
+      `insert into public.oracles (id, org_id, repo_id, conversation_id, spec_hash, status, red_on_base, manifest, oracle_hash, hidden_version, created_by, review_status, advice)
+       select $1, org_id, repo_id, $2, spec_hash, 'ready', red_on_base, manifest, oracle_hash, hidden_version, $4::uuid, case when review_status = 'done' then 'done' else 'none' end, advice from public.oracles where id = $3`,
+      [oid, id, oracle.id, o.uid],
+    );
+    const profile = (await sql.query<{ profile: string | null }>("select profile from public.conversations where id = $1", [id])).rows[0]?.profile ?? null;
+    const text = jcs({ conversation: id, spec_hash: spec.hash, profile, by: o.uid, copy_of: o.id });
+    await sql.query("select private.ledger_append($1::uuid, 'spec_approved', null, $2, $3)", [o.org, text, sha256Tag(text)]);
+  });
+  return { status: 201, body: { id } };
+}

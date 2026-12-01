@@ -31,7 +31,7 @@ import { AskDecisionBody, PermissionBody, decideAsk, setPermission } from "./per
 import { consolidateMemoryWeb, createMemoryWeb, deleteMemoryWeb, memoryHistoryWeb, memoryOverview, patchMemoryWeb } from "./memory";
 import type { Db } from "./sql";
 import { createResearch, researchFeed, researchReport, stopResearch } from "./research";
-import { approveAndStart, approveOracle, approvePlan, approveSpec, briefApproved, buildOracle, conversationFeed, retryConversation, sendMessage, stageCandidates, startWork } from "./conversation";
+import { approveAndStart, approveOracle, approvePlan, approveSpec, briefApproved, buildOracle, conversationFeed, copyForStage, retryConversation, sendMessage, stageCandidates, startWork } from "./conversation";
 import { pickStage } from "../stage";
 import { approveProject } from "./project-interview";
 import { approveJob, bringJob, jobDiff, recheckJob } from "./job";
@@ -390,6 +390,16 @@ export async function getStagePick(req: Request, d: ApiDeps): Promise<Response> 
   const c = await ctx(req, d);
   if (c instanceof Response) return c;
   return json(200, pickStage(await stageCandidates(d.db, c.uid, c.org)));
+}
+
+/** D-816: "Prepare" — a fresh copy of the demo task (its approved spec and oracle) for one more run on stage */
+export async function postStageCopy(req: Request, d: ApiDeps): Promise<Response> {
+  const c = await post(req, d);
+  if (c instanceof Response) return c;
+  const id = (c.body as { id?: unknown } | null)?.id;
+  if (typeof id !== "string" || !CID.test(id)) return json(400, { error: "bad_body" });
+  const r = await copyForStage(d.db, { uid: c.uid, org: c.org, id });
+  return json(r.status, r.body);
 }
 
 export async function postVoiceSession(req: Request, d: ApiDeps): Promise<Response> {
