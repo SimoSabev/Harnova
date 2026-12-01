@@ -1,0 +1,77 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { HARNOVA_SAYINGS, HARNOVA_TRY_LINE } from "@mandat/contract";
+import type { HarnovaSaying } from "@mandat/contract";
+import { useT } from "../i18n/client";
+import type { Key } from "../i18n/t";
+import { postJson } from "../lib/client/api";
+import { audioContext, decodeMp3, playBuffer } from "../lib/voice-audio";
+import { btn, card } from "./ui";
+
+// D-821 (Simo 1.12.2026: "the stress sounds like two words, HAR NO-va"): how Nova says the name is picked by ear.
+// Each variant is said in Nova's own voice in the same sentence (the TTS with that variant's dictionary); the one picked
+// is the one she speaks with from then on — on stage and when you talk to her.
+export function VoicePronounce({ enabled }: { enabled: boolean }) {
+  const t = useT();
+  const [current, setCurrent] = useState<HarnovaSaying | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const playing = useRef<{ stop(): void } | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    void postJson("/api/voice/pronunciation", {}).then((r) => {
+      if (r.status === 200 && typeof r.body.pron === "string") setCurrent(r.body.pron as HarnovaSaying);
+    });
+  }, [enabled]);
+
+  const hear = async (saying: HarnovaSaying) => {
+    playing.current?.stop();
+    setBusy(`hear:${saying}`);
+    setErr(null);
+    const ctx = audioContext();
+    const r = await postJson("/api/voice/say", { text: HARNOVA_TRY_LINE, saying });
+    if (r.status !== 200 || typeof r.body.audio !== "string") {
+      setBusy(null);
+      setErr(typeof r.body.error === "string" ? r.body.error : String(r.status));
+      return;
+    }
+    try {
+      const p = playBuffer(ctx, await decodeMp3(ctx, r.body.audio));
+      playing.current = p;
+      setBusy(`play:${saying}`);
+      await p.ended;
+    } catch {
+      setErr("audio");
+    }
+    setBusy(null);
+  };
+  const choose = async (saying: HarnovaSaying) => {
+    setBusy(`choose:${saying}`);
+    setErr(null);
+    const r = await postJson("/api/voice/pronunciation", { saying });
+    setBusy(null);
+    if (r.status === 200 && typeof r.body.pron === "string") setCurrent(r.body.pron as HarnovaSaying);
+    else setErr(typeof r.body.error === "string" ? r.body.error : String(r.status));
+  };
+
+  return (
+    <section aria-label={t("voice.pron.title")} className={`${card} space-y-3 p-5`}>
+      <h2 className="text-sm font-medium">{t("voice.pron.title")}</h2>
+      <p className="text-xs text-mute">{t("voice.pron.help")}</p>
+      <ul className="divide-y divide-line">
+        {HARNOVA_SAYINGS.map((s) => (
+          <li key={s.id} className="flex flex-wrap items-center gap-3 py-2.5">
+            <span className="min-w-0 flex-1 text-sm">
+              {t(`voice.pron.v.${s.id}` as Key)} <span className="font-mono text-xs text-mute">{s.value}</span>
+              {current === s.id && <span className="ml-2 rounded-full bg-accent-soft px-2 py-0.5 text-xs text-accent-text">{t("voice.pron.chosen")}</span>}
+            </span>
+            <button type="button" className={btn.secondary} disabled={!enabled || busy !== null} onClick={() => void hear(s.id)}>{busy === `play:${s.id}` ? t("voice.pron.playing") : busy === `hear:${s.id}` ? t("voice.pron.loading") : t("voice.pron.hear")}</button>
+            <button type="button" className={btn.ghost} disabled={!enabled || busy !== null || current === s.id} onClick={() => void choose(s.id)}>{t("voice.pron.choose")}</button>
+          </li>
+        ))}
+      </ul>
+      {err && <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{t("voice.pron.failed", { error: err })}</p>}
+    </section>
+  );
+}

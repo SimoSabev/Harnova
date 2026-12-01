@@ -5,6 +5,7 @@ import { useT } from "../i18n/client";
 import type { Key } from "../i18n/t";
 import { csrfToken, errorText, postJson } from "../lib/client/api";
 import { btn, card, input } from "./ui";
+import { VoicePronounce } from "./voice-pronounce";
 
 const ERR: Record<string, Key> = {
   bad_keys: "error.bad_keys",
@@ -72,6 +73,7 @@ export function VoiceSettings({ isSet, canSet }: { isSet: boolean; canSet: boole
           <button type="submit" className={btn.primary} disabled={busy || !canSet || !isSet || voiceId.trim() === ""}>{t("voice.settings.create")}</button>
         </div>
       </form>
+      <VoicePronounce enabled={isSet && canSet} />
       {msg && <p role={msg.ok ? "status" : "alert"} className={`rounded-lg px-3 py-2 text-sm ${msg.ok ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>{msg.text}</p>}
     </div>
   );
