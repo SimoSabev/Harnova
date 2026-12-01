@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { deleteVoiceKey, postVoiceAgent, postVoiceKey, postVoiceSession } from "./api";
+import { deleteVoiceKey, postVoiceAgent, postVoiceKey, postVoicePronunciation, postVoiceSay, postVoiceSession } from "./api";
 import type { ApiDeps } from "./api";
 import { RateLimiter } from "./guard";
 import type { KeysClient } from "./keys";
@@ -21,6 +21,8 @@ const fake: KeysClient = {
   clearVoice: async () => (seen.push("cleared"), { proxy: "running", providers: ["anthropic"] }),
   voiceAgent: async (v) => (seen.push({ agent: v }), { agent_id: "agent_j" }),
   voiceSession: async () => ({ signed_url: "wss://api.elevenlabs.io/v1/convai/conversation?agent_id=agent_j&conversation_signature=s" }),
+  voiceSay: async (b) => (seen.push({ say: b }), { audio: "SUQzBA==" }),
+  voicePronunciation: async (b) => (seen.push({ pron: b }), { pron: b.saying ?? "ipa_reduced" }),
 };
 const deps = (keys: KeysClient | null): ApiDeps => ({ db, user: () => Promise.resolve(who), secondFactor: () => Promise.resolve(null), createLimiter: new RateLimiter(10, 60_000), ...(keys ? { keys } : {}) });
 const csrf = "c".repeat(43);
@@ -67,5 +69,21 @@ describe("API of the voice (D-556)", () => {
     const noAgent: KeysClient = { ...fake, voiceSession: async () => ({ error: "voice_no_agent" }) };
     const r = await postVoiceSession(req("POST", {}), deps(noAgent));
     expect([r.status, await r.json()]).toEqual([409, { error: "voice_no_agent" }]);
+  });
+
+  it("D-821: say and the variant of the name — the owner only (they spend the voice key); a checked body; the proxy's answer back", async () => {
+    who = U.owner;
+    const r = await postVoiceSay(req("POST", { text: "Това е Harnova.", saying: "schwa_spelling" }), deps(fake));
+    expect([r.status, await r.json()]).toEqual([200, { audio: "SUQzBA==" }]);
+    expect((await postVoiceSay(req("POST", { text: "" }), deps(fake))).status).toBe(400);
+    expect((await postVoiceSay(req("POST", { text: "x", saying: "nope" }), deps(fake))).status).toBe(400);
+    expect(await (await postVoicePronunciation(req("POST", {}), deps(fake))).json()).toEqual({ pron: "ipa_reduced" });
+    expect(await (await postVoicePronunciation(req("POST", { saying: "ipa_schwa" }), deps(fake))).json()).toEqual({ pron: "ipa_schwa" });
+    expect((await postVoicePronunciation(req("POST", { saying: "x" }), deps(fake))).status).toBe(400);
+    who = U.approver;
+    expect((await postVoiceSay(req("POST", { text: "x" }), deps(fake))).status).toBe(403);
+    expect((await postVoicePronunciation(req("POST", {}), deps(fake))).status).toBe(403);
+    who = U.owner;
+    expect((await postVoiceSay(req("POST", { text: "x" }), deps(null))).status).toBe(503);
   });
 });

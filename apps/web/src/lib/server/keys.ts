@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AddConnectionReply, AddProjectReply, BringReply, CheckKeyReply, ConnectionsReply, DetectReply, FolderListing, FoundProjects, JobState, LoginState, SubscriptionId } from "@mandat/contract";
+import { AddConnectionReply, AddProjectReply, BringReply, CheckKeyReply, ConnectionsReply, DetectReply, FolderListing, FoundProjects, JobState, LoginState, SubscriptionId, HarnovaSaying } from "@mandat/contract";
 import type { AddConnectionBody, BringBody, ModelsBody, Preferences, SystemJob } from "@mandat/contract";
 
 // D-293: the web server forwards API keys to the control endpoint of `mandat local` (127.0.0.1 + bearer token), which
@@ -57,12 +57,19 @@ export interface KeysClient {
   clearVoice?: () => Promise<KeysStatus | null>;
   voiceAgent?: (voiceId: string) => Promise<VoiceReply>;
   voiceSession?: () => Promise<VoiceReply>;
+  /** D-821: a line in Nova's voice (mp3, base64) and the variant of the name she speaks with */
+  voiceSay?: (b: z.infer<typeof VoiceSayBody>) => Promise<VoiceReply>;
+  voicePronunciation?: (b: z.infer<typeof VoicePronunciationBody>) => Promise<VoiceReply>;
 }
 /** D-556: what the proxy answered for the voice — an id, a signed URL or an error name; never a key */
-export type VoiceReply = { agent_id: string } | { signed_url: string } | { error: string };
+export type VoiceReply = { agent_id: string } | { signed_url: string } | { audio: string } | { pron: HarnovaSaying } | { error: string };
 export const VoiceKeyBody = z.object({ elevenlabs: z.string().regex(/^[!-~]{20,512}$/) }).strict();
 export const VoiceAgentBody = z.object({ voice_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) }).strict();
+export const VoiceSayBody = z.object({ text: z.string().trim().min(1).max(600), saying: HarnovaSaying.optional(), model: z.enum(["eleven_v4", "eleven_v4_turbo", "eleven_multilingual_v2"]).optional() }).strict();
+export const VoicePronunciationBody = z.object({ saying: HarnovaSaying.optional() }).strict();
 const VoiceAnswer = z.union([
+  z.object({ audio: z.string().max(6_000_000).regex(/^[A-Za-z0-9+/]+=*$/) }).strict(),
+  z.object({ pron: HarnovaSaying }).strict(),
   z.object({ agent_id: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/) }).strict(),
   z.object({ signed_url: z.string().url().startsWith("wss://") }).strict(),
   z.object({ error: z.string().regex(/^[a-z_]{1,40}$/) }).strict(),
@@ -192,5 +199,7 @@ export function controlKeys(env: Record<string, string | undefined>): KeysClient
     clearVoice: () => call("DELETE", undefined, "/keys/voice").catch(() => null),
     voiceAgent: (voiceId) => voice("/voice/agent", { voice_id: voiceId }),
     voiceSession: () => voice("/voice/session", {}),
+    voiceSay: (b) => voice("/voice/say", b),
+    voicePronunciation: (b) => voice("/voice/pronunciation", b),
   };
 }

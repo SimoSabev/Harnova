@@ -9,7 +9,7 @@ import { SwitchBody, listChannels, switchChannel } from "./channels";
 import { SubscribeBody, subscribePush } from "./push";
 import { switchAccount } from "./switch-account";
 import { HarnessApproveBody, approveHarness, connectRepo } from "./harness";
-import { KeysBody, ResearchKeyBody, VoiceAgentBody, VoiceKeyBody } from "./keys";
+import { KeysBody, ResearchKeyBody, VoiceAgentBody, VoicePronunciationBody, VoiceSayBody, VoiceKeyBody } from "./keys";
 import type { VoiceReply } from "./keys";
 import type { KeysClient, LoginReply } from "./keys";
 import { board, changesetShot, inbox, membership, taskDetail } from "./queries";
@@ -402,6 +402,27 @@ export async function postStageCopy(req: Request, d: ApiDeps): Promise<Response>
   if (typeof id !== "string" || !CID.test(id)) return json(400, { error: "bad_body" });
   const r = await copyForStage(d.db, { uid: c.uid, org: c.org, id });
   return json(r.status, r.body);
+}
+
+/** D-821: a line in Nova's voice / the variant of the name she speaks with — the owner's (they spend the voice key) */
+export async function postVoiceSay(req: Request, d: ApiDeps): Promise<Response> {
+  const p = await post(req, d);
+  if (p instanceof Response) return p;
+  if (!(await hasCap(d.db, p.uid, p.org, "keys.manage"))) return json(403, { error: "not_an_owner" });
+  if (!d.keys?.voiceSay) return json(503, { error: "keys_unavailable" });
+  const b = VoiceSayBody.safeParse(p.body);
+  if (!b.success) return json(400, { error: "bad_body" });
+  return voiceAnswer(await d.keys.voiceSay(b.data));
+}
+
+export async function postVoicePronunciation(req: Request, d: ApiDeps): Promise<Response> {
+  const p = await post(req, d);
+  if (p instanceof Response) return p;
+  if (!(await hasCap(d.db, p.uid, p.org, "keys.manage"))) return json(403, { error: "not_an_owner" });
+  if (!d.keys?.voicePronunciation) return json(503, { error: "keys_unavailable" });
+  const b = VoicePronunciationBody.safeParse(p.body ?? {});
+  if (!b.success) return json(400, { error: "bad_body" });
+  return voiceAnswer(await d.keys.voicePronunciation(b.data));
 }
 
 export async function postVoiceSession(req: Request, d: ApiDeps): Promise<Response> {
