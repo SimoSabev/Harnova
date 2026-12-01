@@ -152,6 +152,7 @@ export function tourLinesAhead(d: StageData): string[] {
   for (const s of TOUR_STEPS) if (s.needs !== "sealed" && s.id !== "waiting") out.add(tourLine(s, d));
   out.add(tourLine({ id: "waiting", path: "live", focus: null }, { ...d, live: { ...d.live, job: null } }));
   out.add(tourLine({ id: "verdict", path: "live", focus: null }, { ...d, live: { ...d.live, job: null } }));
+  out.add(tourLine({ id: "change", path: "live", focus: null }, d));
   out.add(TOUR_APPROVE_BY_PERSON);
   out.add(TOUR_EARLIER);
   for (const f of TOUR_FILLERS) out.add(f);

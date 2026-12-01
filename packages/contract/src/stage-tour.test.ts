@@ -90,6 +90,7 @@ describe("Nova's tour of Harnova (D-819)", () => {
     const lines = tourLinesAhead(data());
     expect(lines).toContain(tourLine(TOUR_STEPS.find((s) => s.id === "home")!, data()));
     expect(lines).toContain(TOUR_APPROVE_BY_PERSON);
+    expect(lines).toContain("Ето точно какво е променено, ред по ред. Последната дума е на човека.");
     for (const f of TOUR_FILLERS) expect(lines).toContain(f);
     expect(lines.some((l) => l.startsWith("Присъдата"))).toBe(false);
     expect(new Set(lines).size).toBe(lines.length);
