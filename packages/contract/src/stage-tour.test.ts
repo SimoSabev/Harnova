@@ -60,4 +60,8 @@ describe("Nova's tour of Harnova (D-819)", () => {
     expect(NOVA_STAGE_CONTEXT_BG).toMatch(/дословно/);
     expect(NOVA_STAGE_CONTEXT_BG).toMatch(/не викаш инструменти/);
   });
+  it("D-820: she answers Simo's go-ahead herself with the short line, and stays silent in a silence", () => {
+    expect(NOVA_STAGE_CONTEXT_BG).toContain("„С удоволствие. Гледайте екрана.“");
+    expect(NOVA_STAGE_CONTEXT_BG).toMatch(/не питаш дали някой е там/);
+  });
 });
