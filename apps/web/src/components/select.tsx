@@ -240,6 +240,7 @@ export function Select({ value, onChange, options, "aria-label": ariaLabel, mono
     <div className={`relative ${size === "md" ? "block" : "inline-block max-w-full"} ${className}`}>
       {ariaLabel !== undefined && <span id={labelId} className="sr-only">{ariaLabel}</span>}
       <button ref={btnRef} type="button" id={buttonId} disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined}
+        data-voice-options={JSON.stringify(options.map((o) => o.label))} data-voice-value={current?.label ?? ""}
         aria-labelledby={ariaLabel !== undefined ? `${labelId} ${buttonId}` : undefined}
         onClick={() => (open ? close(true) : show(sel))} onKeyDown={onTriggerKey} className={`${TRIGGER[size]} ${TRIGGER_STATE}`}>
         <span className={`min-w-0 flex-1 truncate ${mono ? "font-mono" : ""}`}>{current?.label ?? ""}</span>

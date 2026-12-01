@@ -1992,6 +1992,11 @@ export const bg: Record<Key, string> = {
   "nova.act.stop_research": "Спирам проучването",
   "nova.act.list_models": "Гледам моделите и абонаментите",
   "nova.act.set_defaults": "Сменям настройките по подразбиране",
+  "nova.act.open_item": "Отварям го",
+  "nova.act.where_am_i": "Гледам къде сме",
+  "nova.act.find_projects": "Търся проекти на компютъра",
+  "nova.act.list_folders": "Гледам папките",
+  "nova.act.add_project": "Добавям проекта",
   // D-599: the seal ring
   "seal.waiting": "чака работата",
   "seal.checking": "проверявам",

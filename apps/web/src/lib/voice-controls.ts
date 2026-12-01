@@ -23,6 +23,10 @@ export interface RawControl {
   focused?: boolean;
   /** D-586: inside a closed <details>; the browser opens it before acting */
   collapsed?: boolean;
+  /** D-818: an on/off button (aria-pressed, or a switch's aria-checked) and its state */
+  pressed?: boolean;
+  /** D-818: inside the page's <main> (the screen itself, not the sidebar): listed first */
+  inMain?: boolean;
 }
 
 export interface ControlView { id: string; kind: "button" | "link" | "field" | "choice" | "checkbox"; label: string; value?: string; options?: string[]; collapsed?: true }
@@ -40,7 +44,7 @@ export function controlBlocked(c: RawControl): string | null {
 }
 
 const kindOf = (c: RawControl): ControlView["kind"] =>
-  c.tag === "a" ? "link" : c.tag === "select" ? "choice" : c.tag === "button" ? "button" : c.inputType === "checkbox" || c.inputType === "radio" ? "checkbox" : c.inputType === "submit" || c.inputType === "button" ? "button" : "field";
+  c.pressed !== undefined ? "checkbox" : c.tag === "a" ? "link" : c.tag === "select" ? "choice" : c.tag === "button" ? "button" : c.inputType === "checkbox" || c.inputType === "radio" ? "checkbox" : c.inputType === "submit" || c.inputType === "button" ? "button" : "field";
 
 const short = (v: string): string => (v.length > VALUE_MAX ? `${v.slice(0, VALUE_MAX - 1)}…` : v);
 
@@ -52,7 +56,7 @@ export function controlView(c: RawControl): ControlView | null {
     id: c.id,
     kind,
     label: short(c.label),
-    ...((kind === "field" || kind === "choice" || kind === "checkbox") && c.value !== undefined ? { value: short(c.value) } : {}),
+    ...(c.pressed !== undefined ? { value: String(c.pressed) } : (kind === "field" || kind === "choice" || kind === "checkbox") && c.value !== undefined ? { value: short(c.value) } : {}),
     ...(kind === "choice" && c.options ? { options: c.options.slice(0, 50).map(short) } : {}),
     ...(c.collapsed ? { collapsed: true as const } : {}),
   };

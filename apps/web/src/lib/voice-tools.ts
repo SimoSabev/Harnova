@@ -10,14 +10,18 @@ export interface VoiceUi {
   scan(): RawControl[];
   type(id: string, text: string, mode: "replace" | "append"): Promise<boolean>;
   press(id: string): boolean;
-  choose(id: string, option: string): boolean;
+  /** D-818: the app's own dropdowns open, then the option is picked — it may take a moment */
+  choose(id: string, option: string): boolean | Promise<boolean>;
 }
 
 export interface VoiceDeps {
   get(url: string): Promise<{ status: number; body: Record<string, unknown> }>;
   post(url: string, body: unknown): Promise<{ status: number; body: Record<string, unknown> }>;
   put(url: string, body: unknown): Promise<{ status: number; body: Record<string, unknown> }>;
-  go(path: string): void;
+  /** D-818: resolves once the page of the path is on the screen, so the next step sees it */
+  go(path: string): void | Promise<void>;
+  /** D-818: the path and query of the screen now */
+  where(): string;
   screenText(): string;
   /** the agent and model a new conversation starts with (the person's remembered default) */
   defaults: { agent: string; model: string | null };
@@ -25,16 +29,22 @@ export interface VoiceDeps {
 }
 
 export const SCREEN_PATH: Record<VoiceScreen, string> = {
-  tasks: "/", new_task: "/tasks/new", projects: "/harness", harness: "/harness", add_project: "/projects/add", research: "/research", memory: "/memory", night: "/night",
+  home: "/home", tasks: "/", new_task: "/", projects: "/harness", harness: "/harness", add_project: "/projects/add", research: "/research", memory: "/memory", night: "/night",
   library: "/library", tools: "/tools", agents: "/agents", board: "/board", metrics: "/metrics", overview: "/overview", system: "/system", keys: "/keys",
   settings: "/settings", settings_account: "/settings/account", settings_api_keys: "/settings/api-keys", settings_local: "/settings/local", settings_models: "/settings/models",
   settings_roles: "/settings/roles", accounts: "/settings/subscriptions", settings_tools: "/settings/tools", settings_voice: "/settings/voice", welcome: "/welcome", device: "/account/device",
 };
 const DATA_MAX = 4000;
-const data = (v: unknown): string => {
+/** D-818: the controls of a screen are many; past 4000 characters the screen's own buttons were cut off */
+const CONTROLS_MAX = 12000;
+const data = (v: unknown, max = DATA_MAX): string => {
   const s = typeof v === "string" ? v : JSON.stringify(v);
-  return `<data>${s.length > DATA_MAX ? `${s.slice(0, DATA_MAX)}…` : s}</data>`;
+  return `<data>${s.length > max ? `${s.slice(0, max)}…` : s}</data>`;
 };
+/** D-818: a model often sends an empty or null optional argument; it means "not given" */
+const loose = (args: unknown): unknown =>
+  args && typeof args === "object" && !Array.isArray(args) ? Object.fromEntries(Object.entries(args as Record<string, unknown>).filter(([, v]) => v !== null && v !== "")) : args;
+const ITEM_PATH = { task: (id: string) => `/?task=${id}`, conversation: (id: string) => `/?chat=${id}`, research: (id: string) => `/research?q=${id}` } as const;
 const failed = (r: { status: number; body: Record<string, unknown> }): string | null =>
   r.status >= 400 ? `Failed: ${typeof r.body.error === "string" ? r.body.error : `HTTP ${r.status}`}.` : null;
 
@@ -47,15 +57,42 @@ function usable(d: VoiceDeps, id: string): { c: RawControl } | { refusal: string
 }
 
 export async function runVoiceTool(tool: string, args: unknown, d: VoiceDeps): Promise<string> {
-  const c = VoiceToolCall.safeParse({ tool, args: args ?? {} });
-  if (!c.success) return voiceToolNames().includes(tool) ? "Refused: bad arguments." : "Refused: unknown tool.";
+  const c = VoiceToolCall.safeParse({ tool, args: loose(args ?? {}) });
+  if (!c.success) {
+    if (!voiceToolNames().includes(tool)) return "Refused: unknown tool.";
+    // D-818: which argument and why, so the model can call again right
+    const why = c.error.issues.slice(0, 3).map((i) => `${i.path.filter((x) => x !== "args").join(".") || "args"}: ${i.message}`).join("; ");
+    return `Refused: bad arguments (${why}).`;
+  }
   const call = c.data;
   const chat = (text: string, conversation?: string) => ({ ...(conversation ? { conversation } : {}), text, agent: d.defaults.agent, ...(d.defaults.model ? { model: d.defaults.model } : {}) });
   switch (call.tool) {
     case "open_screen": {
       const base = SCREEN_PATH[call.args.screen];
-      d.go(call.args.project_id && base === "/harness" ? `${base}#profile-${call.args.project_id}` : base);
+      await d.go(call.args.project_id && base === "/harness" ? `${base}#profile-${call.args.project_id}` : base);
       return `Opened the ${call.args.screen} screen.`;
+    }
+    case "open_item": {
+      await d.go(ITEM_PATH[call.args.kind](call.args.id));
+      return `Opened the ${call.args.kind} ${call.args.id}.`;
+    }
+    case "where_am_i": {
+      const w = d.where();
+      const q = new URLSearchParams(w.split("?")[1] ?? "");
+      const item = q.get("chat") ? `conversation ${q.get("chat")}` : q.get("task") ? `task ${q.get("task")}` : q.get("q") ? `research ${q.get("q")}` : null;
+      return `The screen is ${w}${item ? `; on it: ${item}` : ""}.`;
+    }
+    case "find_projects": {
+      const r = await d.get("/api/folders/found");
+      return failed(r) ?? data(r.body);
+    }
+    case "list_folders": {
+      const r = await d.get(call.args.path ? `/api/folders?path=${encodeURIComponent(call.args.path)}` : "/api/folders");
+      return failed(r) ?? data(r.body);
+    }
+    case "add_project": {
+      const r = await d.post("/api/repos", { path: call.args.path });
+      return failed(r) ?? `Added the project. Its interview comes next (start_project_interview with its id from list_projects).`;
     }
     case "whats_waiting": {
       const r = await d.get("/api/inbox");
@@ -73,7 +110,7 @@ export async function runVoiceTool(tool: string, args: unknown, d: VoiceDeps): P
       const r = await d.post("/api/conversations", { ...chat(call.args.text), ...(call.args.project_id ? { repo: call.args.project_id } : {}) });
       const id = typeof r.body.id === "string" ? r.body.id : null;
       if (failed(r) || !id) return failed(r) ?? "Failed: no conversation.";
-      d.go(`/?chat=${id}`);
+      await d.go(`/?chat=${id}`);
       return `Started conversation ${id}. The harness asks its questions on the screen.`;
     }
     case "start_project_interview": {
@@ -81,7 +118,7 @@ export async function runVoiceTool(tool: string, args: unknown, d: VoiceDeps): P
       const r = await d.post("/api/conversations", { ...chat(call.args.text), repo: call.args.project_id, purpose: "project" });
       const id = typeof r.body.id === "string" ? r.body.id : null;
       if (failed(r) || !id) return failed(r) ?? "Failed: no conversation.";
-      d.go(`/?chat=${id}`);
+      await d.go(`/?chat=${id}`);
       return `Started the project interview ${id}. The harness asks about the project on the screen; the person approves the brief there.`;
     }
     case "send_message": {
@@ -103,7 +140,7 @@ export async function runVoiceTool(tool: string, args: unknown, d: VoiceDeps): P
       const r = await d.post("/api/research", { question: call.args.question, depth: call.args.depth ?? "standard", goal: "balanced", instructions: call.args.instructions ?? "" });
       const id = typeof r.body.id === "string" ? r.body.id : null;
       if (failed(r) || !id) return failed(r) ?? "Failed: no research.";
-      d.go("/research");
+      await d.go(`/research?q=${id}`);
       return `Started research ${id}. It takes a few minutes; read it with research_result.`;
     }
     case "research_result": {
@@ -124,8 +161,12 @@ export async function runVoiceTool(tool: string, args: unknown, d: VoiceDeps): P
       const r = await d.put("/api/preferences", b);
       return failed(r) ?? "Changed the defaults.";
     }
-    case "list_controls":
-      return data(d.ui.scan().map(controlView).filter((v) => v !== null));
+    case "list_controls": {
+      // D-818: the screen's own controls first, then the sidebar's
+      const all = d.ui.scan();
+      const ordered = [...all.filter((x) => x.inMain === true), ...all.filter((x) => x.inMain !== true)];
+      return data(ordered.map(controlView).filter((v) => v !== null), CONTROLS_MAX);
+    }
     case "write_prompt": {
       const id = promptField(d.ui.scan());
       if (!id) return "Failed: no prompt field on this screen; open the screen with the task box or the conversation first.";
@@ -145,7 +186,7 @@ export async function runVoiceTool(tool: string, args: unknown, d: VoiceDeps): P
       const u = usable(d, call.args.control);
       if ("refusal" in u) return u.refusal;
       if (u.c.tag !== "select" || !(u.c.options ?? []).includes(call.args.option)) return "Failed: no such option in that list.";
-      return d.ui.choose(u.c.id, call.args.option) ? `Chose ${call.args.option}.` : "Failed: could not choose it.";
+      return (await d.ui.choose(u.c.id, call.args.option)) ? `Chose ${call.args.option}.` : "Failed: could not choose it.";
     }
   }
 }

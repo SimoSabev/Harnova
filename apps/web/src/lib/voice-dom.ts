@@ -48,6 +48,21 @@ function describe(e: HTMLElement): RawControl {
     id: e.dataset.voiceId, tag, label: labelOf(e), disabled: (e as HTMLButtonElement).disabled === true, voice: e.closest("[data-voice]")?.getAttribute("data-voice") ?? null, inTotpForm: nearTotp(e),
     ...(document.activeElement === e ? { focused: true } : {}), ...(inClosedDetails(e) ? { collapsed: true } : {}),
   };
+  if (e.closest("main")) base.inMain = true;
+  // D-818: the app's own dropdown (components/select.tsx): a button with a listbox; its options ride on the button
+  if (e instanceof HTMLButtonElement && e.getAttribute("aria-haspopup") === "listbox") {
+    let options: string[] = [];
+    try {
+      const v = JSON.parse(e.dataset.voiceOptions ?? "[]") as unknown;
+      if (Array.isArray(v)) options = v.filter((x): x is string => typeof x === "string");
+    } catch {
+      options = [];
+    }
+    return { ...base, tag: "select", value: e.dataset.voiceValue ?? text(e.textContent), options };
+  }
+  // D-818: an on/off button keeps its state in aria-pressed (or aria-checked on a switch)
+  const pressed = e.getAttribute("aria-pressed") ?? (e.getAttribute("role") === "switch" ? e.getAttribute("aria-checked") : null);
+  if (pressed === "true" || pressed === "false") base.pressed = pressed === "true";
   if (e instanceof HTMLInputElement) return { ...base, inputType: e.type, autocomplete: e.autocomplete, name: e.name, value: e.type === "password" ? "" : e.type === "checkbox" || e.type === "radio" ? String(e.checked) : e.value };
   if (e instanceof HTMLTextAreaElement) return { ...base, name: e.name, value: e.value };
   if (e instanceof HTMLSelectElement) return { ...base, name: e.name, value: e.selectedOptions[0] ? text(e.selectedOptions[0].textContent) : "", options: [...e.options].map((o) => text(o.textContent) || o.value) };
@@ -89,8 +104,24 @@ export function domUi(): VoiceUi {
       e.click();
       return true;
     },
-    choose(id, option) {
+    async choose(id, option) {
       const e = byId(id);
+      // D-818: the app's own dropdown — open it like a person, then press the option in its list
+      if (e instanceof HTMLButtonElement && e.getAttribute("aria-haspopup") === "listbox") {
+        reveal(e);
+        e.scrollIntoView({ block: "center" });
+        if (e.getAttribute("aria-expanded") !== "true") e.click();
+        for (let i = 0; i < 20; i++) {
+          const list = document.getElementById(e.getAttribute("aria-controls") ?? "");
+          const row = list ? [...list.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => text(o.textContent) === option) : undefined;
+          if (row) {
+            row.click();
+            return true;
+          }
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        return false;
+      }
       if (!(e instanceof HTMLSelectElement)) return false;
       reveal(e);
       const o = [...e.options].find((x) => (text(x.textContent) || x.value) === option || x.value === option);

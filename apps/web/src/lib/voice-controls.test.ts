@@ -54,3 +54,14 @@ describe("which controls Jarvis may use (D-582)", () => {
     expect(controlView(c({ id: "v5", tag: "textarea", label: "Instructions", collapsed: true }))).toEqual({ id: "v5", kind: "field", label: "Instructions", collapsed: true });
   });
 });
+
+// D-818: an on/off button (aria-pressed or a switch) shows its state, so Nova can say and change it
+describe("switches (D-818)", () => {
+  it("a pressed button is a checkbox with its state", () => {
+    const base = { id: "v1", tag: "button" as const, label: "Тъмна тема", disabled: false, voice: null, inTotpForm: false };
+    expect(controlView({ ...base, pressed: true })).toEqual({ id: "v1", kind: "checkbox", label: "Тъмна тема", value: "true" });
+    expect(controlView({ ...base, pressed: false })).toMatchObject({ kind: "checkbox", value: "false" });
+    expect(controlView(base)).toMatchObject({ kind: "button" });
+    expect(controlView({ ...base, label: "Включи нощната смяна", pressed: false })).toMatchObject({ kind: "checkbox" });
+  });
+});

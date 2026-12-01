@@ -29,6 +29,7 @@ function deps(over: Partial<VoiceDeps> = {}) {
     post: async (url, body) => (sent.push({ method: "POST", url, body }), url === "/api/conversations" ? { status: 201, body: { id: "c_new" } } : url === "/api/research" ? { status: 201, body: { id: "q_new" } } : { status: 200, body: {} }),
     put: async (url, body) => (sent.push({ method: "PUT", url, body }), { status: 200, body: { ok: true } }),
     go: (path) => void went.push(path),
+    where: () => "/",
     screenText: () => "Tasks\nПоправи отстъпката · VERIFIED",
     defaults: { agent: "claude", model: "claude-sonnet-5-5" },
     ui: fakeUi([]).ui,
@@ -134,7 +135,7 @@ describe("Jarvis's tools in the browser (D-556)", () => {
     const x = deps();
     const r = await runVoiceTool("start_research", { question: "Най-добрите университети по софтуерно инженерство в България", depth: "deep" }, x.d);
     expect(x.sent).toEqual([{ method: "POST", url: "/api/research", body: { question: "Най-добрите университети по софтуерно инженерство в България", depth: "deep", goal: "balanced", instructions: "" } }]);
-    expect(x.went).toEqual(["/research"]);
+    expect(x.went).toEqual(["/research?q=q_new"]); // D-818: the research itself
     expect(r).toContain("q_new");
   });
 
@@ -167,3 +168,59 @@ describe("Jarvis's tools in the browser (D-556)", () => {
   });
 });
 
+
+// D-818 (Simo 1.12.2026, live test: "the tools seem not to work"): the audit's fixes — a screen is open before the next
+// step, Home and any task/conversation/research by id, where the person is, projects, folders and adding a project, loose
+// optional arguments, the reason of a bad one, the app's own dropdowns, and the screen's controls before the sidebar
+describe("everything by voice (D-818)", () => {
+  it("open_screen and open_item wait for the page; Home is /home, a new task is /", async () => {
+    let ready = false;
+    const went: string[] = [];
+    const x = deps({ go: async (p) => (went.push(p), await new Promise((r) => setTimeout(r, 20)), (ready = true), undefined) });
+    await runVoiceTool("open_screen", { screen: "home" }, x.d);
+    expect(ready).toBe(true);
+    await runVoiceTool("open_screen", { screen: "new_task" }, x.d);
+    await runVoiceTool("open_item", { kind: "task", id: "t_mx0wv1g54c28f563" }, x.d);
+    await runVoiceTool("open_item", { kind: "conversation", id: "c_mx4nyaeg41423ecb" }, x.d);
+    await runVoiceTool("open_item", { kind: "research", id: "q_abc" }, x.d);
+    expect(went).toEqual(["/home", "/", "/?task=t_mx0wv1g54c28f563", "/?chat=c_mx4nyaeg41423ecb", "/research?q=q_abc"]);
+  });
+  it("where_am_i says the screen and the item on it", async () => {
+    const r = await runVoiceTool("where_am_i", {}, deps({ where: () => "/?chat=c_mx4nyaeg41423ecb" }).d);
+    expect(r).toContain("/?chat=c_mx4nyaeg41423ecb");
+    expect(r).toContain("conversation c_mx4nyaeg41423ecb");
+  });
+  it("list_projects reads the projects; find_projects and list_folders read this computer; add_project adds the folder", async () => {
+    const x = deps();
+    await runVoiceTool("list_projects", {}, x.d);
+    await runVoiceTool("find_projects", {}, x.d);
+    await runVoiceTool("list_folders", { path: "/Users/simo/Desktop" }, x.d);
+    await runVoiceTool("list_folders", {}, x.d);
+    await runVoiceTool("add_project", { path: "/Users/simo/Desktop/bakery-shop" }, x.d);
+    expect(x.sent).toEqual([
+      { method: "GET", url: "/api/repos" },
+      { method: "GET", url: "/api/folders/found" },
+      { method: "GET", url: "/api/folders?path=%2FUsers%2Fsimo%2FDesktop" },
+      { method: "GET", url: "/api/folders" },
+      { method: "POST", url: "/api/repos", body: { path: "/Users/simo/Desktop/bakery-shop" } },
+    ]);
+  });
+  it("an empty or null optional argument is left out; a bad argument is named", async () => {
+    const x = deps();
+    expect(await runVoiceTool("open_screen", { screen: "home", project_id: "" }, x.d)).toMatch(/^Opened/);
+    expect(await runVoiceTool("task_status", { task_id: null }, x.d)).toMatch(/<data>/);
+    expect(await runVoiceTool("open_screen", { screen: "nowhere" }, x.d)).toMatch(/^Refused: bad arguments \(screen/);
+  });
+  it("choose works on the app's own dropdowns (options from the scan), and waits for the pick", async () => {
+    const f = fakeUi([ctl("v7", { tag: "select", label: "Agent", options: ["llama.cpp", "Claude Team · s@x"], value: "llama.cpp" })]);
+    const r = await runVoiceTool("choose", { control: "v7", option: "Claude Team · s@x" }, deps({ ui: f.ui }).d);
+    expect(r).toBe("Chose Claude Team · s@x.");
+    expect(f.did).toEqual(["choose v7 Claude Team · s@x"]);
+  });
+  it("list_controls puts the screen's own controls before the sidebar's", async () => {
+    const f = fakeUi([ctl("v1", { label: "Sidebar task" }), ctl("v2", { label: "Approve plan" }), ctl("v3", { label: "Send", inMain: true })]);
+    const r = await runVoiceTool("list_controls", {}, deps({ ui: f.ui }).d);
+    expect(r.indexOf("v3")).toBeLessThan(r.indexOf("v1"));
+    expect(r).not.toContain("v2");
+  });
+});

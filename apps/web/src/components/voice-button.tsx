@@ -76,7 +76,17 @@ export function VoiceButton() {
       get: getJson,
       post: (u, b) => postJson(u, b),
       put: (u, b) => postJson(u, b, "PUT"),
-      go: (path) => router.push(path),
+      // D-818: the next step must see the new page — wait until the address is the path and the page has painted
+      go: async (path) => {
+        router.push(path);
+        const want = new URL(path, window.location.origin);
+        for (let i = 0; i < 60; i++) {
+          if (window.location.pathname === want.pathname && window.location.search === want.search) break;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        await new Promise((r) => setTimeout(r, 400));
+      },
+      where: () => `${window.location.pathname}${window.location.search}`,
       screenText: () => (document.querySelector("main")?.innerText ?? document.body.innerText).slice(0, SCREEN_TEXT_MAX),
       defaults: { agent: typeof def?.agent === "string" ? def.agent : "claude", model: typeof def?.model === "string" ? def.model : null },
       ui: domUi(),
@@ -122,7 +132,10 @@ export function VoiceButton() {
             stage?.onEnd();
           }
         },
-        onError: () => send({ type: "error", key: "voice.err.generic" }),
+        // D-818: an error while she is talking (a tool's, the network's) does not end her; only one before she starts shows
+        onError: () => {
+          if (!session.current) send({ type: "error", key: "voice.err.generic" });
+        },
       });
       if (mine !== given.current) {
         await s.endSession().catch(() => undefined);

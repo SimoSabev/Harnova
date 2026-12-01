@@ -31,7 +31,7 @@ import { AskDecisionBody, PermissionBody, decideAsk, setPermission } from "./per
 import { consolidateMemoryWeb, createMemoryWeb, deleteMemoryWeb, memoryHistoryWeb, memoryOverview, patchMemoryWeb } from "./memory";
 import type { Db } from "./sql";
 import { createResearch, researchFeed, researchReport, stopResearch } from "./research";
-import { approveAndStart, approveOracle, approvePlan, approveSpec, briefApproved, buildOracle, conversationFeed, copyForStage, retryConversation, sendMessage, stageCandidates, startWork } from "./conversation";
+import { approveAndStart, approveOracle, approvePlan, approveSpec, briefApproved, projectBriefs, buildOracle, conversationFeed, copyForStage, retryConversation, sendMessage, stageCandidates, startWork } from "./conversation";
 import { pickStage } from "../stage";
 import { approveProject } from "./project-interview";
 import { approveJob, bringJob, jobDiff, recheckJob } from "./job";
@@ -532,6 +532,13 @@ export async function putPreferences(req: Request, d: ApiDeps): Promise<Response
 }
 
 // D-388: "Add project" from the web — `mandat local` mirrors the folder, adds the repo and queues the rules scan
+/** D-818: the org's projects (list_projects of the voice) — id, name, whether the brief is approved */
+export async function getRepos(req: Request, d: ApiDeps): Promise<Response> {
+  const c = await ctx(req, d);
+  if (c instanceof Response) return c;
+  return json(200, { projects: await projectBriefs(d.db, c.org) });
+}
+
 export async function postProject(req: Request, d: ApiDeps): Promise<Response> {
   const k = await keysOwner(req, d, true, "projects.manage");
   if (k instanceof Response) return k;

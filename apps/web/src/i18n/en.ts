@@ -2016,6 +2016,11 @@ export const en = {
   "nova.act.stop_research": "Stopping the research",
   "nova.act.list_models": "Looking at the models and subscriptions",
   "nova.act.set_defaults": "Changing the defaults",
+  "nova.act.open_item": "Opening it",
+  "nova.act.where_am_i": "Checking where we are",
+  "nova.act.find_projects": "Looking for projects on this computer",
+  "nova.act.list_folders": "Looking at the folders",
+  "nova.act.add_project": "Adding the project",
   // D-599: the seal ring
   "seal.waiting": "waiting for the work",
   "seal.checking": "checking",
