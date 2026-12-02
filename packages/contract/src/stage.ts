@@ -11,7 +11,7 @@ export type StageScreen = "home" | "live" | "done";
 export type StageTarget = "spec" | "oracle" | "oracle-start" | "job" | "seal" | "gates" | "diff";
 /** a gate of the final check as the web shows it (apps/web job-strategy GateRow) */
 export interface StageGate { id: string; status: string }
-export interface StageJob { status: string; verdict: VerdictResult | null; gates: readonly StageGate[] }
+export interface StageJob { status: string; verdict: VerdictResult | null; gates: readonly StageGate[]; /** D-844: UNKNOWN with a clean policy — "Passed, with a note" */ noted?: boolean }
 export interface StageFeed { criteria: number; tests: number; job: StageJob | null }
 export interface StageData {
   /** the task in a few words, as Simo typed it before the show */

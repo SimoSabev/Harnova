@@ -19,6 +19,8 @@ export interface StageProofFacts {
   reasons: readonly string[];
   /** when the verdict came (null: not known) */
   at: Date | null;
+  /** D-844: UNKNOWN with a clean policy — the screen's "Passed, with a note" (only changed lines no test checks) */
+  noted?: boolean;
 }
 
 /** what a failed check found, in a few plain words (the same sentences are on the screen, in the web's catalog) */
@@ -93,9 +95,15 @@ export function proofLines(f: StageProofFacts, now: Date): { intro: string; agen
     ? `Проверено. ${capital(spokenNumber(passed, "f"))} от ${spokenNumber(ran, "f")} проверки минаха.`
     : f.verdict === "FAILED"
       ? "Провал."
-      : `Неясно. ${capital(spokenNumber(passed, "f"))} от ${spokenNumber(ran, "f")} проверки минаха — останалото решава човек.`;
+      : f.noted
+        ? `Мина, с бележка. ${capital(spokenNumber(passed, "f"))} от ${spokenNumber(ran, "f")} проверки минаха.`
+        : `Неясно. ${capital(spokenNumber(passed, "f"))} от ${spokenNumber(ran, "f")} проверки минаха — останалото решава човек.`;
   const why = f.verdict === "VERIFIED" ? [] : plainWhy(f.reasons);
-  const close = f.verdict === "VERIFIED" ? "Чак сега решава човекът — с доказателствата пред себе си." : "Агентът каза „готово“. Доказателствата казаха „не“.";
+  const close = f.verdict === "VERIFIED"
+    ? "Чак сега решава човекът — с доказателствата пред себе си."
+    : f.noted
+      ? "Мина — и казва честно какво не е доказано."
+      : "Агентът каза „готово“. Доказателствата казаха „не“.";
   return { intro, agent, harness: "Вдясно — Harnova проверява сама, в нова стая.", watch: PROOF_WATCH_BG, verdict, why, close };
 }
 

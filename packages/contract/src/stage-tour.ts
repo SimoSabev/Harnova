@@ -123,7 +123,9 @@ export function tourLine(step: TourStep, d: StageData): string {
       return "Агентът тръгна — в затворена стая. Часовникът в ъгъла е истинското му време.";
     case "back": {
       const j = live.job;
-      if (!j?.verdict) return "Нашата задача още върви. Ще видим присъдата след въпросите.";
+      // D-843: nobody started it (the start was held for a person): said as such
+      if (!j) return "Нашата задача още не е пусната. Ще я пуснем след въпросите.";
+      if (!j.verdict) return "Нашата задача още върви. Ще видим присъдата след въпросите.";
       const { passed, ran } = gateFacts(j.gates);
       if (j.verdict === "VERIFIED") return `Нашата задача е готова. Проверено: ${spokenNumber(passed, "f")} от ${spokenNumber(ran, "f")} проверки минаха.`;
       if (j.verdict === "FAILED") return `Нашата задача е готова. Провал: ${counted(ran - passed, "f", "проверка не мина", "проверки не минаха")}.`;
@@ -141,7 +143,8 @@ export function tourLine(step: TourStep, d: StageData): string {
 export function tourLinesAhead(d: StageData, extra: readonly string[] = []): string[] {
   const out = new Set<string>();
   const working = { ...d, live: { ...d.live, job: null } };
-  for (const s of TOUR_STEPS) if (s.action !== "proof") out.add(tourLine(s, s.id === "back" ? { ...d, live: { ...d.live, job: { status: "running", verdict: null, gates: [] } } } : working));
+  for (const s of TOUR_STEPS) if (s.action !== "proof") out.add(tourLine(s, working));
+  out.add(tourLine({ id: "back", path: "live", focus: null, action: "back" }, { ...d, live: { ...d.live, job: { status: "running", verdict: null, gates: [] } } }));
   for (const l of [TOUR_ASK_TASK, TOUR_HEARD_REPLY, TOUR_TYPED, TOUR_QUESTION, TOUR_INTERVIEW_ON, TOUR_LAUNCH_BY_STAGE, "Агентът вече работи.", ...extra]) out.add(l);
   return [...out].filter((l) => l.trim() !== "");
 }

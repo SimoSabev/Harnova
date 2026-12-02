@@ -91,6 +91,8 @@ describe("Nova's tour (D-835)", () => {
   });
   it("back on the live task: its verdict if it is there, otherwise the clock and the verdict after the questions", () => {
     const back = step("back");
+    // D-843: nobody started it (the start was held for a person) — said as such, never "still running"
+    expect(tourLine(back, data())).toBe("Нашата задача още не е пусната. Ще я пуснем след въпросите.");
     expect(tourLine(back, data({ live: feed({ job: { status: "running", verdict: null, gates: [] } }) }))).toBe("Нашата задача още върви. Ще видим присъдата след въпросите.");
     const v = tourLine(back, data({ live: feed({ job: { status: "sealed", verdict: "VERIFIED", gates: [{ id: "D5.hidden", status: "pass" }, { id: "D1.base_tests", status: "pass" }] } }) }));
     expect(v).toBe("Нашата задача е готова. Проверено: две от две проверки минаха.");

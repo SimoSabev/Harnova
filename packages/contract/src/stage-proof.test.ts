@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PROOF_PLAIN_BG, earlierBg, proofLines, reasonKind } from "./stage-proof.js";
+import { PROOF_PLAIN_BG, earlierBg, proofLines, proofLinesAll, reasonKind } from "./stage-proof.js";
 import type { StageProofFacts } from "./stage-proof.js";
 
 // D-836 (night plan 3.12.2026): the "Proof" view — what the agent says on the left, Harnova's own checks on the right,
@@ -45,6 +45,14 @@ describe("the Proof view's lines (D-836)", () => {
     expect(l.verdict).toBe("Неясно. 7 от 9 проверки минаха — останалото решава човек.");
     expect(l.why).toEqual(["Нарочно счупен ред — а тестовете не забелязаха.", "Още една проверка не мина."]);
   });
+  it("D-844: passed, with a note — the screen's own words; what is not proven said plainly, not as a failure", () => {
+    const l = proofLines({ ...done, verdict: "UNKNOWN", noted: true, gates: { ran: 9, passed: 8 }, reasons: ["D11:survived:src/shop.ts:7"] }, NOW);
+    expect(l.verdict).toBe("Мина, с бележка. 8 от 9 проверки минаха.");
+    expect(l.why).toEqual(["Нарочно счупен ред — а тестовете не забелязаха."]);
+    expect(l.close).toBe("Мина — и казва честно какво не е доказано.");
+    expect(proofLinesAll({ ...done, verdict: "UNKNOWN", noted: true }, NOW)).toContain("Мина — и казва честно какво не е доказано.");
+  });
+
   it("at most two reasons, each said once", () => {
     const l = proofLines({ ...caught, reasons: ["D11:survived:a:1", "D11:survived:b:2", "D2:not_run:x", "D5:hidden_fail:y"] }, NOW);
     expect(l.why).toEqual(["Нарочно счупен ред — а тестовете не забелязаха.", "Един тестов файл изобщо не е пуснат."]);
