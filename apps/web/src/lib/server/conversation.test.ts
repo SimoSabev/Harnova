@@ -767,5 +767,24 @@ describe("open conversations for the task list (D-583)", () => {
     expect(list.find((c) => c.id === id)).toMatchObject({ id, text: "Research the best universities", purpose: "task", phase: "conversation", job_id: null, task_id: null });
     expect(await openConversations(db, U.viewer, "00000000-0000-4000-8000-000000000999")).toEqual([]);
   });
+  // D-828: the list needs its time (the worker writes "expired" only on the next message) and whether a newer interview
+  // of the same project replaced it (Home follows only the newest)
+  it("each carries its expires_at; a project interview knows whether a newer one of its project replaced it", async () => {
+    await asService(db, (sql) => sql.query(
+      `insert into public.conversations (id, org_id, repo_id, agent, budget_usd, expires_at, status, purpose, created_by, updated_at) values
+         ('c_oold', $1::uuid, $2::uuid, 'claude', 0.5, '2026-12-01T10:00:00Z', 'idle', 'project', $3::uuid, '2026-12-01T09:00:00Z'),
+         ('c_onew', $1::uuid, $2::uuid, 'claude', 0.5, '2026-12-01T11:00:00Z', 'idle', 'project', $3::uuid, '2026-12-01T10:00:00Z'),
+         ('c_otask', $1::uuid, $2::uuid, 'claude', 0.5, '2026-12-01T11:00:00Z', 'idle', 'task', $3::uuid, '2026-12-01T09:30:00Z')`,
+      [DEMO_ORG_ID, DEMO_REPO_ID, U.approver],
+    ));
+    const list = await openConversations(db, U.viewer, DEMO_ORG_ID);
+    const of = (id: string) => list.find((c) => c.id === id);
+    expect(of("c_oold")).toMatchObject({ replaced: true });
+    expect(of("c_onew")).toMatchObject({ replaced: false });
+    expect(Date.parse(of("c_oold")?.expires_at ?? "")).toBe(Date.parse("2026-12-01T10:00:00Z"));
+    expect(Date.parse(of("c_onew")?.expires_at ?? "")).toBe(Date.parse("2026-12-01T11:00:00Z"));
+    expect(of("c_otask")).toMatchObject({ replaced: false });
+    await asService(db, (sql) => sql.query("delete from public.conversations where id in ('c_oold', 'c_onew', 'c_otask')"));
+  });
 });
 

@@ -2,7 +2,7 @@ import type { T } from "../../i18n/t";
 import type { WsSub, WsTask } from "../../components/workspace";
 import { ago, statusOf } from "../status";
 import { taskTitle } from "../task-title";
-import { conversationState, mergeByTime, openConversationsToList, sessionState, sessionSubs, sessionsOf } from "../task-list";
+import { conversationState, mergeByTime, openConversationsToList, pastTime, sessionState, sessionSubs, sessionsOf } from "../task-list";
 import { openConversations } from "./conversation";
 import { board, latestJobs, repos } from "./queries";
 import type { Db } from "./sql";
@@ -39,9 +39,10 @@ export async function workspaceList(d: Db, uid: string, org: string, t: T, now: 
     };
   });
   const shown = new Set(sessions.map((s) => ("conversation" in s ? s.conversation : s.id)));
-  // D-784: each conversation says its real state; only one being answered counts as running
+  // D-784: each conversation says its real state; only one being answered counts as running. D-828: one past its time
+  // and a project's older interview are done, as on Home
   const convRows = openConversationsToList(convs, shown).map((v) => {
-    const st = conversationState(v.purpose, v.status);
+    const st = conversationState(v.purpose, v.status, { ended: pastTime(v, now), replaced: v.replaced === true });
     // D-827: a project's interview is marked, so Home counts it apart and folds a project's older ones
     return { id: v.id, href: `/?chat=${v.id}`, text: v.text || t("task.conv.untitled"), tone: st.tone, label: t(st.key), ago: ago(v.updated_at, now, t.lang), ...project(v.repo), ...(v.purpose === "project" ? { interview: true } : {}), at: v.updated_at };
   });
