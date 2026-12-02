@@ -46,7 +46,7 @@ export function TaskPath({ stops, t, compact = false }: { stops: Stop[]; t: T; c
             <span aria-hidden="true">{MARK[s.state]}</span>
           </span>
           <span className="text-[13px] font-medium leading-tight">{t(s.label)}</span>
-          <span className="text-xs font-medium text-faint">
+          <span className="text-xs font-medium text-faint presenting:hidden">
             <span className="sr-only">{t(stateKey(s))} · </span>
             {fact(s, t) ?? (s.state === "you" ? t("path.state.you") : "")}
           </span>

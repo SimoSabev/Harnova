@@ -48,11 +48,11 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-2 text-xs font-medium text-mute">
             {t("chat.job")}
-            {s === "sealed" && a.canApprove && <span className="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-semibold text-warn">{t("gate.two")}</span>}
+            {s === "sealed" && a.canApprove && <span className="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-semibold text-warn presenting:hidden">{t("gate.two")}</span>}
           </p>
           {decided && sum ? (
             <>
-              <p className={`mt-1 text-[15px] font-medium ${HEAD_TONE[sum.headline]}`}>{sum.headline === "noted" ? t("job.head.noted", { n: sum.untested.length }) : t(`job.head.${sum.headline}`)}</p>
+              <p className={`mt-1 text-[15px] font-medium ${HEAD_TONE[sum.headline]}`}>{sum.headline === "noted" ? t(sum.untested.length === 1 ? "job.head.notedOne" : "job.head.noted", { n: sum.untested.length }) : t(`job.head.${sum.headline}`)}</p>
               <p className="mt-0.5 text-xs text-mute">{t("job.criteria", { n: sum.passed, of: sum.of })}{s !== "sealed" ? ` · ${t(`chat.job.status.${s}` as Key)}` : ""}</p>
             </>
           ) : (
@@ -133,6 +133,8 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
 const CHECK_TONE = { pass: "text-ok", fail: "text-bad", unknown: "text-warn", "n/a": "text-mute", pending: "text-mute" } as const;
 const CHECK_MARK = { pass: "sig-tick bg-ok", fail: "sig-cross bg-bad", unknown: "sig-diamond bg-warn", "n/a": "sig-dot bg-line-strong", pending: "sig-dot bg-line-strong" } as const;
 /** D-848: the gates of the final check as a large open list (data-stage="checks"), each with its mark and word */
+// D-848 (critic): two checks read alike in a room; their plain names say whose tests catch the broken code
+const PLAIN: Record<string, Key> = { "D11.mutation": "presenting.gate.mutation", "D11.oracle": "presenting.gate.oracle" };
 function OpenChecks({ job, t }: { job: JobView; t: T }) {
   return (
     <section aria-label={t("presenting.checks.title")} data-stage="checks" className="mt-4 rounded-[12px] border border-line bg-canvas px-4 py-3">
@@ -142,7 +144,7 @@ function OpenChecks({ job, t }: { job: JobView; t: T }) {
         {job.gates.map((g) => (
           <li key={g.id} className="flex items-center gap-3 text-base">
             <span aria-hidden="true" className={`inline-block size-3.5 shrink-0 ${CHECK_MARK[g.status]}`} />
-            <span className="min-w-0 flex-1">{t(`job.gate.${g.id}` as Key)}</span>
+            <span className="min-w-0 flex-1">{t((PLAIN[g.id] ?? `job.gate.${g.id}`) as Key)}</span>
             <span className={`shrink-0 font-medium ${CHECK_TONE[g.status]}`}>{t(`job.gateStatus.${g.status === "n/a" ? "na" : g.status}` as Key)}</span>
           </li>
         ))}

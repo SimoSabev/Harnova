@@ -98,7 +98,7 @@ function ToolLine({ turn, t }: { turn: ToolTurn; t: T }) {
   return (
     <p className="text-xs text-mute">
       {t(`chat.tool.${turn.tool}` as Key, { target: turn.target })}
-      {turn.ok ? <span className="ml-2 font-mono">{turn.note}</span> : <span className="ml-2 text-warn">{t("chat.tool.refused", { note: turn.note })}</span>}
+      {turn.ok ? <span className="ml-2 font-mono presenting:hidden">{turn.note}</span> : <span className="ml-2 text-warn">{t("chat.tool.refused", { note: turn.note })}</span>}
     </p>
   );
 }
@@ -242,7 +242,7 @@ function OracleRed({ oracle, short, t }: { oracle: OracleView; short: readonly {
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-base text-mute">{t("presenting.oracle.why")}</p>
+      <p className="mt-3 text-lg">{t("presenting.oracle.why")}</p>
     </div>
   );
 }
@@ -321,7 +321,8 @@ function OracleCard({ oracle, criteria, short, t, a }: { oracle: OracleView | nu
         </div>
       )}
       {(canBuild || (s === "ready" && a.canApprove)) && (
-        <div className="mt-2 flex flex-wrap items-center gap-3">
+        // D-848: a parked job's "build the oracle again" is the person's business, not the room's
+        <div className={`mt-2 flex flex-wrap items-center gap-3 ${s === "ready" ? "" : "presenting:hidden"}`}>
           {canBuild && s !== "ready" && <p className="min-w-0 flex-1 text-xs text-mute">{t(s === "approved" ? "chat.oracle.parked" : "chat.oracle.needed")}</p>}
           {s === "ready" ? (
             <details className="w-full text-xs text-mute">
@@ -478,7 +479,7 @@ function Runner({ agent, model, t }: { agent: string; model: string | null; t: T
   return (
     <p className="mt-2 flex flex-wrap items-center justify-center gap-x-2 text-xs text-mute">
       <span className="text-ink">{name.label}</span>
-      {model && <span className="font-mono">{model}</span>}
+      {model && <span className="font-mono presenting:hidden">{model}</span>}
       {name.limitedUntil && <span className="rounded-md bg-warn-soft px-1.5 py-0.5 text-warn">{t("agent.limited", { when: whenShort(name.limitedUntil, t.lang) })}</span>}
     </p>
   );

@@ -2332,8 +2332,11 @@ export const en = {
   "presenting.job.finalFailed": "The final check of the whole job did not pass: {result}.",
   "presenting.job.stillFailing": "After {n} more round(s) these criteria still fail: {ids}.",
   "presenting.why.notRun": "A test was never run: {where}",
-  "presenting.why.survived": "A line broken on purpose survives: {where}",
+  "presenting.why.survived": "A line broken on purpose was not caught by the tests: {where}",
   "presenting.role.reviewer": "Reviewer (reads, never writes)",
+  "job.head.notedOne": "Passed, with a note: every other check passed; 1 changed line no test checks.",
+  "presenting.gate.mutation": "The project's tests catch broken code",
+  "presenting.gate.oracle": "The hidden tests catch broken code",
   "presenting.role.lead": "Lead",
 } as const;
 

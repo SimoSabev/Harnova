@@ -2308,7 +2308,10 @@ export const bg: Record<Key, string> = {
   "presenting.job.finalFailed": "Крайната проверка на цялата работа не мина: {result}.",
   "presenting.job.stillFailing": "След още {n} кръг(а) тези критерии още падат: {ids}.",
   "presenting.why.notRun": "Един тест изобщо не е пускан: {where}",
-  "presenting.why.survived": "Нарочно счупен ред оцелява: {where}",
+  "presenting.why.survived": "Нарочно развален ред не беше хванат от тестовете: {where}",
   "presenting.role.reviewer": "Рецензент (чете, никога не пише)",
+  "job.head.notedOne": "Мина, с бележка: всички други проверки минаха; 1 променен ред не се проверява от тест.",
+  "presenting.gate.mutation": "Тестовете на проекта хващат развален код",
+  "presenting.gate.oracle": "Скритите тестове хващат развален код",
   "presenting.role.lead": "Водещ",
 };
