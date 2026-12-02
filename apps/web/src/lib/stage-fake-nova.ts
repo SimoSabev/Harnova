@@ -42,7 +42,8 @@ export function fakeNovaWanted(search: string, store: Store | null): boolean {
   }
 }
 
-export function fakeNova(h: FakeHooks, o: { scale: number; caption(text: string): void; now?: () => number }): { session: FakeSession; log: FakeLog } {
+/** D-822: silent — connected ahead (Arm), she says nothing until the stage hands her the greeting */
+export function fakeNova(h: FakeHooks, o: { scale: number; caption(text: string): void; now?: () => number; silent?: boolean }): { session: FakeSession; log: FakeLog } {
   const now = o.now ?? (() => Date.now());
   const log: FakeLog = { lines: [], cut: [], muted: false, ended: false, activity: 0 };
   let timers: ReturnType<typeof setTimeout>[] = [];
@@ -88,7 +89,7 @@ export function fakeNova(h: FakeHooks, o: { scale: number; caption(text: string)
       }
     });
   };
-  speak(NOVA_FIRST_MESSAGE_BG, 400);
+  if (!o.silent) speak(NOVA_FIRST_MESSAGE_BG, 400);
   return {
     log,
     session: {

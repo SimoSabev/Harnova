@@ -12,9 +12,10 @@ export type LineState = "wait" | "done" | "silent" | "over";
 
 export const VOICE_IDLE: VoiceTrack = { mode: "listening", since: Number.NEGATIVE_INFINITY, starts: 0, spokenMs: 0 };
 /** a pause this long after enough speech ends the line */
-export const QUIET_MS = 1000;
+// D-822 (Simo: "long pauses lose the whole idea"): shorter, still past a dry buffer (a few hundred ms)
+export const QUIET_MS = 700;
 /** a pause this long ends any line */
-export const LONG_QUIET_MS = 2000;
+export const LONG_QUIET_MS = 1500;
 /** no speech this long after the cue: she is not saying it */
 export const START_LIMIT_MS = 8000;
 /** Bulgarian at her speed (tts.speed 1.1): about three words a second */

@@ -8,6 +8,9 @@ import { postJson } from "../lib/client/api";
 import { audioContext, decodeMp3, playBuffer } from "../lib/voice-audio";
 import { btn, card } from "./ui";
 
+const LIVE_QUIET_MS = 900;
+const LIVE_MAX_MS = 15_000;
+
 // D-821 (Simo 1.12.2026: "the stress sounds like two words, HAR NO-va"): how Nova says the name is picked by ear.
 // Each variant is said in Nova's own voice in the same sentence (the TTS with that variant's dictionary); the one picked
 // is the one she speaks with from then on — on stage and when you talk to her.
@@ -16,6 +19,8 @@ export function VoicePronounce({ enabled }: { enabled: boolean }) {
   const [current, setCurrent] = useState<HarnovaSaying | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // D-822: the plan does not allow the TTS with this voice — she says the sentence herself, live (the variant is chosen first)
+  const [live, setLive] = useState(false);
   const playing = useRef<{ stop(): void } | null>(null);
 
   useEffect(() => () => playing.current?.stop(), []);
@@ -26,13 +31,53 @@ export function VoicePronounce({ enabled }: { enabled: boolean }) {
     });
   }, [enabled]);
 
+  /** the live Nova says the sentence with this variant: chosen, then a short session whose first words are the sentence */
+  const hearLive = async (saying: HarnovaSaying) => {
+    const ch = await postJson("/api/voice/pronunciation", { saying });
+    if (ch.status !== 200 || typeof ch.body.pron !== "string") {
+      setErr(typeof ch.body.error === "string" ? ch.body.error : String(ch.status));
+      return;
+    }
+    setCurrent(ch.body.pron as HarnovaSaying);
+    const r = await postJson("/api/voice/session", {});
+    if (typeof r.body.signed_url !== "string") {
+      setErr(typeof r.body.error === "string" ? r.body.error : String(r.status));
+      return;
+    }
+    setBusy(`play:${saying}`);
+    const { Conversation } = await import("@elevenlabs/client");
+    let spoke = false;
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    let finish: () => void = () => undefined;
+    const over = new Promise<void>((resolve) => (finish = resolve));
+    const s = await Conversation.startSession({
+      signedUrl: r.body.signed_url,
+      connectionType: "websocket",
+      overrides: { agent: { firstMessage: HARNOVA_TRY_LINE } },
+      onModeChange: ({ mode }) => {
+        clearTimeout(quiet);
+        if (mode === "speaking") spoke = true;
+        else if (spoke) quiet = setTimeout(finish, LIVE_QUIET_MS);
+      },
+    });
+    s.setMicMuted(true);
+    playing.current = { stop: finish };
+    await Promise.race([over, new Promise((resolve) => setTimeout(resolve, LIVE_MAX_MS))]);
+    await s.endSession().catch(() => undefined);
+  };
+
   const hear = async (saying: HarnovaSaying) => {
     playing.current?.stop();
     setBusy(`hear:${saying}`);
     setErr(null);
     const ctx = audioContext();
     try {
+      if (live) return await hearLive(saying);
       const r = await postJson("/api/voice/say", { text: HARNOVA_TRY_LINE, saying });
+      if (r.status === 402 || r.body.error === "voice_plan_required") {
+        setLive(true);
+        return await hearLive(saying);
+      }
       if (r.status !== 200 || typeof r.body.audio !== "string") {
         setErr(typeof r.body.error === "string" ? r.body.error : String(r.status));
         return;
@@ -65,6 +110,7 @@ export function VoicePronounce({ enabled }: { enabled: boolean }) {
     <section aria-label={t("voice.pron.title")} className={`${card} space-y-3 p-5`}>
       <h2 className="text-sm font-medium">{t("voice.pron.title")}</h2>
       <p className="text-xs text-mute">{t("voice.pron.help")}</p>
+      {live && <p className="rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">{t("voice.pron.liveNote")}</p>}
       <ul className="divide-y divide-line">
         {HARNOVA_SAYINGS.map((s) => (
           <li key={s.id} className="flex flex-wrap items-center gap-3 py-2.5">

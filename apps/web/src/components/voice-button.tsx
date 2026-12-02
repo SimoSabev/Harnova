@@ -61,7 +61,8 @@ export function VoiceButton() {
   /** D-807: with stage hooks, Nova starts on stage (her stage greeting and prompt) and the stage hears her turns */
   // D-813: a start the stage gave up on (past its limit) ends its session as soon as it comes, never speaks
   const given = useRef(0);
-  const start = async (stage?: StageHooks, step: (s: NovaStep) => void = () => undefined): Promise<Session | null> => {
+  // D-822: firstMessage — "" connects her silent (Arm): not her usual first words, she waits for the stage's greeting
+  const start = async (stage?: StageHooks, step: (s: NovaStep) => void = () => undefined, firstMessage?: string): Promise<Session | null> => {
     const mine = ++given.current;
     send({ type: "connecting" });
     step("session");
@@ -114,6 +115,7 @@ export function VoiceButton() {
       const s = await Conversation.startSession({
         signedUrl: url,
         connectionType: "websocket",
+        ...(firstMessage !== undefined ? { overrides: { agent: { firstMessage } } } : {}),
         clientTools,
         onModeChange: ({ mode }) => {
           const m = mode === "speaking" ? "speaking" : "listening";
@@ -155,14 +157,15 @@ export function VoiceButton() {
   // D-807: what the stage may do with Nova — start her on stage, hand her lines, mute her microphone, show a caption
   const stageApi: NovaStageApi = {
     // D-817 / D-819: the same Nova as "Talk to Nova" — no override; on stage the stage's rules come as context
-    start: async (hooks, context): Promise<StageSession | null> => {
+    start: async (hooks, context, opts): Promise<StageSession | null> => {
       await stop();
+      const silent = opts?.silent === true;
       // D-820: the silent test Nova (?nova=fake): captions and mode events, no sound, no ElevenLabs
       if (fakeNovaWanted(window.location.search, safeSession())) {
         const f = fakeNova({ ...hooks, onMode: (m) => {
           send({ type: "mode", mode: m });
           hooks.onMode(m);
-        } }, { scale: 1, caption: (text) => send({ type: "said", text }) });
+        } }, { silent, scale: 1, caption: (text) => send({ type: "said", text }) });
         setStageTestLog(f.log);
         send({ type: "mode", mode: "listening" });
         return { ...f.session, end: async () => {
@@ -171,7 +174,7 @@ export function VoiceButton() {
         }, fake: true };
       }
       // D-813: past NOVA_START_MS the stage goes on without her voice, and says at which step she was stuck
-      const r = await startWithin((step) => start(hooks, step), NOVA_START_MS);
+      const r = await startWithin((step) => start(hooks, step, silent ? "" : undefined), NOVA_START_MS);
       if (!r.ok) {
         given.current += 1;
         send({ type: "error", key: `voice.err.stuck.${r.step}` });

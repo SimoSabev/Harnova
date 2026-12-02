@@ -54,6 +54,16 @@ describe("the fake Nova (D-820)", () => {
     expect(nova.log.muted).toBe(true);
   });
 
+  it("D-822: connected ahead she is silent until the stage hands her a line", () => {
+    const captions: string[] = [];
+    const nova = fakeNova({ onMode: () => undefined, onHeard: () => undefined, onEnd: () => undefined }, { scale: 1, caption: (x) => captions.push(x), silent: true });
+    vi.advanceTimersByTime(5000);
+    expect(captions).toEqual([]);
+    nova.session.say("[СЦЕНА] Кажи: Здравей, Симо!");
+    vi.advanceTimersByTime(3000);
+    expect(captions).toEqual(["Здравей, Симо!"]);
+  });
+
   it("ended, she says nothing more", () => {
     const { nova, captions } = make();
     void nova.session.end();

@@ -43,7 +43,8 @@ export interface StageHooks { onMode(m: "speaking" | "listening"): void; onHeard
 /** D-820: activity — the person is there (no re-engage in a silence); fake — the silent test Nova (?nova=fake) */
 export interface StageSession { say(cue: string): void; mute(on: boolean): void; activity(): void; end(): Promise<void>; fake?: boolean }
 /** D-821: listening — her ribbon back to listening after a line the stage played in her voice */
-export interface NovaStageApi { start(h: StageHooks, context?: string): Promise<StageSession | null>; caption(text: string): void; idle(): void; listening(): void }
+/** D-822: silent — connect her ahead (Arm) without her first message; the clap then goes straight to the greeting */
+export interface NovaStageApi { start(h: StageHooks, context?: string, opts?: { silent?: boolean }): Promise<StageSession | null>; caption(text: string): void; idle(): void; listening(): void }
 
 // D-816: template — the demo task each run copies (its spec and oracle); done is optional (one task on stage); autoArm —
 // the stage prepares and arms itself when Harnova opens, so a clap is all that is left
@@ -62,15 +63,16 @@ const SCROLL_WAIT_MS = 1500;
 /** D-820: before a cue, at most this long for her to fall silent (a line of her own is never cut) */
 const IDLE_WAIT_MS = 20_000;
 /** D-820: the interview's questions may take long with a local model; the tour does not sit waiting for them */
-const TURN_WAIT_MS = 15_000;
+const TURN_WAIT_MS = 5000;
 const AUTO_START_WAIT_MS = 20_000;
 const START_WAIT_MS = 60_000;
-const FILLER_EVERY_MS = 20_000;
 const TYPE_PROMPT_MS = 1800;
 const TYPE_RESEARCH_MS = 2200;
 const ACTIVITY_EVERY_MS = 4000;
 const ACTIVITY_QUIET_MS = 1500;
 const ACTIVITY_AFTER_LINE_MS = 3000;
+/** D-822: how long Nova stays connected ahead after Arm without a clap */
+const ARM_LIVE_MS = 10 * 60_000;
 // D-821: the show's timing
 const HOOK_HOLD_MS = 500;
 const SLATE_HOLD_MS = 1500;
@@ -289,6 +291,37 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
   useEffect(() => {
     if (open) setFakeWanted(fakeNovaWanted(window.location.search, safeSession()));
   }, [open]);
+  // D-822: a session's events go to the run that uses it (the one made at Arm has no run yet); an old one's end ends nothing
+  const liveToken = useRef<object | null>(null);
+  const ahead = useRef<{ p: Promise<StageSession | null>; token: object; timer: number } | null>(null);
+  const dropAhead = useCallback((endIt: boolean) => {
+    const a = ahead.current;
+    ahead.current = null;
+    if (!a) return;
+    window.clearTimeout(a.timer);
+    if (endIt) void a.p.then((x) => x?.end());
+  }, []);
+  const endRef = useRef<() => void>(() => undefined);
+  const relay = useCallback((token: object): StageHooks => ({
+    onMode: (m) => {
+      if (liveToken.current !== token) return;
+      const c = ctl.current;
+      c.track = voiceStep(c.track, m, Date.now());
+    },
+    onHeard: () => {
+      if (liveToken.current !== token) return;
+      const c = ctl.current;
+      c.heard ??= markOf(c.track, Date.now());
+    },
+    onEnd: () => {
+      if (ahead.current?.token === token) {
+        dropAhead(false);
+        return;
+      }
+      if (liveToken.current === token && session.current !== null) endRef.current();
+    },
+    onStuck: (step) => setStuck(step),
+  }), [dropAhead]);
   const end = useCallback(() => {
     ctl.current.aborted = true;
     show.current?.player.stop();
@@ -314,6 +347,10 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
   }, []);
 
   // "a|b": the first of them on the screen (D-820: a project without a brief opens its own interview, not a task's)
+  useEffect(() => {
+    endRef.current = end;
+  }, [end]);
+
   const target = useCallback((name: string): HTMLElement | null => {
     for (const one of name.split("|")) {
       const el = one.startsWith("css:") ? document.querySelector<HTMLElement>(one.slice(4)) : Array.from(document.querySelectorAll<HTMLElement>(`[data-stage="${one}"]`)).at(-1) ?? null;
@@ -416,19 +453,20 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     setStuck(null);
     setFailed(false);
     setMark(null);
-    const s0 = await nova.start({
-      onMode: (m) => {
-        c.track = voiceStep(c.track, m, Date.now());
-      },
-      onHeard: () => {
-        c.heard ??= markOf(c.track, Date.now());
-      },
-      // only this run's session ends this run (a replaced or abandoned one says "disconnected" too)
-      onEnd: () => {
-        if (ctl.current === c && session.current !== null) end();
-      },
-      onStuck: (step) => setStuck(step),
-    }, NOVA_STAGE_CONTEXT_BG);
+    // D-822: the session made at Arm (silent, already connected) — the clap goes straight to the greeting; else a new one
+    const pre = ahead.current;
+    ahead.current = null;
+    if (pre) window.clearTimeout(pre.timer);
+    let s0 = pre ? await pre.p : null;
+    let silentStart = s0 !== null;
+    if (!s0) {
+      const token = {};
+      liveToken.current = token;
+      s0 = await nova.start(relay(token), NOVA_STAGE_CONTEXT_BG);
+      silentStart = false;
+    } else if (pre) {
+      liveToken.current = pre.token;
+    }
     if (c.aborted || ctl.current !== c) {
       void s0?.end();
       return;
@@ -491,7 +529,8 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     router.push("/home");
     // 1–2: her own first message, the stage greeting, Simo's answer, her reply (by herself; the cue only if she is
     // silent); then her microphone is muted so the hall cannot cut her off
-    await waitFor(c, () => c.track.starts > 0 && quietFor(c.track, Date.now()) >= QUIET_MS, FIRST_WAIT_MS, 60);
+    if (silentStart) s0.mute(false);
+    else await waitFor(c, () => c.track.starts > 0 && quietFor(c.track, Date.now()) >= QUIET_MS, FIRST_WAIT_MS, 60);
     c.lastDone = true;
     c.heard = null;
     await say(c, NOVA_STAGE_FIRST_MESSAGE_BG);
@@ -646,7 +685,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         continue;
       }
       if (step.action === "type_prompt") {
-        await Promise.all([speak(line), typing(el?.querySelector<HTMLElement>("textarea") ?? null, st.task.trim() || TOUR_DEFAULT_PROMPT, TYPE_PROMPT_MS, "type_prompt")]);
+        await Promise.all([speak(line), typing(el?.querySelector<HTMLElement>("textarea") ?? null, TOUR_DEFAULT_PROMPT, TYPE_PROMPT_MS, "type_prompt")]);
         continue;
       }
       if (step.action === "type_research") {
@@ -670,17 +709,15 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       if (step.action === "wait_sealed") {
         startClock();
         await speak(line);
-        let next = Date.now() + FILLER_EVERY_MS;
+        // D-822: no silence while it works — the short facts one after another; when they are said, on to the verdict
         await waitFor(c, async () => {
           const f = await readFeed(liveId);
           if (f && jobSealed(f)) return true;
-          if (Date.now() > next && fillers < TOUR_FILLERS.length) {
-            await speak(TOUR_FILLERS[fillers] ?? "");
-            fillers += 1;
-            next = Date.now() + FILLER_EVERY_MS;
-          }
+          if (fillers >= TOUR_FILLERS.length) return true;
+          await speak(TOUR_FILLERS[fillers] ?? "");
+          fillers += 1;
           return false;
-        }, st.wait * 1000, 2000);
+        }, st.wait * 1000, 300);
         const f = await readFeed(liveId);
         if (f && jobSealed(f)) continue;
         // not done in time: the same task, run earlier today, shows its verdict — said as such; otherwise she says it works on
@@ -784,6 +821,19 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     };
   }, [armed, end, onAir, running, wake]);
 
+  /** D-822: Arm connects her ahead — silent, microphone off; dropped after ARM_LIVE_MS (her minutes cost), the clap then connects as before */
+  const connectAhead = () => {
+    if (ahead.current || woken.current) return;
+    const token = {};
+    liveToken.current = token;
+    const p = nova.start(relay(token), NOVA_STAGE_CONTEXT_BG, { silent: true }).then((x) => {
+      x?.mute(true);
+      return x;
+    });
+    const timer = window.setTimeout(() => dropAhead(true), ARM_LIVE_MS);
+    ahead.current = { p, token, timer };
+  };
+
   const arm = async () => {
     woken.current = false;
     try {
@@ -810,8 +860,10 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         },
       };
       setArmed("mic");
+      connectAhead();
     } catch {
       setArmed("keys");
+      connectAhead();
     }
   };
 
@@ -831,10 +883,20 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
 
   const disarm = () => {
     stopMic();
+    dropAhead(true);
     setArmed("off");
   };
 
-  useEffect(() => () => stopMic(), []);
+  useEffect(() => () => {
+    stopMic();
+    dropAhead(true);
+  }, [dropAhead]);
+  // while armed and connected ahead: she is told someone is there, so she never speaks first
+  useEffect(() => {
+    if (armed === "off") return;
+    const id = window.setInterval(() => void ahead.current?.p.then((x) => x?.activity()), ACTIVITY_EVERY_MS);
+    return () => window.clearInterval(id);
+  }, [armed]);
 
   // D-819 / D-820: the module she talks about is outlined; the rest of the page is blurred and dimmed (components/stage-spot)
   // D-821: the card (the hook, the slate) keeps one place in the tree, so the slate does not fade in again when the tour ends

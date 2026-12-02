@@ -1958,6 +1958,7 @@ export const en = {
   "voice.err.stuck.mic": "Nova's voice did not start: the microphone did not answer in 20 s. Allow Harnova in System Settings → Privacy & Security → Microphone.",
   "voice.err.stuck.connect": "Nova's voice did not start: ElevenLabs did not answer in 20 s. Check the network.",
   "voice.pron.planRequired": "ElevenLabs' free plan cannot use this library voice through the API (the live Nova can). Listening here and the stage's ready-made lines need a paid plan (Starter is enough), or a voice of your own. Without it the stage has Nova say each line live. You can still choose a variant and hear it by talking to Nova.",
+  "voice.pron.liveNote": "Your ElevenLabs plan does not allow this voice through the API, so the live Nova says each variant herself — Listen also chooses it. The stage then has Nova say each line live too.",
   "voice.pron.title": "How Nova says Harnova",
   "voice.pron.help": "Each variant is said in Nova's own voice in the same sentence. Listen, then choose the one that sounds like one word with the stress on the first syllable (HAR-nova). Nova speaks with it from then on — on stage too.",
   "voice.pron.v.ipa_reduced": "Sound rule, soft ending",
