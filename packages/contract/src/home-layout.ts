@@ -48,7 +48,7 @@ const PRESETS: Record<HomePresetId, () => HomeLayout> = {
   /** everything, sized by the state */
   overview: () => ({ v: 1, preset: "overview", density: "cozy", fold: true, widgets: [w("next", true), w("pulse", true), w("waiting", true), w("running", true), w("projects", true), w("done", true)] }),
   /** the stage tour: the tiles, then the next step (both outlined by Nova), large and roomy */
-  stage: () => ({ v: 1, preset: "stage", density: "roomy", fold: true, widgets: [w("pulse", true, "l"), w("next", true, "l"), w("waiting", true, "m"), w("running", true, "m"), w("projects", false), w("done", false)] }),
+  stage: () => ({ v: 1, preset: "stage", density: "roomy", fold: true, widgets: [w("pulse", true, "l"), w("next", true, "l"), w("waiting", true), w("running", true), w("projects", false), w("done", false)] }),
 };
 
 /** a fresh copy of a preset */
