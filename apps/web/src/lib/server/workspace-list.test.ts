@@ -91,3 +91,33 @@ describe("a conversation that started one task", () => {
     expect(rows.find((r) => r.id === "c_wjob")?.href).toBe("/?chat=c_wjob");
   });
 });
+
+// D-828 (2.12.2026): the list and its badge counted conversations that can no longer go on — an idle one past its
+// expires_at (the worker writes "expired" only on the next message) and a project's older interviews (Home follows only
+// the newest; the old Home made one per click). They are done now, so the list, the badge and Home say one number.
+describe("a conversation past its time or replaced by a newer interview (D-828)", () => {
+  it("is done, not waiting; the project's newest interview still waits", async () => {
+    await asService(db, async (sql) => {
+      await sql.query(
+        `insert into public.conversations (id, org_id, repo_id, agent, budget_usd, expires_at, status, purpose, created_by, updated_at) values
+           ('c_wpast', $1::uuid, $2::uuid, 'claude', 0.5, now() - interval '1 minute', 'idle', 'task', $3::uuid, now() - interval '2 hours'),
+           ('c_wint1', $1::uuid, $2::uuid, 'claude', 0.5, now() + interval '1 hour', 'idle', 'project', $3::uuid, now() - interval '3 hours'),
+           ('c_wint2', $1::uuid, $2::uuid, 'claude', 0.5, now() + interval '1 hour', 'failed', 'project', $3::uuid, now() - interval '2 hours'),
+           ('c_wint3', $1::uuid, $2::uuid, 'claude', 0.5, now() + interval '1 hour', 'idle', 'project', $3::uuid, now() - interval '1 hour')`,
+        [DEMO_ORG_ID, DEMO_REPO_ID, DEMO_OWNER_ID],
+      );
+    });
+    const rows = await workspaceList(db, DEMO_OWNER_ID, DEMO_ORG_ID, translator("en"));
+    const of = (id: string) => rows.find((r) => r.id === id);
+    expect(of("c_wpast")).toMatchObject({ tone: "gray", label: "Conversation, ended" });
+    expect(of("c_wint1")).toMatchObject({ tone: "gray", interview: true });
+    expect(of("c_wint2")).toMatchObject({ tone: "gray", interview: true });
+    expect(of("c_wint3")).toMatchObject({ tone: "amber", label: "Project interview", interview: true });
+    const q = homeQueue(rows);
+    expect(q.waiting.map((r) => r.id)).not.toEqual(expect.arrayContaining(["c_wpast"]));
+    expect(q.waiting.filter((r) => r.id.startsWith("c_wint")).map((r) => r.id)).toEqual(["c_wint3"]);
+    expect(q.same.c_wint3).toBeUndefined();
+    // D-624: the badge is the list's own count
+    expect(q.counts.waiting).toBe(rows.filter((r) => r.tone === "amber" || r.tone === "red").length);
+  });
+});

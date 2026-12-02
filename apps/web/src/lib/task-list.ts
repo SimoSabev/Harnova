@@ -27,7 +27,19 @@ export function foldJobs<T extends FoldSource>(rows: readonly T[]): ListItem<T>[
 }
 
 /** D-583: a conversation of "Ask first" as the task list needs it (the person's first words are its title) */
-export interface OpenConversation { id: string; text: string; purpose: string; status: string; phase: string; updated_at: string; job_id: string | null; task_id: string | null; /** D-633 */ repo?: string | null }
+export interface OpenConversation {
+  id: string; text: string; purpose: string; status: string; phase: string; updated_at: string; job_id: string | null; task_id: string | null; /** D-633 */ repo?: string | null;
+  /** D-828: ISO time; past it an idle conversation cannot go on, though its status says idle until the next message */
+  expires_at?: string;
+  /** D-828: a project interview with a newer interview of the same project (Home follows only the newest, D-827) */
+  replaced?: boolean;
+}
+
+/** D-828: past its time as the worker counts it (now >= expires_at) */
+export function pastTime(c: { expires_at?: string }, now: Date): boolean {
+  const at = c.expires_at === undefined ? Number.NaN : Date.parse(c.expires_at);
+  return Number.isFinite(at) && now.getTime() >= at;
+}
 
 /** the conversations to list: not a task or a job yet, and not already shown as a job row; newest first */
 export function openConversationsToList(convs: readonly OpenConversation[], shown: ReadonlySet<string>): OpenConversation[] {
@@ -37,13 +49,17 @@ export function openConversationsToList(convs: readonly OpenConversation[], show
 /** D-784 (live test 27.11.2026): a conversation's row in the list — only one being answered runs; a failed one (no answer,
  * an overloaded provider) and one at its account's limit wait for the person; an expired or spent one is done. They used to
  * say "Harnova is answering" and count in "Running now" for any state but idle. */
-export type ConvKey = "task.conv.answering" | "task.conv.waiting" | "task.conv.project" | "task.conv.failed" | "task.conv.limit" | "task.conv.ended";
-export function conversationState(purpose: string, status: string): { tone: "blue" | "amber" | "red" | "gray"; key: ConvKey } {
+// D-828: an idle or queued one past its time is ended (the worker ends a queued one before it reads it; a failed one and
+// one at its limit are renewed by a retry); a project's older interview is done — Home follows only the newest.
+export type ConvKey = "task.conv.answering" | "task.conv.waiting" | "task.conv.project" | "task.conv.failed" | "task.conv.limit" | "task.conv.ended" | "task.conv.replaced";
+export function conversationState(purpose: string, status: string, o: { ended?: boolean; replaced?: boolean } = {}): { tone: "blue" | "amber" | "red" | "gray"; key: ConvKey } {
   const project = purpose === "project";
-  if (status === "queued" || status === "running") return { tone: "blue", key: project ? "task.conv.project" : "task.conv.answering" };
+  if (status === "running" || (status === "queued" && !o.ended)) return { tone: "blue", key: project ? "task.conv.project" : "task.conv.answering" };
+  if (status === "expired" || status === "budget" || status === "queued") return { tone: "gray", key: "task.conv.ended" };
+  if (project && o.replaced) return { tone: "gray", key: "task.conv.replaced" };
   if (status === "failed" || status === "overloaded") return { tone: "red", key: "task.conv.failed" };
   if (status === "limit") return { tone: "amber", key: "task.conv.limit" };
-  if (status === "expired" || status === "budget") return { tone: "gray", key: "task.conv.ended" };
+  if (o.ended) return { tone: "gray", key: "task.conv.ended" };
   return { tone: "amber", key: project ? "task.conv.project" : "task.conv.waiting" };
 }
 

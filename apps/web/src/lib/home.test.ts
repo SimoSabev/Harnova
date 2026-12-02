@@ -37,6 +37,8 @@ describe("the step follows the project's own interview (D-827)", () => {
     // idle past its expiry: the worker marks it expired only on the next turn, so it is already a new interview
     expect(interviewState({ id: "c_1", status: "idle", phase: "conversation", ended: true })).toBe("new");
     expect(interviewState({ id: "c_1", status: "running", phase: "conversation", ended: true })).toBe("running");
+    // D-828: a queued one past its time is ended by the worker before it is read (the list says "ended" too)
+    expect(interviewState({ id: "c_1", status: "queued", phase: "conversation", ended: true })).toBe("new");
     // a retry renews a failed one, so it is still retried
     expect(interviewState({ id: "c_1", status: "failed", phase: "conversation", ended: true })).toBe("failed");
     expect(interviewState({ id: "c_1", status: "failed", phase: "conversation" })).toBe("failed");

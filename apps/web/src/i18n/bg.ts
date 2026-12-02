@@ -1023,6 +1023,7 @@ export const bg: Record<Key, string> = {
   "task.conv.failed": "Разговор, без отговор — опитай пак",
   "task.conv.limit": "Разговор, акаунтът е в лимит",
   "task.conv.ended": "Разговор, приключил",
+  "task.conv.replaced": "Опознаване на проекта, има по-ново",
   "task.conv.untitled": "Разговор",
   "ws.new": "Нова задача",
   "ws.tasks": "Задачи",

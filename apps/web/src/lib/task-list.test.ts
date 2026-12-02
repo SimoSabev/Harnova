@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byProject, conversationState, foldJobs, mergeByTime, openConversationsToList, sessionState, sessionSubs, sessionsOf } from "./task-list";
+import { byProject, conversationState, pastTime, foldJobs, mergeByTime, openConversationsToList, sessionState, sessionSubs, sessionsOf } from "./task-list";
 import type { OpenConversation } from "./task-list";
 
 // D-554 (screens 19.11.2026): a job's internal tasks (oracle, units, final check) crowded the task list, one row each;
@@ -129,5 +129,36 @@ describe("conversationState: a conversation's row says its real state (live test
     expect(conversationState("project", "running")).toEqual({ tone: "blue", key: "task.conv.project" });
     expect(conversationState("project", "expired")).toEqual({ tone: "gray", key: "task.conv.ended" });
     expect(conversationState("project", "failed")).toEqual({ tone: "red", key: "task.conv.failed" });
+  });
+});
+
+// D-828 (2.12.2026): the list, the badge and Home say one thing. An idle conversation past its expires_at keeps "idle" until
+// the worker sees a next message (it writes "expired" only then); a project's older interview is never Home's step.
+describe("a conversation past its time or replaced by a newer interview (D-828)", () => {
+  it("an idle or queued one past its time is ended; one being answered, a failed one (a retry renews it) and one at its limit keep their state", () => {
+    const ended = { ended: true };
+    expect(conversationState("task", "idle", ended)).toEqual({ tone: "gray", key: "task.conv.ended" });
+    expect(conversationState("project", "idle", ended)).toEqual({ tone: "gray", key: "task.conv.ended" });
+    expect(conversationState("task", "queued", ended)).toEqual({ tone: "gray", key: "task.conv.ended" });
+    expect(conversationState("task", "running", ended)).toEqual({ tone: "blue", key: "task.conv.answering" });
+    expect(conversationState("task", "failed", ended)).toEqual({ tone: "red", key: "task.conv.failed" });
+    expect(conversationState("task", "limit", ended)).toEqual({ tone: "amber", key: "task.conv.limit" });
+  });
+  it("an older project interview does not wait for the person; one being answered still runs", () => {
+    const replaced = { replaced: true };
+    expect(conversationState("project", "idle", replaced)).toEqual({ tone: "gray", key: "task.conv.replaced" });
+    expect(conversationState("project", "failed", replaced)).toEqual({ tone: "gray", key: "task.conv.replaced" });
+    expect(conversationState("project", "limit", replaced)).toEqual({ tone: "gray", key: "task.conv.replaced" });
+    expect(conversationState("project", "expired", replaced)).toEqual({ tone: "gray", key: "task.conv.ended" });
+    expect(conversationState("project", "running", replaced)).toEqual({ tone: "blue", key: "task.conv.project" });
+    // only project interviews replace one another
+    expect(conversationState("task", "idle", replaced)).toEqual({ tone: "amber", key: "task.conv.waiting" });
+  });
+  it("past its time from expires_at, as the worker counts (now >= expires_at)", () => {
+    const now = new Date("2026-12-02T12:00:00.000Z");
+    expect(pastTime({ expires_at: "2026-12-02T11:59:59.000Z" }, now)).toBe(true);
+    expect(pastTime({ expires_at: "2026-12-02T12:00:00.000Z" }, now)).toBe(true);
+    expect(pastTime({ expires_at: "2026-12-02T12:00:01.000Z" }, now)).toBe(false);
+    expect(pastTime({ expires_at: "not a time" }, now)).toBe(false);
   });
 });

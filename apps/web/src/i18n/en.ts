@@ -1047,6 +1047,7 @@ export const en = {
   "task.conv.failed": "Conversation, no answer — try again",
   "task.conv.limit": "Conversation, the account is at its limit",
   "task.conv.ended": "Conversation, ended",
+  "task.conv.replaced": "Project interview, a newer one follows",
   "task.conv.untitled": "Conversation",
   "ws.new": "New task",
   "ws.tasks": "Tasks",

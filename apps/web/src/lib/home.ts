@@ -22,7 +22,9 @@ export interface HomeBrief { stats: { waiting: number; running: number; projects
 /** what the person does about a project's newest interview */
 export function interviewState(i: HomeInterview | null | undefined): InterviewState {
   if (!i || i.status === "expired" || i.status === "budget") return "new";
-  if (i.status === "queued" || i.status === "running") return "running";
+  // D-828: a queued one past its time is ended by the worker before it is read
+  if (i.status === "running" || (i.status === "queued" && !i.ended)) return "running";
+  if (i.status === "queued") return "new";
   // a spent subscription stopped it: try again (with another account or after the reset); a retry renews its time
   if (i.status === "failed" || i.status === "overloaded" || i.status === "limit") return "failed";
   // an idle one past its time cannot go on (the next message only marks it expired), though its status says idle
