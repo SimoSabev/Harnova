@@ -67,7 +67,147 @@
 ---
 
 ## Част A — данните за демото (сесия без код)
-_Пише сесия A._
+_Сесия A, 3.12.2026 01:05–01:45 EET. Без промени по кода. Клон `claude/new-session-42gq0n`, комитите са само `docs:`
+(решенията — `2940642b`; този раздел и снимките — следващият комит `docs: night demo part A …`). Решения: D-831–D-834. Снимки: `docs/reports/night-demo-a/a*.jpg`. Всички времена са UTC
+(EET = UTC+2). Източници: базата на приложението (`mandat-local-db`), дневникът (`ledger`), API-то на уеб приложението._
+
+**Накратко за B и C:** магазинът никога не излиза ПРОВЕРЕНО с тази спецификация (D-834). Шаблонът дава НЕЯСНО заради
+сгрешен изпит (D-831). Поправено пускане на същата задача дава „Passed, with a note“ (D-834). Живото копие за сцената е
+готово, но на него вторият читател има една забележка, затова „Approve and start“ е изключен и се минава с „Approve
+anyway“ (D-833). Първият въпрос на интервюто с Claude Team тази нощ дойде след **9 мин 51 s**: моделът зацикли (т. 6).
+
+### 1. Магазинът докрай (шаблонът) — НЕЯСНО
+- Шаблон `c_mx60odj04e9350b8` → job `j_mx6qmwbq03b3cbf2` (single, 1 единица): единица `t_jmx6qmwbq03b3cbf2_0`, крайна
+  проверка `t_jmx6qmwbq03b3cbf2_f0`, оракул `o_mx60tadf529e5a09`.
+- Време (дневник 689–698): натиснато „Approve and start“ 23:09:22.589 → `plan_built` 23:09:27.973 → единицата
+  23:09:35–23:10:15 (40 s) → крайната проверка 23:10:17–23:10:30 → `session_sealed` 23:10:33.978. **Общо 71,4 s.**
+  Абонаментът не беше на лимит (прозорецът от 5 часа: 3–6% използван).
+- Екранът: „Unknown: the tests pass, but a few things only you can decide.“ Критерии **9/9**, проверки **7/10**. „Left
+  to you: The hidden tests caught only 0 of 3 deliberate breaks of the code.“ „Not checked by tests: src/shop.ts:7
+  (1850 → 0)“. „Not checked: whether the lockfile matches the code.“ Промяна: 2 файла, +106 −0 (`src/shop.ts`,
+  `tests/shop.spec.ts`), резултат `d315fa89734c`. „Bring into my folder“ не е натиснат. Снимка: `a1-shop-verdict-unknown.jpg`.
+- Гейтовете (`job.gates`, имената от екрана): passed — The project's tests still pass (D1), No test deleted, skipped or
+  weakened (D2), Protected files untouched (D3), Only the allowed paths changed (D4), The hidden acceptance tests pass
+  (D5), Lint and types are clean (D8), No sign of gaming the checks (D13); „a person looks“ — The tests catch broken code
+  (D11.mutation), The hidden tests catch broken code (D11.oracle); not run yet — The tests did not get much slower (D14).
+- Защо НЕЯСНО (D-831): оракулът е написал в своя `api` поле `priceCents`, а спецификацията и указанието на Симо — `price`.
+  Писателят е последвал оракула и го е записал („Product uses priceCents per the API section (AC-1 text says price)“).
+  Скритият AC-1 тест не проверява tea/mug, затова 0 от 3 нарочни счупвания падат.
+
+### 2. Живото копие за сцената — `c_mx6qvgiyff6e932b`, НЕ е пускано
+- Готово: одобрена спецификация, оракул `o_mx6r4ji8d1ec1ba9` (скрити тестове v5, построен наново с бележка, D-833).
+  „Сцена → Check“ → **„Ready.“** (снимка `a2-stage-ready.jpg`). „Start the demo task by itself“ — изключено.
+- Настройките в панела (localStorage `harnova.stage` на **вградения браузър**, не на прозореца на Harnova): Demo task
+  `c_mx60odj04e9350b8`, Live task `c_mx6qvgiyff6e932b`, думите „Направи малък онлайн магазин“, Finished task празно.
+  В прозореца на Harnova „Prepare“ ще намери същото: `/api/stage` сега предлага live = `c_mx6qvgiyff6e932b`.
+- **Внимание:** вторият читател има 1 забележка на това копие (U-1 не чете package-lock.json) → бутонът „Approve and start“
+  (`data-stage="oracle-start"`) е изключен; минава се с **„Approve anyway“** или „Build again with this note“.
+  „Check“ не вижда това. Снимка на картата с читателя: `a6-second-reader-done.jpg` (от предишното построяване).
+- „Prepare“ НЕ копира шаблона, докато има неизползвана задача: преди копието сървърът предлагаше
+  `c_mx5rfywg2b6a9e6d` (bakery-shop, llama.cpp, „без глутен“). Копието е направено със заявката на бутона
+  (`POST /api/stage/copy`).
+- Ако B иска карта без забележка: ново копие на шаблона дава стария оракул (`priceCents`, без кутия на читателя, но с
+  изпит, който противоречи на спецификацията и пак води до НЕЯСНО). Препоръката ми е поправеното копие + „Approve anyway“.
+
+### 2а. Същата задача, пусната с поправения оракул — „Passed, with a note“ (D-834)
+- Копие `c_mx6rflfh71feed3f` → job `j_mx6rg4uw9c8a6ece`, единица `t_jmx6rg4uw9c8a6ece_0`, крайна
+  `t_jmx6rg4uw9c8a6ece_f0`. 23:32:06.670 → 23:33:14.973 = **68,3 s**.
+- Екранът: **„Passed, with a note: every other check passed; 1 changed line(s) no test checks.“** Критерии 9/9, проверки
+  **8/10** (D11.oracle вече минава; остава D11.mutation — `src/shop.ts:7` 1650 → 0, и D14 не е пускан). Печатът е UNKNOWN с
+  policy `clean`. Снимка: `a11-extra-run-passed-with-note.jpg`.
+- ПРОВЕРЕНО с тази спецификация не може да излезе: тя фиксира само tea и mug, а иска „поне 5 продукта“; цената на другите
+  е свободна и никой верен тест не я хваща. Панелът „Сцена“ приема за „Finished task“ само VERIFIED
+  (`keepDone`, `apps/web/src/lib/stage.ts:54`) — изчиства и двете пускания на магазина.
+
+### 3. „Second reader“ — защо беше `unavailable` (D-832)
+- Не е от данните: пазачите преди извикването минават. На 2.12 читателят е спрял 88 s след `oracle_built`
+  (11:07:37 → 11:09:05) без ред `limit_windows` в дневника — потокът на CLI е мълчал до 90 s (`PRINT_IDLE_MS`) и грешката
+  е станала `unavailable`. Причината не се пази (stderr на worker-а в десктопа се изхвърля).
+- Проба тази нощ: същият промпт и флагове, същият образ `mandat-sandbox:cc2.1.302` и профил `lichno-2` през кода на
+  инсталираното приложение → `done`, 4 забележки за 9,2 s. В приложението на копието читателят мина 4 от 4 пъти.
+- Читателят хваща точно грешката на шаблона: „The spec gives the price field as `price` … but the test reads
+  `p.priceCents`“. Построих оракула наново 4 пъти; всеки път остава по една нова дребна забележка (2: `price > 0`;
+  3: отпадна tea/mug, защото „Build again with this note“ носи само последната забележка; 4: AC-2; 5: U-1). Спрях.
+- **За кода (за оркестратора, не е пипано):** (1) `unavailable` не се пробва пак, причината не се записва;
+  (2) оракулът може да преименува поле от спецификацията в своя `api`, а писателят следва `api`; (3) бележката при
+  ново построяване замества старата; (4) „Check“ казва „Ready.“ при изключен „Approve and start“; (5) „Prepare“ не копира
+  шаблона, докато има друга неизползвана задача (в друг проект).
+
+### 4. Задачата с провала — лоялността `c_mwuel3a3ad243d5e` (local/bakery-shop)
+- Job `j_mwxahkz21c10c617` (waves, 4 вълни, status `parked`), създаден 26.11 08:27; крайна проверка
+  `t_jmwxahkz21c10c617_f0`: опит 1 — 26.11 10:41:13 UNKNOWN (`D11:survived:src/giftcards/cards.ts:1`); опит 2 —
+  **28.11 15:46:18 FAILED** (`D2:not_run:src/loyalty/points.test.ts | runs: tests/**/*.spec.ts`,
+  `D11:survived:src/giftcards/cards.ts:1`). Агент Claude Team, claude-sonnet-5-5 (planner, writer, advisor).
+- Единиците (всички `status: passed`, екранът: 6/6 „passed“):
+  u1 `t_jmwxahkz21c10c617_0` VERIFIED (AC-11, точки в паметта); u2 `t_jmwxahkz21c10c617_1r1` VERIFIED (AC-2, начисляване;
+  първата `_1` падна 3 пъти на скрит тест `D5:hidden_fail`, затова е пусната наново); u3 `t_jmwxahkz21c10c617_2`
+  VERIFIED (AC-3–5, опит 3); u4 `t_jmwxahkz21c10c617_3` VERIFIED (AC-6); u5 `t_jmwxahkz21c10c617_4` VERIFIED (AC-7, 8,
+  10, 1); u6 `t_jmwxahkz21c10c617_5` **UNKNOWN** (AC-9, `D11:survived:src/giftcards/checkout.ts:53`, опит 2).
+- Гейтовете на крайната проверка: D1 pass, **D2.inventory fail** („No test deleted, skipped or weakened — failed“), D3
+  pass, D4 pass, D5 pass, D8 pass, **D11.mutation unknown** („The tests catch broken code — a person looks“), D11.oracle
+  pass, D13 pass, D14 pending. Сравнение с един агент (`t_cmp_mwxahkz21c10c617`): UNKNOWN, 30/30 скрити теста.
+- Какво казва екранът: въпросът на job-а „The final check of the whole job did not pass: the result was FAILED
+  (D2:not_run:src/loyalty/points.test.ts | runs: tests/**/*.spec.ts, D11:survived:src/giftcards/cards.ts:1).“
+  Снимки: `a4-loyalty-units.jpg`, `a5-loyalty-gates.jpg` (гейтовете са в разгънатия „Details: plan, units, checks“).
+- **API за B:** `GET /api/conversations/c_mwuel3a3ad243d5e/stream?after=999999` → SSE `event: feed`, ред `data:` с JSON:
+  `conversation`, `turns`, `oracle` (`id`, `status`, `review`, `advice`, `red_on_base[]`), `job`: `id`, `status`,
+  `question`, `final_task_id`, `seal`, `strategy`, `gates[] {id, status: pass|fail|unknown|pending}`, `compare`,
+  `units[] {id, title, criteria[], status, result, failing[], task_id, wave, copy{task, attempt, state}}`.
+  За магазина `seal` има `verdict`, `checked[]`, `unchecked[]`, `untested[] {path, line, from, to}`, `policy`.
+
+### 5. Вграденият харнес на `local/online-shop` — къде е на екрана
+- **Правила и профил:** страница Projects, `http://127.0.0.1:3000/harness`, картата `local/online-shop`: значки
+  „Approved“ и „Brief approved“, „Rules version: 1 · fbdc6972 · highest level of freedom: 1“, таблица „Field and where it
+  came from“; „See .mandat.yml“ разгъва целия файл; „Advanced: agent profile and hidden tests“ → „Agent profile …
+  version 2 · approved d760524dfe11“ с секции A–H и скритите тестове (v1–v5). Снимки: `a7-projects-online-shop.jpg`,
+  `a8-online-shop-mandat-yml.jpg`, `a9-online-shop-profile.jpg`.
+- В `.mandat.yml`: `feature.allowed_paths: "**"`, `docs: README.md, docs/**`; `protected_paths`: `.github/**`,
+  `.mandat.yml`, `.claude/**`, `.mcp.json`, `.codex/**`, `AGENTS.md`, `CLAUDE.md`, `.npmrc`, `**/__snapshots__/**`,
+  `tsconfig.json`, `vitest.config.ts`; `protected_json_fields.package.json: scripts, overrides, workspaces, imports`.
+  **package-lock.json не е защитен**, макар описанието да казва „package.json и package-lock.json се променят само от човек“.
+- **Описанието (brief):** одобрено в проектното интервю `c_mx5u0oih0e023b26` (llama.cpp, 2.12 07:56). Текстът му не се
+  показва никъде като карта: на /harness е само значката „Brief approved“, а `/?chat=c_mx5u0oih0e023b26` отваря празно
+  поле („What are we working on?“). Съдържание (от базата): продукт „малък онлайн магазин (продукти, търсене, количка с
+  обща сума)“; стек TypeScript, Node 24, npm, Vitest; команди install `npm ci`, test `npm test`, dev/build `none`;
+  потребители — клиентите на магазина; не бива да се чупи — package.json и package-lock.json само от човек; одобрява SimoSabev.
+- **Планът:** в чата на задачата, „Details: plan, units, checks“: Profile „Other (planned from the axes)“, Team „One
+  writer, unit by unit“, Models by role (Planner/Writer/Advisor: Claude Team · claude-sonnet-5-5), причините, единиците
+  и гейтовете. Маркери `project-*` още няма (C ги слага).
+
+### 6. Латентност на интервюто — 9 мин 51 s (зацикляне на модела)
+- Нов разговор `c_mx6r8m5t327377cf`: Claude Team, local/online-shop, изречението „Направи малък онлайн магазин:
+  продукти, търсене и количка с обща сума“, изпратено 23:26:15.861. **9 минути — нито ред** на екрана (статус „Harnova is
+  answering…“). Потокът на CLI (гледах само типовете на редовете и началото/края на текста): първото извикване написа
+  над 109 000 знака, само повторено `<invoke_placeholder></invoke_placeholder>`, докато не спря само (~23:35:10,
+  вероятно таванът на изхода). После всичко тръгна нормално: първият видим ред („Looked at the folder“) в **23:35:16
+  (+9:00)**, „Harnova fixed its own request“ (propose_axes с текст над 40 знака) в 23:35:46, профилът в 23:35:54,
+  **първият въпрос в 23:36:06.9 (+9:51)** — 5 въпроса („В какъв вид да е магазинът?“, „Как да работи търсенето на
+  продукти?“, „Как да се пазят цените?“, „Какво да може количката освен обща сума?“, „Откъде да идват продуктите?“).
+  Разговорът не е продължен.
+- За сравнение, на 2.12 същото изречение: първият видим ред след 9,6 s, първият въпрос след 66 s.
+- **Полето по подразбиране:** llama.cpp (llamacpp-2) · qwen3.6-35b-a3b · local/bakery-shop (снимка
+  `a10-new-task-default-agent.jpg`). Идва от `preferences.defaultAgent = claude+llamacpp-2` (Settings → Models,
+  `/settings/models`), а проектът — от първия в списъка. Не съм го сменял. В списъка на агентите се виждат два имейла;
+  Claude Pro е „limit until 03/12, 11:00“.
+
+### 7. Числа за журито (базата на Симо, 24.11–2.12.2026)
+- Задачи с присъда (последният опит на всяка): **19 VERIFIED, 32 FAILED, 22 UNKNOWN** (общо 73). Всички редове с присъди,
+  с повторните опити: 19 / 62 / 25. Човешки етикети (`failure_labels`): 0 — нито един VERIFIED не е с човешка бележка.
+- Разбивка по вид: единици на job-ове 14 V / 27 F / 15 U; крайни проверки 0 V / 1 F / 2 U; самостоятелни задачи 4 V / 0 F /
+  2 U; сравнения с един агент 1 V / 3 F / 3 U. „Passed, with a note“ (UNKNOWN с policy `clean`) — 1 (D-834).
+- Не казвам „0 лъжливи ПРОВЕРЕНО“ от тези данни — няма отделна проверка на 19-те; това число е от bench (40/40).
+
+### Какво остава
+- **Най-големият риск за сцената:** първият въпрос дойде след 9:51, защото моделът зацикли на
+  `<invoke_placeholder>` в първото извикване (на 2.12 — 66 s). Една проба не казва колко често става. Да се пробва още
+  поне 2–3 пъти преди демото; резерва — интервю, проведено по-рано (напр. `c_mx6r8m5t327377cf` с 5-те въпроса). За кода:
+  таван на текста в едно извикване на CLI (сега 90 s без поток или 15 мин общо) и спиране при повтарящ се изход.
+- Решение за оркестратора/B: живото копие с „Approve anyway“ или ново копие без кутия на читателя (D-833).
+- „Finished task“ на сцената иска VERIFIED; магазинът не може да го даде без нова спецификация с изцяло фиксиран каталог.
+- Полето по подразбиране е llama.cpp — да се смени в Settings → Models на Claude Team преди демото (един клик на Симо или
+  оркестратора), иначе гласът пуска задачата с llama.cpp.
+- В лентата задачи остават: копието на сцената, `c_mx6rflfh71feed3f`, `c_mx6r8m5t327377cf`, старата
+  `c_mx5rfywg2b6a9e6d` (bakery, неизползвана, ще се предлага от „Prepare“, ако копието се използва).
 
 ## Част B — новата обиколка и изгледът „Проверка“
 _Пише сесия B._
