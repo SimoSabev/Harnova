@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StageFeed } from "@mandat/contract";
-import { fillNotes, keepDone, needsCopy, pickStage, stageFeedOf, stagePreflight } from "./stage";
+import { fillNotes, keepDone, needsCopy, pickStage, stageFeedOf, stagePreflight, tourStartPath } from "./stage";
 import type { ConversationFeed } from "./conversation-types";
 
 // D-807 (Simo 30.11.2026): before the show the stage checks the two tasks it will show; the feed gives it the numbers.
@@ -30,6 +30,15 @@ describe("the stage's view of a conversation (D-807)", () => {
     } as unknown as ConversationFeed;
     expect(stageFeedOf(f)).toEqual({ criteria: 2, tests: 9, job: { status: "sealed", verdict: "VERIFIED", gates: [{ id: "D5.hidden", status: "pass" }] } });
     expect(stageFeedOf(null)).toEqual({ criteria: 0, tests: 0, job: null });
+  });
+});
+
+// D-824 (Simo 2.12.2026: "a brand-new project"): she types the task in the live task's own project, not the first one
+describe("where she types the task (D-824)", () => {
+  it("the new-task screen opens with the live task's project chosen; no project known: the plain screen", () => {
+    expect(tourStartPath("6f1c0d2e-1a2b-4c3d-8e9f-0a1b2c3d4e5f")).toBe("/?repo=6f1c0d2e-1a2b-4c3d-8e9f-0a1b2c3d4e5f");
+    expect(tourStartPath(null)).toBe("/");
+    expect(tourStartPath("not a uuid")).toBe("/");
   });
 });
 

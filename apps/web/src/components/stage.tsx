@@ -9,7 +9,7 @@ import type { Key } from "../i18n/t";
 import { desktopBridge } from "../lib/client/desktop";
 import { CLAP_START, clapStep } from "../lib/stage-clap";
 import type { ClapState } from "../lib/stage-clap";
-import { fillNotes, keepDone, needsCopy, stageFeedOf, stagePreflight } from "../lib/stage";
+import { fillNotes, keepDone, needsCopy, stageFeedOf, stagePreflight, tourStartPath } from "../lib/stage";
 import { postJson } from "../lib/client/api";
 import { typeVisibly } from "../lib/voice-dom";
 import { LONG_QUIET_MS, VOICE_IDLE, QUIET_MS, lineState, markOf, quietFor, voiceStep } from "../lib/stage-say";
@@ -116,10 +116,17 @@ function save(s: Settings): void {
 
 /** one look at a conversation: the first feed of its stream (no turns), then closed */
 function readFeed(id: string): Promise<StageFeed | null> {
+  return readConversation(id, stageFeedOf);
+}
+/** D-824: the project of a conversation (the tour types its task there) */
+function readRepo(id: string): Promise<string | null> {
+  return readConversation(id, (f) => f.conversation.repo ?? null);
+}
+function readConversation<T>(id: string, view: (f: ConversationFeed) => T): Promise<T | null> {
   if (!CID.test(id)) return Promise.resolve(null);
   return new Promise((resolve) => {
     const es = new EventSource(`/api/conversations/${id}/stream?after=999999`);
-    const done = (v: StageFeed | null) => {
+    const done = (v: T | null) => {
       es.close();
       window.clearTimeout(timer);
       resolve(v);
@@ -127,7 +134,7 @@ function readFeed(id: string): Promise<StageFeed | null> {
     const timer = window.setTimeout(() => done(null), 6000);
     es.addEventListener("feed", (ev) => {
       try {
-        done(stageFeedOf(JSON.parse((ev as MessageEvent<string>).data) as ConversationFeed));
+        done(view(JSON.parse((ev as MessageEvent<string>).data) as ConversationFeed));
       } catch {
         done(null);
       }
@@ -508,6 +515,8 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
           },
         });
     show.current = { player, sound };
+    // D-824: the task is typed in the live task's own project (the box otherwise opens on the first project)
+    const startAtP = readRepo(liveId).then(tourStartPath);
     void readFeed(liveId).then((f) => {
       if (c.aborted) return;
       const ahead = { task: st.task, project: st.project, live: f ?? { criteria: 0, tests: 0, job: null }, done: { criteria: 0, tests: 0, job: null } };
@@ -560,6 +569,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
 
     let path = "/home";
     let newChat: string | null = null;
+    const startAt = await startAtP;
     let fillers = 0;
     let kicks = 0;
     let clicks = 0;
@@ -593,7 +603,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       await waitFor(c, () => where() === to, NAV_WAIT_MS, 60);
       await sleep(SETTLE_MS);
     };
-    const pathOf = (step: TourStep): string | null => (step.path === "live" ? (CID.test(liveId) ? `/?chat=${liveId}` : null) : step.path === "new_chat" ? (newChat ? `/?chat=${newChat}` : null) : step.path);
+    const pathOf = (step: TourStep): string | null => (step.path === "live" ? (CID.test(liveId) ? `/?chat=${liveId}` : null) : step.path === "new_chat" ? (newChat ? `/?chat=${newChat}` : null) : step.path === "/" ? startAt : step.path);
     const started = async () => {
       const f = await readFeed(liveId);
       return f !== null && jobStarted(f);

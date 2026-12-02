@@ -180,8 +180,10 @@ export function boxAgent(agents: readonly { id: string; limitedUntil?: string | 
 }
 
 /** The project the task box shows: an open conversation's own project (live run 20.11), else the first one. */
-export function boxRepo(projects: readonly { id: string }[], chatRepo: string | null | undefined): string {
-  return chatRepo && projects.some((p) => p.id === chatRepo) ? chatRepo : (projects[0]?.id ?? "");
+/** D-824: the project asked for in the address (/?repo=…) when no conversation is open — the stage's live task's own */
+export function boxRepo(projects: readonly { id: string }[], chatRepo: string | null | undefined, asked: string | null = null): string {
+  const known = (id: string | null | undefined): id is string => !!id && projects.some((p) => p.id === id);
+  return known(chatRepo) ? chatRepo : known(asked) ? asked : (projects[0]?.id ?? "");
 }
 /** D-626: the menu value that opens "Add project" over the box instead of choosing a project */
 export const NEW_PROJECT = "__new_project";

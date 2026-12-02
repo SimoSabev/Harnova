@@ -128,7 +128,7 @@ const CHAT_ERRORS = { answering: "chat.err.answering", work_started: "chat.err.w
 const ENDED = ["budget", "expired"];
 const PARKED = "harnova.parkedTask";
 
-export function NewTask({ agents, preferredModel = null, projects: given, canAct, initialText = "", initialChat = null, localApproval = false }: { agents: WsAgent[]; preferredModel?: string | null; projects: { id: string; full_name: string }[]; canAct: boolean; initialText?: string; initialChat?: ConversationFeed | null; /** D-710: this computer approves by presence */ localApproval?: boolean }) {
+export function NewTask({ agents, preferredModel = null, projects: given, canAct, initialText = "", initialChat = null, initialRepo = null, localApproval = false }: { agents: WsAgent[]; preferredModel?: string | null; projects: { id: string; full_name: string }[]; canAct: boolean; initialText?: string; initialChat?: ConversationFeed | null; /** D-824: the project asked for in the address */ initialRepo?: string | null; /** D-710: this computer approves by presence */ localApproval?: boolean }) {
   const t = useT();
   const router = useRouter();
   const [text, setText] = useState(initialText);
@@ -144,7 +144,7 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
   // D-626: a project added from the box is chosen at once; the page's list catches up on refresh
   const [added, setAdded] = useState<AddedProject | null>(null);
   const projects = withAdded(given, added);
-  const [repo, setRepo] = useState(() => boxRepo(given, initialChat?.conversation.repo));
+  const [repo, setRepo] = useState(() => boxRepo(given, initialChat?.conversation.repo, initialRepo));
   const [adding, setAdding] = useState(false);
   const pickRepo = (v: string) => (v === NEW_PROJECT ? setAdding(true) : setRepo(v));
   const onAdded = (p: AddedProject) => {

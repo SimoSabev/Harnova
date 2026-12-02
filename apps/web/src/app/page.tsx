@@ -35,7 +35,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 // The workspace (chat-first): the tasks on the left like conversations; the chosen one in the middle — the one page of a
 // task (D-386: /tasks/:id redirects here); no task chosen → a clean new chat (D-809: the dashboard is on Home, /home).
-export default async function WorkspacePage({ searchParams }: { searchParams: Promise<{ task?: string | string[]; text?: string | string[]; chat?: string | string[] }> }) {
+export default async function WorkspacePage({ searchParams }: { searchParams: Promise<{ task?: string | string[]; text?: string | string[]; chat?: string | string[]; repo?: string | string[] }> }) {
   const c = await pageCtx();
   const t = await getT();
   const sp = await searchParams;
@@ -45,6 +45,8 @@ export default async function WorkspacePage({ searchParams }: { searchParams: Pr
   const selected = typeof q === "string" && /^t_[a-z0-9_]{1,40}$/.test(q) ? q : null;
   // D-531: the open conversation of "Ask first" (?chat=c_…) survives a reload
   const chatId = !selected && typeof sp.chat === "string" && /^c_[a-z0-9_]{1,40}$/.test(sp.chat) ? sp.chat : null;
+  // D-824: a new task in the project asked for (the stage types its task in the live task's own project)
+  const askedRepo = !selected && !chatId && typeof sp.repo === "string" && /^[0-9a-f-]{36}$/.test(sp.repo) ? sp.repo : null;
   const [projects, initial, d, sess, twin, chat] = await Promise.all([
     repos(db(), c.uid, c.org),
     selected ? taskFeed(db(), c.uid, c.org, selected, -1) : null,
@@ -89,7 +91,7 @@ export default async function WorkspacePage({ searchParams }: { searchParams: Pr
               view={{ evidence: d.evidence, diff: c.role === "viewer" ? null : d.diff, diffOmitted: c.role === "viewer" ? null : d.diffOmitted, asks: d.asks, repoId: d.task.repo_id, twin, untested: untestedOf(d.evidence) }}
               shots={<TaskShots d={d} />} details={<TaskDetails d={d} sess={sess} agentName={agentName(d.task.agent, agents, t.lang)} />} switchTo={switchTo} />
           ) : (
-            <NewTask key={chatId ?? "new"} agents={agents} preferredModel={preferredModel} projects={taskProjects(projects, process.env.MANDAT_DEMO_AGENTS === "1")} canAct={canAct(c.role)} initialText={prefill} initialChat={showChat(chat)} localApproval={authMode() === "local"} />
+            <NewTask key={chatId ?? askedRepo ?? "new"} agents={agents} preferredModel={preferredModel} projects={taskProjects(projects, process.env.MANDAT_DEMO_AGENTS === "1")} canAct={canAct(c.role)} initialText={prefill} initialChat={showChat(chat)} initialRepo={askedRepo} localApproval={authMode() === "local"} />
           )}
         </div>
       </div>

@@ -147,6 +147,12 @@ describe("the task box: project and Enter (live run 20.11)", () => {
     expect(boxRepo(P, "gone")).toBe("r1");
     expect(boxRepo([], null)).toBe("");
   });
+  it("D-824: a project asked for in the address (/?repo=…) is chosen when there is no open conversation", () => {
+    expect(boxRepo(P, null, "r2")).toBe("r2");
+    expect(boxRepo(P, "r1", "r2")).toBe("r1");
+    expect(boxRepo(P, null, "gone")).toBe("r1");
+    expect(boxRepo(P, undefined, null)).toBe("r1");
+  });
   it("D-626: the project chip always opens a menu — the projects, No project, and + New project last", () => {
     expect(projectChoices(P, { none: "No project", add: "+ New project…" })).toEqual([
       { value: "r1", label: "local/a" },

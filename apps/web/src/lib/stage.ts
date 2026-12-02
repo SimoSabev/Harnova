@@ -58,3 +58,7 @@ export function fillNotes(r: { live: string | null } | null): Key[] {
   if (!r) return ["stage.fill.failed"];
   return r.live ? [] : ["stage.fill.noLive"];
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** D-824: the new-task screen of the tour, with the live task's project chosen (else the first project, as before) */
+export const tourStartPath = (repo: string | null): string => (repo && UUID.test(repo) ? `/?repo=${repo}` : "/");
