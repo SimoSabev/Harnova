@@ -10,7 +10,7 @@ export function ProjectProfile({ turns, t }: { turns: readonly ChatTurn[]; t: T 
   const of = p.tiles.length;
   const c = 2 * Math.PI * 18;
   return (
-    <aside aria-label={t("interview.brief")} className="flex min-h-0 flex-col gap-3 overflow-y-auto lg:w-[22rem] lg:shrink-0">
+    <aside aria-label={t("interview.brief")} className="flex shrink-0 flex-col gap-3 lg:max-h-full lg:w-[22rem] lg:overflow-y-auto">
       <div className="flex items-center gap-3">
         <svg viewBox="0 0 44 44" className="size-11 shrink-0" role="img" aria-label={t("interview.filled", { n: p.filled, of })}>
           <circle cx="22" cy="22" r="18" fill="none" stroke="var(--line)" strokeWidth="4" />

@@ -96,4 +96,11 @@ body[data-stage-on] .nova-dock [aria-live="polite"] { white-space: normal; max-w
    D-632: as high as the box really is (it writes its height to --composer-h; its chips wrap on a phone). */
 @media (max-width: 1535px) {
   body:has([data-composer]:not(.hidden)) .nova-dock { bottom: calc(var(--composer-h, 7.5rem) + 1rem); }
+  /* D-825: in a sheet (the interview) the box sits above the sheet's own margin and border, so Nova waits higher */
+  body:has([aria-modal="true"] [data-composer]:not(.hidden)) .nova-dock { bottom: calc(var(--composer-h, 7.5rem) + 5rem); }
+}
+/* D-825: on a phone the box in a sheet moves with the scroll, so no place is free for Nova: she steps aside while she
+   is not talking (on stage and in a live talk she stays) */
+@media (max-width: 1023px) {
+  body:not([data-stage-on]):has([aria-modal="true"] [data-composer]:not(.hidden)) .nova-dock:not([data-live]) { visibility: hidden; }
 }

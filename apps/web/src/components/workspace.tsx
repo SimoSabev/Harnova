@@ -350,10 +350,10 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
   // to pick and Other; "Later" closes it and the box answers in words (the questions stay in the conversation)
   const popUp = !interview && asked !== null && later !== asked.seq ? asked : null;
   const form = (
-    <form onSubmit={submit} className={interview ? "flex min-h-0 min-w-0 flex-1 flex-col gap-3" : "flex min-h-0 w-full flex-1 flex-col gap-3"}>
+    <form onSubmit={submit} className={interview ? "flex min-h-[75vh] min-w-0 shrink-0 flex-col gap-3 lg:min-h-0 lg:flex-1 lg:shrink" : "flex min-h-0 w-full flex-1 flex-col gap-3"}>
       {questions && <InterviewStep key={questions.seq} questions={questions.questions} t={t} busy={busy} onSend={(said) => { setBusy(true); setError(null); void send(said); }} />}
       {popUp && (
-        <div role="dialog" aria-modal="true" aria-label={t("ask.title")} className="fixed inset-0 z-30 flex items-center justify-center bg-scrim p-3 lg:p-8">
+        <div role="dialog" aria-modal="true" aria-label={t("ask.title")} className="fixed inset-0 z-[41] flex items-center justify-center bg-scrim p-3 lg:p-8">
           <div className="flex max-h-full w-full max-w-3xl flex-col gap-3 overflow-y-auto rounded-[16px] border border-line-strong bg-panel p-4 shadow-[0_30px_80px_rgb(0_0_0/0.5)] lg:p-5">
             <div className="flex items-center gap-3">
               <span aria-hidden="true" className="logo-mark inline-block size-5" />
@@ -425,7 +425,7 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
   );
   // D-626: "Add project" over the app, outside the box's form (its own forms cannot nest in it)
   const sheet = adding && (
-    <div role="dialog" aria-modal="true" aria-label={t("add.title")} className="fixed inset-0 z-30 flex items-start justify-center overflow-y-auto bg-scrim p-3 lg:p-8"
+    <div role="dialog" aria-modal="true" aria-label={t("add.title")} className="fixed inset-0 z-[41] flex items-start justify-center overflow-y-auto bg-scrim p-3 lg:p-8"
       onKeyDown={(e) => { if (e.key === "Escape") setAdding(false); }}>
       <div className="w-full max-w-3xl rounded-[16px] border border-line-strong bg-panel p-4 shadow-[0_30px_80px_rgb(0_0_0/0.5)] lg:p-5">
         <div className="flex items-center gap-3">
@@ -441,7 +441,7 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
   if (!interview) return <AgentNames agents={agents}>{form}{sheet}</AgentNames>;
   return (
     <AgentNames agents={agents}>
-    <div role="dialog" aria-modal="true" aria-label={t("interview.title")} className="fixed inset-0 z-30 flex items-stretch justify-center bg-scrim p-3 lg:p-8"
+    <div role="dialog" aria-modal="true" aria-label={t("interview.title")} className="fixed inset-0 z-[41] flex items-stretch justify-center bg-scrim p-3 lg:p-8"
       onKeyDown={(e) => { if (e.key === "Escape") closeInterview(); }}>
       <div className="flex w-full max-w-6xl flex-col overflow-hidden rounded-[16px] border border-line-strong bg-panel shadow-[0_30px_80px_rgb(0_0_0/0.5)]">
         <div className="flex items-center gap-3 border-b border-line px-5 py-3">
@@ -449,7 +449,8 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
           <p className="flex-1 text-[15px] font-semibold">{t("interview.title")}</p>
           <button type="button" className={btn.ghost} onClick={closeInterview}>{t("interview.close")}</button>
         </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-5 p-4 lg:flex-row lg:p-5">
+        {/* D-825: below lg the sheet scrolls (the conversation, then the brief); side by side from lg */}
+        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4 lg:flex-row lg:overflow-hidden lg:p-5">
           {form}
           <ProjectProfile turns={chat.turns} t={t} />
         </div>

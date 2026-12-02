@@ -87,4 +87,19 @@ describe("the interview sheet closes (D-803)", () => {
     expect(html).not.toMatch(/<a[^>]*href="\/"[^>]*>interview\.close<\/a>/);
     expect(html).toMatch(/<button type="button"[^>]*>interview\.close<\/button>/);
   });
+  // D-825 (Simo 2.12.2026: "on a small screen the interview pop-up is not responsive"): below lg the conversation and the
+  // brief were stacked in a fixed box and both shrank, so the chat spilled over the brief cards. Now the sheet scrolls,
+  // the conversation keeps its height and the brief follows it; side by side from lg as before.
+  it("D-825: on a narrow screen the sheet scrolls, the conversation keeps its height, the brief follows it", async () => {
+    const { NewTask } = await import("./workspace");
+    const conversation = { id: "c_i", agent: "claude@a", model: null, phase: "talk", status: "idle", usd: 0, budget_usd: 0.5, error: null, task_id: null, repo: projects[0]!.id, profile: "feature", unknown_axes: [], spec_hash: null, spec_ready: false, approved_spec_hash: null, purpose: "project", project_approved: false } as const;
+    const html = renderToStaticMarkup(createElement(NewTask, { agents, projects, canAct: true, initialChat: { conversation, turns: [] } }));
+    const body = /<div class="([^"]*)"><form/.exec(html)?.[1] ?? "";
+    expect(body.split(" ")).toEqual(expect.arrayContaining(["overflow-y-auto", "lg:overflow-hidden", "lg:flex-row"]));
+    const form = /<form[^>]*class="([^"]*)"/.exec(html)?.[1] ?? "";
+    expect(form.split(" ")).toEqual(expect.arrayContaining(["min-h-[75vh]", "shrink-0", "lg:min-h-0", "lg:shrink"]));
+    const aside = /<aside aria-label="interview\.brief" class="([^"]*)"/.exec(html)?.[1] ?? "";
+    expect(aside.split(" ")).toContain("shrink-0");
+    expect(aside.split(" ")).not.toContain("min-h-0");
+  });
 });
