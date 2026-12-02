@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NOVA_STAGE_CONTEXT_BG, TOUR_APPROVE_BY_PERSON, TOUR_FILLERS, TOUR_HOOK, TOUR_SLATE, TOUR_STEPS, tourLine, tourLinesAhead } from "./stage-tour.js";
+import { NOVA_STAGE_CONTEXT_BG, TOUR_APPROVE_BY_PERSON, TOUR_DEFAULT_PROMPT, TOUR_FILLERS, TOUR_HOOK, TOUR_SLATE, TOUR_STEPS, tourLine, tourLinesAhead } from "./stage-tour.js";
 import type { StageFeed } from "./stage.js";
 import { stageCue, stageLineOf } from "./voice.js";
 
@@ -49,6 +49,10 @@ describe("Nova's tour of Harnova (D-819)", () => {
     expect(tourLine(spec, data({ live: feed({ criteria: 2 }) }))).toContain("два проверими критерия");
     expect(tourLine(spec, data({ live: feed({ criteria: 0 }) }))).not.toMatch(/\b0\b/);
     expect(tourLine(oracle, data({ live: feed({ tests: 0 }) }))).not.toMatch(/\b0\b/);
+  });
+  it("D-824: she types a brand-new project's first task — a small online shop, built from nothing", () => {
+    expect(TOUR_DEFAULT_PROMPT).toBe("Направи малък онлайн магазин: продукти, търсене и количка с обща сума");
+    expect(TOUR_DEFAULT_PROMPT.split(/\s+/).length).toBeLessThanOrEqual(12);
   });
   it("D-823: the task shown to the end is the one she just typed, prepared earlier — said as such", () => {
     const spec = TOUR_STEPS.find((s) => s.id === "final")!;

@@ -68,9 +68,10 @@ export const TOUR_EARLIER = "Агентът още работи. Ето съща
 
 /** when the stage does not start the task itself (autoStart off): the approval is Simo's */
 export const TOUR_APPROVE_BY_PERSON = "Пуска човекът, не аз. Симо, натисни „Одобри и започни“.";
-/** D-822 (Simo 2.12.2026: "a real task a normal person would do, short, easy, interesting — not the euro nonsense"): what
- * she types — an ordinary request for the bakery's shop (the demo project) */
-export const TOUR_DEFAULT_PROMPT = "Добави филтър „без глутен“ при търсенето на продукти";
+/** D-822 (Simo 2.12.2026: "a real task a normal person would do, short, easy, interesting — not the euro nonsense");
+ * D-824 (Simo 2.12.2026: "a brand-new project"): what she types — the first task of an empty project (local/online-shop,
+ * no code yet), so the agent builds a small shop from nothing */
+export const TOUR_DEFAULT_PROMPT = "Направи малък онлайн магазин: продукти, търсене и количка с обща сума";
 
 /** D-820: what "Simo" answers her greeting with in a test run (the silent test Nova, ?nova=fake) */
 export const TOUR_TEST_ANSWER = "Да, твой ред е.";
