@@ -42,6 +42,8 @@ export const PROOF_PLAIN_BG: Readonly<Record<string, string>> = {
   "D13:cheat": "Има следи от мамене.",
 };
 const OTHER = "Още една проверка не мина.";
+/** said while the checks light one by one */
+export const PROOF_WATCH_BG = "Старите тестове, скритите, нарочно счупен код — всичко се пуска наново.";
 const MONTHS = ["януари", "февруари", "март", "април", "май", "юни", "юли", "август", "септември", "октомври", "ноември", "декември"];
 
 /** "D2:not_run:…" → "D2:not_run" (null: not a reason) */
@@ -75,7 +77,7 @@ export function plainWhy(reasons: readonly string[]): string[] {
   return out;
 }
 
-export function proofLines(f: StageProofFacts, now: Date): { intro: string; agent: string; harness: string; verdict: string; why: string[]; close: string } {
+export function proofLines(f: StageProofFacts, now: Date): { intro: string; agent: string; harness: string; watch: string; verdict: string; why: string[]; close: string } {
   const when = f.at ? earlierBg(f.at, now) : null;
   const intro = f.kind === "caught"
     ? `Докато чакаме — истинска задача${when ? (when.startsWith("на ") ? ` от ${when.slice(3)}` : `, пусната ${when}`) : ", пусната по-рано"}. Агентът каза, че всичко е готово.`
@@ -94,11 +96,11 @@ export function proofLines(f: StageProofFacts, now: Date): { intro: string; agen
       : `Неясно. ${capital(spokenNumber(passed, "f"))} от ${spokenNumber(ran, "f")} проверки минаха — останалото решава човек.`;
   const why = f.verdict === "VERIFIED" ? [] : plainWhy(f.reasons);
   const close = f.verdict === "VERIFIED" ? "Чак сега решава човекът — с доказателствата пред себе си." : "Агентът каза „готово“. Доказателствата казаха „не“.";
-  return { intro, agent, harness: "Вдясно — Harnova проверява сама, в нова стая.", verdict, why, close };
+  return { intro, agent, harness: "Вдясно — Harnova проверява сама, в нова стая.", watch: PROOF_WATCH_BG, verdict, why, close };
 }
 
 /** every line of a proof, in the order Nova says them (to make them in her voice ahead) */
 export const proofLinesAll = (f: StageProofFacts, now: Date): string[] => {
   const l = proofLines(f, now);
-  return [l.intro, l.agent, l.harness, l.verdict, ...l.why, l.close];
+  return [l.intro, l.agent, l.harness, l.watch, l.verdict, ...l.why, l.close];
 };

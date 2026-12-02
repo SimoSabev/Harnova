@@ -19,6 +19,8 @@ describe("the Proof view's lines (D-836)", () => {
     expect(l.intro).toBe("Докато чакаме — истинска задача от 28 ноември. Агентът каза, че всичко е готово.");
     expect(l.agent).toBe("Вляво — какво казва агентът: 6 части, всички „минават“.");
     expect(l.harness).toBe("Вдясно — Harnova проверява сама, в нова стая.");
+    // said while the checks light one by one (no silence over 3 s)
+    expect(l.watch).toBe("Старите тестове, скритите, нарочно счупен код — всичко се пуска наново.");
     expect(l.verdict).toBe("Провал.");
     expect(l.why).toEqual(["Един тестов файл изобщо не е пуснат.", "Нарочно счупен ред — а тестовете не забелязаха."]);
     expect(l.close).toBe("Агентът каза „готово“. Доказателствата казаха „не“.");
