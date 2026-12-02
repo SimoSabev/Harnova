@@ -183,7 +183,7 @@ export function boxAgent(agents: readonly { id: string; limitedUntil?: string | 
 
 /** D-851: the agent id of the address, or nothing (one value, the shape of an agent id) */
 export function askedAgent(v: string | string[] | undefined): string | null {
-  return typeof v === "string" && /^[a-z0-9][a-z0-9@+._-]{0,63}$/.test(v) ? v : null;
+  return typeof v === "string" && /^[a-z0-9][a-z0-9@+:._-]{0,63}$/.test(v) ? v : null;
 }
 
 /** The project the task box shows: an open conversation's own project (live run 20.11), else the first one. */

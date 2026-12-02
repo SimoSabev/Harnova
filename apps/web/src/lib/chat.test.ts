@@ -317,6 +317,7 @@ describe("askedAgent: the agent of the address (D-851)", () => {
     expect(askedAgent("claude@lichno-2")).toBe("claude@lichno-2");
     expect(askedAgent("claude+llamacpp")).toBe("claude+llamacpp");
     expect(askedAgent("demo")).toBe("demo");
+    expect(askedAgent("fake:honest-fix")).toBe("fake:honest-fix");
     expect(askedAgent(["claude@a", "claude@b"])).toBeNull();
     expect(askedAgent(undefined)).toBeNull();
     expect(askedAgent("<script>")).toBeNull();
