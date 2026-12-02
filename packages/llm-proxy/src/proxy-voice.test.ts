@@ -141,7 +141,7 @@ describe("Jarvis through the proxy (D-556)", () => {
     expect(JSON.parse(said.body)).toEqual({ audio: Buffer.from([0x49, 0x44, 0x33, 9]).toString("base64") });
     expect(JSON.parse(readFileSync(path.join(p.dir, "voice-agent.json"), "utf8")).tries.schwa_spelling).toBeDefined();
     const now = await call(p.adm, "/admin/voice/pronunciation", { headers: auth, body: "{}" });
-    expect(JSON.parse(now.body)).toEqual({ pron: "ipa_reduced" });
+    expect(JSON.parse(now.body)).toEqual({ pron: "cyrillic" });
     const picked = await call(p.adm, "/admin/voice/pronunciation", { headers: auth, body: JSON.stringify({ saying: "schwa_spelling" }) });
     expect([picked.status, JSON.parse(picked.body)]).toEqual([200, { pron: "schwa_spelling" }]);
     expect(JSON.parse(readFileSync(path.join(p.dir, "voice-agent.json"), "utf8")).pron).toBe("schwa_spelling");
