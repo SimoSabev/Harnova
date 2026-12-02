@@ -39,6 +39,10 @@ describe("where she types the task (D-824)", () => {
     expect(tourStartPath("6f1c0d2e-1a2b-4c3d-8e9f-0a1b2c3d4e5f")).toBe("/?repo=6f1c0d2e-1a2b-4c3d-8e9f-0a1b2c3d4e5f");
     expect(tourStartPath(null)).toBe("/");
     expect(tourStartPath("not a uuid")).toBe("/");
+    // D-835: the new conversation uses the live task's agent (the box reads agent=; without it, the box's own choice)
+    expect(tourStartPath("6f1c0d2e-1a2b-4c3d-8e9f-0a1b2c3d4e5f", "claude")).toBe("/?repo=6f1c0d2e-1a2b-4c3d-8e9f-0a1b2c3d4e5f&agent=claude");
+    expect(tourStartPath(null, "codex")).toBe("/?agent=codex");
+    expect(tourStartPath(null, "bad agent!")).toBe("/");
   });
 });
 

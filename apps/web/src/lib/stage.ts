@@ -60,5 +60,13 @@ export function fillNotes(r: { live: string | null } | null): Key[] {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** D-824: the new-task screen of the tour, with the live task's project chosen (else the first project, as before) */
-export const tourStartPath = (repo: string | null): string => (repo && UUID.test(repo) ? `/?repo=${repo}` : "/");
+const AGENT = /^[a-z][a-z0-9_.-]{0,39}$/;
+/** D-824: the new-task screen of the tour, with the live task's project chosen (else the first project, as before);
+ * D-835: and the live task's agent (the box reads agent=; a box without it keeps its own choice) */
+export function tourStartPath(repo: string | null, agent: string | null = null): string {
+  const q = new URLSearchParams();
+  if (repo && UUID.test(repo)) q.set("repo", repo);
+  if (agent && AGENT.test(agent)) q.set("agent", agent);
+  const s = q.toString();
+  return s ? `/?${s}` : "/";
+}

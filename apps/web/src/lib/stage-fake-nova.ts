@@ -1,4 +1,4 @@
-import { NOVA_FIRST_MESSAGE_BG, NOVA_STAGE_FIRST_MESSAGE_BG, STAGE_GO_AHEAD_BG, TOUR_TEST_ANSWER, stageLineOf } from "@mandat/contract";
+import { NOVA_FIRST_MESSAGE_BG, NOVA_STAGE_FIRST_MESSAGE_BG, STAGE_GO_AHEAD_BG, TOUR_ASK_TASK, TOUR_HEARD_REPLY, TOUR_TEST_ANSWER, TOUR_TEST_TASK, stageLineOf } from "@mandat/contract";
 import type { VoiceMode } from "./stage-say";
 
 // D-820: a silent Nova for tests (the e2e and a visual run without ElevenLabs). She makes no sound — there is no other
@@ -14,6 +14,8 @@ export interface FakeSession { say(cue: string): void; mute(on: boolean): void; 
 
 export const FAKE_SIMO = TOUR_TEST_ANSWER;
 export const FAKE_REPLY = STAGE_GO_AHEAD_BG;
+/** D-835: what "Simo" says when she asks for the task and the microphone opens */
+export const FAKE_TASK = TOUR_TEST_TASK;
 const LATENCY_MS = 600;
 const WORDS_PER_SEC = 3;
 const DRY_MS = 350;
@@ -42,8 +44,11 @@ export function fakeNovaWanted(search: string, store: Store | null): boolean {
   }
 }
 
-/** D-822: silent — connected ahead (Arm), she says nothing until the stage hands her the greeting */
-export function fakeNova(h: FakeHooks, o: { scale: number; caption(text: string): void; now?: () => number; silent?: boolean }): { session: FakeSession; log: FakeLog } {
+/** D-822: silent — connected ahead (Arm), she says nothing until the stage hands her the greeting. D-835: quiet — "Simo"
+ * never says the task (the test of the key T; a page sets window.__harnovaFakeSimoQuiet) */
+export function fakeNova(h: FakeHooks, o: { scale: number; caption(text: string): void; now?: () => number; silent?: boolean; quiet?: boolean }): { session: FakeSession; log: FakeLog } {
+  const quiet = o.quiet ?? (typeof window !== "undefined" && (window as unknown as { __harnovaFakeSimoQuiet?: boolean }).__harnovaFakeSimoQuiet === true);
+  let asked = false;
   const now = o.now ?? (() => Date.now());
   const log: FakeLog = { lines: [], cut: [], muted: false, ended: false, activity: 0 };
   let timers: ReturnType<typeof setTimeout>[] = [];
@@ -93,9 +98,21 @@ export function fakeNova(h: FakeHooks, o: { scale: number; caption(text: string)
   return {
     log,
     session: {
-      say: (cue) => speak(stageLineOf(cue)),
+      say: (cue) => {
+        const line = stageLineOf(cue);
+        asked = line === TOUR_ASK_TASK;
+        speak(line);
+      },
       mute: (on) => {
         log.muted = on;
+        // D-835: the microphone opens after she asked for the task: Simo says it, she answers with her one short line
+        if (!on && asked && !quiet) {
+          asked = false;
+          later(ANSWER_MS, () => {
+            h.onHeard(FAKE_TASK);
+            speak(TOUR_HEARD_REPLY);
+          });
+        }
       },
       activity: () => {
         log.activity += 1;
