@@ -2333,6 +2333,8 @@ export const en = {
   "presenting.job.stillFailing": "After {n} more round(s) these criteria still fail: {ids}.",
   "presenting.why.notRun": "A test was never run: {where}",
   "presenting.why.survived": "A line broken on purpose survives: {where}",
+  "presenting.role.reviewer": "Reviewer (reads, never writes)",
+  "presenting.role.lead": "Lead",
 } as const;
 
 export type Key = keyof typeof en;

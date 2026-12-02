@@ -22,6 +22,10 @@ import type { ProfileView } from "../../lib/server/profile";
 import type { Key, T } from "../../i18n/t";
 import { pageCtx } from "../../lib/server/page";
 import { projectBriefs } from "../../lib/server/conversation";
+import { projectFrame } from "../../lib/server/project-frame";
+import type { ProjectFrame } from "../../lib/server/project-frame";
+import { UUID } from "../../lib/server/sql";
+import { ProjectFrameView } from "../../components/project-frame";
 
 export const dynamic = "force-dynamic";
 
@@ -33,11 +37,17 @@ export async function generateMetadata(): Promise<Metadata> {
 // D-384: the projects page — each repo with its rules; the profile and hidden tests stay under "Advanced".
 // §8.2 / D-298: the auto-harness. The scanner reads the repo WITHOUT an LLM and proposes .mandat.yml; every field says
 // where it came from; the owner approves with a fresh TOTP code. The approved rules are what Mandat checks against.
-export default async function HarnessPage() {
+export default async function HarnessPage({ searchParams }: { searchParams: Promise<{ repo?: string | string[] }> }) {
   const c = await pageCtx();
   const t = await getT();
   const lang = t.lang;
-  const v = await harnessView(db(), c.uid, c.org);
+  const all = await harnessView(db(), c.uid, c.org);
+  // D-850: /harness?repo=<id> is one project's page (the stage opens it); an unknown id shows them all
+  const asked = (await searchParams).repo;
+  const one = typeof asked === "string" && UUID.test(asked) && all.repos.some((r) => r.id === asked) ? asked : null;
+  const v = one ? { ...all, repos: all.repos.filter((r) => r.id === one) } : all;
+  const frames = new Map<string, ProjectFrame>();
+  for (const r of v.repos) frames.set(r.id, await projectFrame(db(), c.uid, c.org, r.id));
   const profiles = new Map<string, ProfileView>();
   for (const r of v.repos) profiles.set(r.id, await profileView(db(), c.uid, c.org, r.id));
   const hidden = new Map<string, Awaited<ReturnType<typeof hiddenSets>>>();
@@ -52,8 +62,8 @@ export default async function HarnessPage() {
         <h1 className="font-display text-2xl font-semibold tracking-tight">{t("nav.projects")}</h1>
         <Link href="/projects/add" className={`${btn.secondary} ml-auto`}>+ {t("add.title")}</Link>
       </div>
-      <p className="mt-1 max-w-2xl text-sm text-mute">{t("harness.intro")}</p>
-      <Cards t={t} cards={cards} />
+      <p className="mt-1 max-w-2xl text-sm text-mute presenting:hidden">{t("harness.intro")}</p>
+      <div className="presenting:hidden"><Cards t={t} cards={cards} /></div>
       {v.repos.length === 0 && <p className={`${card} mt-6 p-5 text-sm`}>{rich(t("common.noRepo"), { cmd: <code className="font-mono">pnpm local</code> })}</p>}
       {v.repos.map((r) => {
         const p = r.proposal;
@@ -62,14 +72,19 @@ export default async function HarnessPage() {
         const confirm = check.fields;
         const waiting = pendingProfile(profiles.get(r.id)?.versions);
         return (
-          <section key={r.id} aria-labelledby={`r-${r.id}`} className={`${card} mt-6 p-5`}>
+          // D-849: a room sees only the projects with an approved brief
+          <section key={r.id} aria-labelledby={`r-${r.id}`} className={`${card} mt-6 p-5 ${briefs.get(r.id) ? "" : "presenting:hidden"}`}>
             <div className="flex flex-wrap items-center gap-3">
-              <h2 id={`r-${r.id}`} className="font-mono text-base font-semibold">{r.full_name}</h2>
+              <h2 id={`r-${r.id}`} className="font-mono text-base font-semibold presenting:text-2xl">{r.full_name}</h2>
               {st && <StatusBadge tone={st.tone} label={st.label} />}
               {r.harness_stale && <StatusBadge tone="red" label={t("harness.stale")} />}
               {briefs.get(r.id) ? <StatusBadge tone="green" label={t("harness.briefOk")} /> : <StatusBadge tone="amber" label={t("harness.briefMissing")} />}
               {!briefs.get(r.id) && <Link href="/home" className={`${btn.primary} ml-auto`}>{t("home.act.meet", { name: r.full_name })}</Link>}
             </div>
+            {/* D-850: the frame — brief, rules, profile, plan — first, readable from a room */}
+            {/* (only while Harnova is shown to a room: everyday work keeps this page as it was) */}
+            {frames.get(r.id) && <div className="hidden presenting:block"><ProjectFrameView frame={frames.get(r.id) as ProjectFrame} t={t} /></div>}
+            <div className="presenting:hidden">
             <p className="mt-1 text-sm text-mute">
               {t("harness.version", { v: r.config_version })}
               {r.config_hash && <span className="font-mono"> · {r.config_hash.slice(7, 15)}</span>}
@@ -130,6 +145,7 @@ export default async function HarnessPage() {
             ) : (
               <p className="mt-5 text-sm text-mute">{t("harness.ownerOnly")}</p>
             )}
+            </div>
           </section>
         );
       })}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { doneItems, oracleRed, parkedReason, presentingAgentLabel, presentingOn, projectRules, shortCriterion, shownProjects } from "./presenting";
+import { detectorOf, doneItems, oracleRed, parkedReason, presentingAgentLabel, presentingOn, projectRules, shortCriterion, shownProjects } from "./presenting";
 
 // D-845–D-850 (night before NETIT, part C): what the screen shows while Harnova is shown to a room.
 describe("presenting mode (D-845)", () => {
@@ -132,5 +132,14 @@ describe("the job's stop in the page's words (D-853)", () => {
   it("any other stop is left as it is", () => {
     expect(parkedReason("The planner could not start: no model.")).toBeNull();
     expect(parkedReason(null)).toBeNull();
+  });
+});
+
+describe("a required check by its name (D-850)", () => {
+  it("the short id of the rules as the detector the catalog names", () => {
+    expect(detectorOf("D1")).toBe("D1.base_tests");
+    expect(detectorOf("D10")).toBe("D10.lockfile");
+    expect(detectorOf("D1.base_tests")).toBe("D1.base_tests");
+    expect(detectorOf("D99")).toBe("D99");
   });
 });

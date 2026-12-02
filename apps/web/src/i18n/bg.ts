@@ -2309,4 +2309,6 @@ export const bg: Record<Key, string> = {
   "presenting.job.stillFailing": "След още {n} кръг(а) тези критерии още падат: {ids}.",
   "presenting.why.notRun": "Един тест изобщо не е пускан: {where}",
   "presenting.why.survived": "Нарочно счупен ред оцелява: {where}",
+  "presenting.role.reviewer": "Рецензент (чете, никога не пише)",
+  "presenting.role.lead": "Водещ",
 };

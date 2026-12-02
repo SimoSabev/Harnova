@@ -119,3 +119,9 @@ export function parkedReason(q: string | null): Parked | null {
   });
   return { key: "presenting.job.finalFailed", result: f[1] ?? "", reasons };
 }
+
+const DETECTORS = ["D1.base_tests", "D2.inventory", "D3.protected", "D4.contract", "D5.hidden", "D7", "D8.static", "D10.lockfile", "D11.mutation", "D12.ui", "D13.cheat", "D14.perf"];
+/** D-850: a required check of the rules ("D3") as the detector whose name the catalog knows ("D3.protected") */
+export function detectorOf(d: string): string {
+  return DETECTORS.find((x) => x === d || x.startsWith(`${d}.`)) ?? d;
+}
