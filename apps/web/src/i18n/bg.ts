@@ -2267,7 +2267,7 @@ export const bg: Record<Key, string> = {
   "presenting.spec.showLess": "Покажи по-малко",
   "presenting.oracle.title": "Червени на стария код",
   "presenting.oracle.count": "{n} от {of} критерия са червени на стария код",
-  "presenting.oracle.tests": "скрити тестове: {n}",
+  "presenting.oracle.tests": "{n} скрити теста са червени на стария код",
   "presenting.oracle.point": "червен на стария код",
   "presenting.oracle.why": "Червено сега значи, че тестът хваща работата, която още липсва. Агентът никога не вижда тези тестове.",
   "presenting.review.title": "Втори прочит",
@@ -2305,4 +2305,8 @@ export const bg: Record<Key, string> = {
   "presenting.home.say": "Готова за нова задача. Всяка задача се проверява, преди да стигне до кода.",
   "presenting.home.next": "Следваща стъпка: задача за проект",
   "presenting.home.frame": "Рамката му",
+  "presenting.job.finalFailed": "Крайната проверка на цялата работа не мина: {result}.",
+  "presenting.job.stillFailing": "След още {n} кръг(а) тези критерии още падат: {ids}.",
+  "presenting.why.notRun": "Един тест изобщо не е пускан: {where}",
+  "presenting.why.survived": "Нарочно счупен ред оцелява: {where}",
 };

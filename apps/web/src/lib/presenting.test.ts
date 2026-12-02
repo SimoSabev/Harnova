@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { doneItems, oracleRed, presentingAgentLabel, presentingOn, projectRules, shortCriterion, shownProjects } from "./presenting";
+import { doneItems, oracleRed, parkedReason, presentingAgentLabel, presentingOn, projectRules, shortCriterion, shownProjects } from "./presenting";
 
 // D-845–D-850 (night before NETIT, part C): what the screen shows while Harnova is shown to a room.
 describe("presenting mode (D-845)", () => {
@@ -117,5 +117,20 @@ describe("the project's rules from its approved .mandat.yml (D-850)", () => {
     ]);
     expect(doneItems(undefined)).toEqual([]);
     expect(doneItems({ bugfix: "nope" })).toEqual([]);
+  });
+});
+
+describe("the job's stop in the page's words (D-853)", () => {
+  it("the final check's verdict and each reason, short", () => {
+    expect(parkedReason("The final check of the whole job did not pass: the result was FAILED (D2:not_run:src/loyalty/points.test.ts | runs: tests/**/*.spec.ts, D11:survived:src/giftcards/cards.ts:1).")).toEqual({
+      key: "presenting.job.finalFailed", result: "FAILED",
+      reasons: [{ key: "presenting.why.notRun", where: "src/loyalty/points.test.ts" }, { key: "presenting.why.survived", where: "src/giftcards/cards.ts" }],
+    });
+    expect(parkedReason("The final check of the whole job did not pass: the result was UNKNOWN (D5:timeout).")).toEqual({ key: "presenting.job.finalFailed", result: "UNKNOWN", reasons: [{ raw: "D5:timeout" }] });
+    expect(parkedReason("The final check of the whole job did not pass: criteria still failing after 2 extra round(s): AC-1, AC-3.")).toEqual({ key: "presenting.job.stillFailing", n: 2, ids: "AC-1, AC-3" });
+  });
+  it("any other stop is left as it is", () => {
+    expect(parkedReason("The planner could not start: no model.")).toBeNull();
+    expect(parkedReason(null)).toBeNull();
   });
 });

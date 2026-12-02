@@ -2291,7 +2291,7 @@ export const en = {
   "presenting.spec.showLess": "Show less",
   "presenting.oracle.title": "Red on the old code",
   "presenting.oracle.count": "{n} of {of} criteria are red on the old code",
-  "presenting.oracle.tests": "{n} hidden tests",
+  "presenting.oracle.tests": "{n} hidden tests are red on the old code",
   "presenting.oracle.point": "red on the old code",
   "presenting.oracle.why": "Red now means the test catches the work that is still missing. The agent never sees these tests.",
   "presenting.review.title": "Second read",
@@ -2329,6 +2329,10 @@ export const en = {
   "presenting.home.say": "Ready for a new task. Every task is checked before it reaches the code.",
   "presenting.home.next": "Next step: a task for a project",
   "presenting.home.frame": "Its frame",
+  "presenting.job.finalFailed": "The final check of the whole job did not pass: {result}.",
+  "presenting.job.stillFailing": "After {n} more round(s) these criteria still fail: {ids}.",
+  "presenting.why.notRun": "A test was never run: {where}",
+  "presenting.why.survived": "A line broken on purpose survives: {where}",
 } as const;
 
 export type Key = keyof typeof en;

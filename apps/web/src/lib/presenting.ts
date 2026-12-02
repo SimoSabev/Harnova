@@ -47,12 +47,13 @@ export function shortCriterion(c: { when: string; shall: string }, max = 80): { 
 
 export interface RedPoint { id: string; text: string | null; tests: number }
 /** D-848: the exam — each criterion red on the old code (from the oracle's own red_on_base), its words and how many hidden
- * tests check it; null when the oracle gave no such data (nothing is made up) */
+ * tests check it (all of them red: tests is their sum); null when the oracle gave no such data (nothing is made up) */
 export function oracleRed(cells: readonly { criterion_id: string; red: boolean }[], titles: readonly { id: string }[], criteria: readonly { id: string; text: string }[]): { red: RedPoint[]; of: number; tests: number } | null {
   if (cells.length === 0) return null;
   const words = new Map(criteria.map((c) => [c.id, c.text]));
   const red = cells.filter((c) => c.red).map((c) => ({ id: c.criterion_id, text: words.get(c.criterion_id) ?? null, tests: titles.filter((x) => x.id === c.criterion_id).length }));
-  return { red, of: cells.length, tests: titles.length };
+  // core/oracle.ts: a criterion is red only when every one of its tests failed on the old code, so each of its tests is red
+  return { red, of: cells.length, tests: red.reduce((n, r) => n + r.tests, 0) };
 }
 
 /** D-849: a room sees only the projects that went through their interview (an approved brief); test projects and a
@@ -94,4 +95,27 @@ export function doneItems(dod: unknown): { type: string; items: DoneItem[] }[] {
     const items = xs.filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x): DoneItem => (DONE[x] ? { key: DONE[x] } : { text: x }));
     return items.length > 0 ? [{ type, items }] : [];
   });
+}
+
+export type ParkedWhy = { key: Key; where: string } | { raw: string };
+export type Parked = { key: Key; result: string; reasons: ParkedWhy[] } | { key: Key; n: number; ids: string };
+const FINAL = /^The final check of the whole job did not pass: the result was ([A-Z]+) \((.*)\)\.$/s;
+const STILL = /^The final check of the whole job did not pass: criteria still failing after (\d+) extra round\(s\): (.+)\.$/s;
+const WHY: Record<string, Key> = { "D2:not_run": "presenting.why.notRun", "D11:survived": "presenting.why.survived" };
+
+/** D-853: the worker parks a job with an English sentence (apps/worker online/job.ts); the final check's stop — the moment
+ * the room waits for — is read back into the page's words: the verdict and each reason short (a test never run, a
+ * deliberately broken line that survives, with its file). Any other stop stays as written. */
+export function parkedReason(q: string | null): Parked | null {
+  if (!q) return null;
+  const still = STILL.exec(q);
+  if (still) return { key: "presenting.job.stillFailing", n: Number(still[1]), ids: still[2] ?? "" };
+  const f = FINAL.exec(q);
+  if (!f) return null;
+  const reasons = (f[2] ?? "").split(/, (?=D\d+[.:])/).filter((r) => r !== "" && r !== "no reason").map((r): ParkedWhy => {
+    const m = /^(D\d+:[a-z_]+):([^\s|:]+)/.exec(r);
+    const key = m ? WHY[m[1] ?? ""] : undefined;
+    return key && m?.[2] ? { key, where: m[2] } : { raw: r };
+  });
+  return { key: "presenting.job.finalFailed", result: f[1] ?? "", reasons };
 }
