@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxAgent, boxRepo, canStartWork, carryText, chatItems, listStale, NEW_PROJECT, projectChoices, withAdded, sendsOnEnter, lastReply, liveStatusOf, showChat, stopOf, toolIcon, usageOf, whyOf } from "./chat";
+import { askedAgent, boxAgent, boxRepo, canStartWork, carryText, chatItems, listStale, NEW_PROJECT, projectChoices, withAdded, sendsOnEnter, lastReply, liveStatusOf, showChat, stopOf, toolIcon, usageOf, whyOf } from "./chat";
 
 const L = (seq: number, kind: string, text: string, at = `2026-10-23T10:00:${String(seq).padStart(2, "0")}Z`) => ({ seq, kind, text, at });
 
@@ -303,5 +303,23 @@ describe("boxAgent: the account the task box starts with", () => {
     expect(boxAgent([a("x"), a("y")], null)).toBe("x");
     expect(boxAgent([a("x", "2099-01-01T00:00:00Z")], "gone")).toBe("x");
     expect(boxAgent([], null)).toBe("");
+  });
+  // D-851 (night before NETIT): the stage opens the box with the live task's own agent (/?repo=…&agent=…)
+  it("the agent asked for in the address when the box offers it; an open conversation's own account wins", () => {
+    expect(boxAgent([a("claude+llamacpp"), a("claude@team")], null, "claude@team")).toBe("claude@team");
+    expect(boxAgent([a("claude+llamacpp"), a("claude@team")], "claude+llamacpp", "claude@team")).toBe("claude+llamacpp");
+    expect(boxAgent([a("claude+llamacpp"), a("claude@team")], null, "gone")).toBe("claude+llamacpp");
+  });
+});
+
+describe("askedAgent: the agent of the address (D-851)", () => {
+  it("an agent id or nothing", () => {
+    expect(askedAgent("claude@lichno-2")).toBe("claude@lichno-2");
+    expect(askedAgent("claude+llamacpp")).toBe("claude+llamacpp");
+    expect(askedAgent("demo")).toBe("demo");
+    expect(askedAgent(["claude@a", "claude@b"])).toBeNull();
+    expect(askedAgent(undefined)).toBeNull();
+    expect(askedAgent("<script>")).toBeNull();
+    expect(askedAgent("x".repeat(90))).toBeNull();
   });
 });

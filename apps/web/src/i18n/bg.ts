@@ -2302,4 +2302,7 @@ export const bg: Record<Key, string> = {
   "presenting.project.plan": "Кога една задача е готова",
   "presenting.project.planChecks": "Всяка задача минава тези проверки",
   "presenting.project.planNone": "Още няма одобрен план.",
+  "presenting.home.say": "Готова за нова задача. Всяка задача се проверява, преди да стигне до кода.",
+  "presenting.home.next": "Следваща стъпка: задача за проект",
+  "presenting.home.frame": "Рамката му",
 };

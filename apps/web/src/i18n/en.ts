@@ -2326,6 +2326,9 @@ export const en = {
   "presenting.project.plan": "When a task is done",
   "presenting.project.planChecks": "Every task passes these checks",
   "presenting.project.planNone": "No approved plan yet.",
+  "presenting.home.say": "Ready for a new task. Every task is checked before it reaches the code.",
+  "presenting.home.next": "Next step: a task for a project",
+  "presenting.home.frame": "Its frame",
 } as const;
 
 export type Key = keyof typeof en;

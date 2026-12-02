@@ -21,6 +21,8 @@ import { isAnswering } from "../lib/conversation-types";
 import type { ConversationFeed, ConversationRow } from "../lib/conversation-types";
 import { BringReply } from "@mandat/contract";
 import { composerHeight } from "../lib/side-pane";
+import { presentingAgentLabel, shownProjects } from "../lib/presenting";
+import { usePresenting } from "../lib/client/presenting";
 
 
 
@@ -128,12 +130,13 @@ const CHAT_ERRORS = { answering: "chat.err.answering", work_started: "chat.err.w
 const ENDED = ["budget", "expired"];
 const PARKED = "harnova.parkedTask";
 
-export function NewTask({ agents, preferredModel = null, projects: given, canAct, initialText = "", initialChat = null, initialRepo = null, localApproval = false }: { agents: WsAgent[]; preferredModel?: string | null; projects: { id: string; full_name: string }[]; canAct: boolean; initialText?: string; initialChat?: ConversationFeed | null; /** D-824: the project asked for in the address */ initialRepo?: string | null; /** D-710: this computer approves by presence */ localApproval?: boolean }) {
+export function NewTask({ agents, preferredModel = null, projects: given, canAct, initialText = "", initialChat = null, initialRepo = null, initialAgent = null, unbriefed = [], localApproval = false }: { agents: WsAgent[]; preferredModel?: string | null; projects: { id: string; full_name: string }[]; canAct: boolean; initialText?: string; initialChat?: ConversationFeed | null; /** D-824: the project asked for in the address */ initialRepo?: string | null; /** D-851: the agent asked for in the address */ initialAgent?: string | null; /** D-849: the projects without an approved brief (not shown to a room) */ unbriefed?: readonly string[]; /** D-710: this computer approves by presence */ localApproval?: boolean }) {
   const t = useT();
   const router = useRouter();
+  const presenting = usePresenting();
   const [text, setText] = useState(initialText);
   const chatAgent = initialChat?.conversation.agent;
-  const [agent, setAgent] = useState(() => boxAgent(agents, chatAgent));
+  const [agent, setAgent] = useState(() => boxAgent(agents, chatAgent, initialAgent));
   // D-393: the remembered model of the default agent, else the agent's own default; changed per task here
   const [model, setModel] = useState<string | null>(() => initialChat?.conversation.model ?? (agent === agents[0]?.id ? preferredModel : null) ?? agents.find((a) => a.id === agent)?.defaultModel ?? null);
   const current = agents.find((a) => a.id === agent);
@@ -143,8 +146,12 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
   };
   // D-626: a project added from the box is chosen at once; the page's list catches up on refresh
   const [added, setAdded] = useState<AddedProject | null>(null);
-  const projects = withAdded(given, added);
+  // D-849: a room sees only the projects with an approved brief (the chosen one always stays in the menu)
+  const all = withAdded(given, added);
   const [repo, setRepo] = useState(() => boxRepo(given, initialChat?.conversation.repo, initialRepo));
+  const projects = shownProjects(all.map((p) => ({ ...p, brief: p.id === repo || !unbriefed.includes(p.id) })), presenting);
+  // D-846: a room sees the agent without the account's email
+  const nameOf = (a: WsAgent) => (presenting ? presentingAgentLabel(a.id, a.label, t("presenting.subscription")) : a.label);
   const [adding, setAdding] = useState(false);
   const pickRepo = (v: string) => (v === NEW_PROJECT ? setAdding(true) : setRepo(v));
   const onAdded = (p: AddedProject) => {
@@ -390,9 +397,9 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
             className="block max-h-[40vh] w-full resize-none overflow-y-auto bg-transparent px-4 pb-1 pt-3.5 text-[15px] leading-6 outline-none placeholder:text-faint" />
           <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2.5 pt-1">
             {agents.length > 1 ? (
-              <Select size="sm" aria-label={t("ws.agent")} value={agent} onChange={pickAgent} options={agents.map((a) => ({ value: a.id, label: a.limitedUntil ? `${a.label} · ${t("agent.limited", { when: whenShort(a.limitedUntil, t.lang) })}` : a.label }))} />
+              <Select size="sm" aria-label={t("ws.agent")} value={agent} onChange={pickAgent} options={agents.map((a) => ({ value: a.id, label: a.limitedUntil ? `${nameOf(a)} · ${t("agent.limited", { when: whenShort(a.limitedUntil, t.lang) })}` : nameOf(a) }))} />
             ) : agents[0] ? (
-              <span className="px-1.5 text-xs text-mute">{agents[0].label}</span>
+              <span className="px-1.5 text-xs text-mute">{nameOf(agents[0])}</span>
             ) : (
               <Link href="/welcome" className="px-1.5 text-xs text-accent-text underline-offset-4 hover:underline">{t("ws.signIn")}</Link>
             )}
