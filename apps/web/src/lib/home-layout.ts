@@ -40,8 +40,8 @@ export function homeGrid(l: HomeLayout, s: HomeState, o: { editing: boolean }): 
   let row: Placed[] = [];
   let sum = 0;
   const close = () => {
-    const last = row.at(-1);
-    if (last?.auto && sum < COLS) last.span += COLS - sum;
+    const last = row.findLast((b) => b.auto);
+    if (last && sum < COLS) last.span += COLS - sum;
     row = [];
     sum = 0;
   };

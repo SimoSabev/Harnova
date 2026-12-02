@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { HOME_COLORS, HOME_DEFAULT, HOME_DENSITIES, HOME_PRESETS, HOME_SIZES, homePreset } from "@mandat/contract";
 import type { HomeLayout, HomeWidget, HomeWidgetId } from "@mandat/contract";
 import { useT } from "../i18n/client";
-import { errorText, postJson } from "../lib/client/api";
+import { csrfToken, errorText, postJson } from "../lib/client/api";
 import { DENSITY, SPAN, SWATCH, homeGrid, moveBefore, moveWidget, setWidget, toneVar } from "../lib/home-layout";
 import type { HomeState, Placed } from "../lib/home-layout";
 import { QUIET, WIDGET, WIDGET_NAME } from "./home-widgets";
@@ -59,24 +59,57 @@ export function HomeDashboard({ home, agent, model, layout: saved = HOME_DEFAULT
     router.push(`/?chat=${r.body.id}`);
   };
 
-  const persist = (next: HomeLayout) => {
+  // D-827: saves go one after another (a reset is never overtaken by an earlier save); only the newest answer sets the
+  // status; a change still waiting when the page goes is sent on the way out
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
+  const seq = useRef(0);
+  const pending = useRef<HomeLayout | null>(null);
+  const send = (method: "PUT" | "DELETE", body: unknown) => {
+    const n = ++seq.current;
+    const done = (ok: boolean) => {
+      if (n === seq.current) setSave(ok ? "saved" : "failed");
+    };
+    chain.current = chain.current.then(() => postJson("/api/home/layout", body, method)).then((r) => done(r.status === 200), () => done(false));
+  };
+  const flush = () => {
     if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+    const next = pending.current;
+    pending.current = null;
+    if (next) send("PUT", next);
+  };
+  const persist = (next: HomeLayout) => {
+    pending.current = next;
     setSave("saving");
-    timer.current = window.setTimeout(() => {
-      void postJson("/api/home/layout", next, "PUT").then((r) => setSave(r.status === 200 ? "saved" : "failed"));
-    }, 350);
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(flush, 350);
   };
   const change = (next: HomeLayout) => {
     setLayout(next);
     persist(next);
   };
-  const reset = async () => {
+  const reset = () => {
     if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+    pending.current = null;
     setLayout(homePreset("overview"));
     setSave("saving");
-    const r = await postJson("/api/home/layout", {}, "DELETE");
-    setSave(r.status === 200 ? "saved" : "failed");
+    send("DELETE", {});
   };
+  useEffect(() => {
+    const leave = () => {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      timer.current = null;
+      const next = pending.current;
+      pending.current = null;
+      if (next) void fetch("/api/home/layout", { method: "PUT", keepalive: true, credentials: "same-origin", headers: { "content-type": "application/json", "x-mandat-csrf": csrfToken() }, body: JSON.stringify(next) }).catch(() => undefined);
+    };
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
+  }, []);
   useEffect(() => {
     if (!editing) return;
     const onKey = (e: KeyboardEvent) => {
@@ -101,11 +134,12 @@ export function HomeDashboard({ home, agent, model, layout: saved = HOME_DEFAULT
     const Body = WIDGET[b.id];
     const bare = b.id === "pulse" && !edit;
     const count = b.id === "waiting" ? counts.waiting : b.id === "running" ? counts.running : b.id === "done" ? counts.done : b.id === "projects" ? home.stats.projects : null;
-    const style = bare ? undefined : { borderColor: `color-mix(in oklab, ${tone} 34%, var(--line))`, background: `color-mix(in oklab, ${tone} 5%, var(--panel))` };
+    // the colour shows: a tinted border and ground, and a bar on the left edge
+    const style = bare ? undefined : { borderColor: `color-mix(in oklab, ${tone} 45%, var(--line))`, background: `color-mix(in oklab, ${tone} 8%, var(--panel))`, boxShadow: `inset 3px 0 0 ${tone}, 0 1px 2px rgb(0 0 0 / 0.12)` };
     return (
       <section key={b.id} aria-label={t(WIDGET_NAME[b.id])} data-home-widget={b.id} {...(b.id === "next" && home.steps.length > 0 ? { "data-stage": "home-next" } : {})}
         style={style}
-        className={`${SPAN[b.span]} relative flex min-w-0 flex-col ${bare ? "" : `rounded-[14px] border ${d.pad} shadow-[0_1px_2px_rgb(0_0_0/0.12)]`} ${edit ? "outline-1 outline-offset-2 outline-dashed outline-line-strong" : ""} ${drag === b.id ? "opacity-40" : ""} transition-[opacity,background-color,border-color] duration-200`}
+        className={`${SPAN[b.span]} relative flex min-w-0 flex-col ${bare ? "" : `rounded-[14px] border ${d.pad}`} ${edit ? "outline-1 outline-offset-2 outline-dashed outline-line-strong" : ""} ${drag === b.id ? "opacity-40" : ""} transition-[opacity,background-color,border-color] duration-200`}
         draggable={edit}
         onDragStart={edit ? (e) => { setDrag(b.id); e.dataTransfer.effectAllowed = "move"; } : undefined}
         onDragEnd={edit ? () => setDrag(null) : undefined}
@@ -129,12 +163,16 @@ export function HomeDashboard({ home, agent, model, layout: saved = HOME_DEFAULT
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 pb-6 pt-2">
-      <header className="flex flex-wrap items-start gap-3">
-        <span aria-hidden="true" className="logo-mark mt-1 inline-block size-6 shrink-0" />
-        <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-semibold tracking-[-0.01em]">{t("home.dash.title")}</h1>
-          <p className="mt-0.5 text-sm leading-relaxed text-mute">{t(home.say.key, home.say.params)}</p>
+      {/* the line takes the width; on a phone the buttons go under it */}
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-start">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <span aria-hidden="true" className="logo-mark mt-1 inline-block size-6 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <h1 className="text-xl font-semibold tracking-[-0.01em]">{t("home.dash.title")}</h1>
+            <p className="mt-0.5 text-sm leading-relaxed text-mute">{t(home.say.key, home.say.params)}</p>
+          </div>
         </div>
+        <div className="flex shrink-0 items-center gap-2 pl-9 sm:pl-0">
         {!stage && (
           <button type="button" aria-pressed={editing} onClick={() => setEditing((v) => !v)} className={`${editing ? btn.secondary : btn.ghost} rounded-full py-1.5`}>
             <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
@@ -146,9 +184,10 @@ export function HomeDashboard({ home, agent, model, layout: saved = HOME_DEFAULT
           <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
           {t("ws.new")}
         </Link>
+        </div>
       </header>
       {error && <p role="alert" className="text-sm text-bad">{error}</p>}
-      {edit && <EditPanel layout={layout} save={save} onChange={change} onReset={() => void reset()} onDone={() => setEditing(false)} />}
+      {edit && <EditPanel layout={layout} save={save} onChange={change} onReset={reset} onDone={() => setEditing(false)} />}
       {/* D-631: one column that may shrink below its titles on a phone; twelve from tablet width */}
       <div className={`grid grid-cols-[minmax(0,1fr)] md:grid-cols-12 ${d.gap}`}>
         {grid.blocks.map(block)}
@@ -176,19 +215,21 @@ function EditPanel({ layout, save, onChange, onReset, onDone }: { layout: HomeLa
   const t = useT();
   return (
     <section aria-label={t("home.edit.title")} data-home-edit="" className="flex flex-col gap-3 rounded-[14px] border border-accent/40 bg-accent-soft/60 p-3.5">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 className="text-sm font-semibold">{t("home.edit.title")}</h2>
         <p className="min-w-0 flex-1 text-xs text-mute">{t("home.edit.hint")}</p>
         <span role="status" className={`text-xs ${save === "failed" ? "text-bad" : "text-faint"}`}>{save === "saving" ? t("home.edit.saving") : save === "saved" ? t("home.edit.saved") : save === "failed" ? t("home.edit.failed") : ""}</span>
+        <button type="button" onClick={onReset} className={`${btn.ghost} rounded-full py-1 text-xs`}>{t("home.edit.reset")}</button>
+        <button type="button" onClick={onDone} className={`${btn.primary} rounded-full py-1 text-xs`}>{t("home.edit.done")}</button>
       </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-mute">{t("home.edit.preset")}</span>
           <div role="group" aria-label={t("home.edit.preset")} className="inline-flex rounded-full border border-line bg-panel p-0.5">
             {HOME_PRESETS.map((p) => <button key={p} type="button" aria-pressed={layout.preset === p} title={t(`home.preset.${p}.hint`)} onClick={() => onChange(homePreset(p))} className={seg(layout.preset === p)}>{t(`home.preset.${p}`)}</button>)}
-            {/* the person's own arrangement: shown, never picked (a preset is the way back); always there, so nothing moves */}
-            <span aria-current={layout.preset === "custom" ? "true" : undefined} className={`rounded-full px-2.5 py-1 text-xs font-medium ${layout.preset === "custom" ? "bg-raised text-ink" : "text-faint/60"}`}>{t("home.preset.custom")}</span>
           </div>
+          {/* the person's own arrangement is a label, not a choice (a layout is the way back); its place is kept, so nothing moves */}
+          <span className={`text-xs italic text-mute ${layout.preset === "custom" ? "" : "invisible"}`}>{t("home.preset.custom")}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-mute">{t("home.edit.density")}</span>
@@ -200,10 +241,9 @@ function EditPanel({ layout, save, onChange, onReset, onDone }: { layout: HomeLa
           <input type="checkbox" checked={layout.fold} onChange={(e) => onChange({ ...layout, preset: "custom", fold: e.target.checked })} className="size-3.5 accent-[var(--accent)]" />
           {t("home.edit.fold")}
         </label>
-        <span className="flex-1" />
-        <button type="button" onClick={onReset} className={`${btn.ghost} rounded-full py-1 text-xs`}>{t("home.edit.reset")}</button>
-        <button type="button" onClick={onDone} className={`${btn.primary} rounded-full py-1 text-xs`}>{t("home.edit.done")}</button>
       </div>
+      {/* what the chosen layout is, in words */}
+      <p className="text-xs text-mute">{layout.preset === "custom" ? t("home.preset.custom.hint") : t(`home.preset.${layout.preset}.hint`)}</p>
     </section>
   );
 }

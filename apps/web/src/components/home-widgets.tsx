@@ -36,13 +36,15 @@ export function Chevron() {
   return <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4 shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>;
 }
 
-function Row({ x, live, density }: { x: WsTask; live: boolean; density: HomeDensity }) {
+function Row({ x, live, density, t, same = 1 }: { x: WsTask; live: boolean; density: HomeDensity; t: T; /** D-827: rows this one stands for */ same?: number }) {
+  // a project's interview is named by its project, not by the first message of the conversation
+  const title = x.interview && x.projectName ? t("home.row.interview", { name: x.projectName }) : cleanTitle(x.text);
   return (
     <li>
       <Link href={x.href} className={`group flex items-center gap-3 rounded-[10px] px-2.5 ${DENSITY[density].row} transition hover:bg-raised`}>
         {live ? <span aria-hidden="true" className="relative flex size-2.5 shrink-0"><span className="absolute inset-0 animate-ping rounded-full bg-info opacity-40" /><span className="relative size-2.5 rounded-full bg-info" /></span> : <Hex tone={x.tone} className="size-2.5" />}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm text-ink">{cleanTitle(x.text)}</span>
+          <span className="flex min-w-0 items-center gap-2"><span className="truncate text-sm text-ink">{title}</span>{same > 1 && <span className="shrink-0 rounded-full bg-raised px-1.5 py-px text-[11px] tabular-nums text-mute">×{same}</span>}</span>
           <span className="block truncate text-xs text-mute">{x.projectName ? `${x.projectName} · ` : ""}{x.label} · {x.ago}</span>
         </span>
         <Chevron />
@@ -53,10 +55,12 @@ function Row({ x, live, density }: { x: WsTask; live: boolean; density: HomeDens
 
 // ——— the next step ———
 
-function StepGo({ c, item, state, primary }: { c: WidgetCtx; item: StepItem; state: InterviewState; primary: boolean }) {
-  const cls = `${primary ? btn.primary : btn.secondary} rounded-full ${primary ? "py-1.5" : "px-3 py-1 text-xs"}`;
-  if (state === "new" || !item.href) return <button type="button" disabled={c.busy} onClick={() => c.onMeet(item.repo)} className={cls}>{c.t("home.act.meet", { name: item.name })}</button>;
-  return <Link href={item.href} className={cls}>{c.t(STEP_GO[state], { name: item.name })}</Link>;
+/** the first project of a step is a button; the others of the same step are its names as links (not look-alike buttons) */
+function StepGo({ c, item, state, look }: { c: WidgetCtx; item: StepItem; state: InterviewState; look: "primary" | "secondary" | "link" }) {
+  const cls = look === "link" ? "text-xs text-mute underline decoration-line-strong underline-offset-2 transition hover:text-ink disabled:opacity-50" : `${look === "primary" ? btn.primary : btn.secondary} rounded-full ${look === "primary" ? "py-1.5" : "px-3 py-1 text-xs"}`;
+  const label = look === "link" ? item.name : state === "new" || !item.href ? c.t("home.act.meet", { name: item.name }) : c.t(STEP_GO[state], { name: item.name });
+  if (state === "new" || !item.href) return <button type="button" disabled={c.busy} onClick={() => c.onMeet(item.repo)} className={cls}>{label}</button>;
+  return <Link href={item.href} className={cls}>{label}</Link>;
 }
 
 const SHOWN_ITEMS = 4;
@@ -87,7 +91,9 @@ function StepLine({ c, s, hero }: { c: WidgetCtx; s: HomeStep; hero: boolean }) 
       return line(
         title(t(STEP_TITLE[s.state]), s.items.length > 1 ? t.n("home.step.projects", s.items.length) : null),
         <>
-          {s.items.slice(0, SHOWN_ITEMS).map((it, i) => <StepGo key={it.repo} c={c} item={it} state={s.state} primary={hero && i === 0} />)}
+          {s.items.slice(0, 1).map((it) => <StepGo key={it.repo} c={c} item={it} state={s.state} look={hero ? "primary" : "secondary"} />)}
+          {s.items.length > 1 && <span className="text-xs text-faint">{t("home.step.also")}</span>}
+          {s.items.slice(1, SHOWN_ITEMS).map((it) => <StepGo key={it.repo} c={c} item={it} state={s.state} look="link" />)}
           {more > 0 && <Link href="/harness" className="text-xs text-mute underline-offset-2 hover:text-ink hover:underline">+{more}</Link>}
         </>,
       );
@@ -149,7 +155,7 @@ export function PulseWidget({ c }: { c: WidgetCtx }) {
   const toMeet = home.stats.noBrief;
   return (
     <div data-stage="home-tiles" className={`grid grid-cols-2 ${c.span >= 8 ? "lg:grid-cols-4" : ""} ${d.gap}`}>
-      {tile({ n: counts.waiting, label: t("home.tile.waiting"), sub: parts.length > 0 ? parts.slice(0, 2).join(" · ") : t("home.tile.calm"), color: "var(--warn)", href: waiting[0]?.href ?? null, lead: true, bar: NEED_KINDS.map((k) => ({ color: NEED_COLOR[k], n: counts.need[k] })) })}
+      {tile({ n: counts.waiting, label: t("home.tile.waiting"), sub: parts.length > 0 ? parts.join(" · ") : t("home.tile.calm"), color: "var(--warn)", href: waiting[0]?.href ?? null, lead: true, bar: NEED_KINDS.map((k) => ({ color: NEED_COLOR[k], n: counts.need[k] })) })}
       {tile({ n: counts.running, label: t("home.tile.running"), sub: running[0] ? cleanTitle(running[0].text) : t("home.tile.runningNone"), color: "var(--info)", href: running[0]?.href ?? null })}
       {tile({ n: counts.done, label: t("home.tile.done"), sub: done[0] ? t("home.tile.doneLast", { title: cleanTitle(done[0].text) }) : t("home.tile.doneNone"), color: "var(--ok)", href: done[0]?.href ?? null })}
       {tile({ n: projects, label: t("home.tile.projects"), sub: toMeet > 0 ? t("home.tile.toMeet", { n: toMeet }) : t("home.tile.allBriefs"), color: toMeet > 0 ? "var(--warn)" : "var(--accent)", href: "/harness", bar: [{ color: "var(--accent)", n: projects - toMeet }, { color: "var(--warn)", n: toMeet }] })}
@@ -164,11 +170,12 @@ export function WaitingWidget({ c }: { c: WidgetCtx }) {
   const [kind, setKind] = useState<NeedKind | "all">("all");
   const { counts } = home.queue;
   const kinds = NEED_KINDS.filter((k) => counts.need[k] > 0);
-  const rows = DENSITY[c.density].rows + (c.span >= 12 ? 2 : 0);
+  const rows = DENSITY[c.density].rows;
   const list = kind === "all" ? home.queue.waiting : home.queue.waiting.filter((x) => needOf(x) === kind);
   const shown = list.slice(0, rows);
   const total = kind === "all" ? counts.waiting : counts.need[kind];
-  const more = total - shown.length;
+  // the folded rows are in the shown ones already
+  const more = total - shown.reduce((a, x) => a + (home.queue.same[x.id] ?? 1), 0);
   if (counts.waiting === 0) return <p className="px-1 text-sm text-mute">{t("home.queue.calm")}</p>;
   const chip = (id: NeedKind | "all", label: string, n: number, color: string) => (
     <button key={id} type="button" aria-pressed={kind === id} onClick={() => setKind(id)}
@@ -185,8 +192,8 @@ export function WaitingWidget({ c }: { c: WidgetCtx }) {
           {kinds.map((k) => chip(k, t(NEED_LABEL[k]), counts.need[k], NEED_COLOR[k]))}
         </div>
       )}
-      {shown.length > 0 ? <ul>{shown.map((x) => <Row key={x.id} x={x} live={false} density={c.density} />)}</ul> : <p className="px-1 text-sm text-mute">{t("home.need.none")}</p>}
-      {more > 0 && <Link href="/" className="px-2.5 pt-1 text-xs text-faint hover:text-ink">{t("home.queue.more", { n: more })}</Link>}
+      {shown.length > 0 ? <ul>{shown.map((x) => <Row key={x.id} x={x} live={false} density={c.density} t={t} same={home.queue.same[x.id] ?? 1} />)}</ul> : <p className="px-1 text-sm text-mute">{t("home.need.none")}</p>}
+      {more > 0 && <Link href="/" className="px-2.5 pt-1 text-xs text-mute underline decoration-line-strong underline-offset-2 hover:text-ink">{t("home.queue.more", { n: more })}</Link>}
     </div>
   );
 }
@@ -201,7 +208,7 @@ export function RunningWidget({ c }: { c: WidgetCtx }) {
       </p>
     );
   }
-  return <ul>{running.slice(0, DENSITY[c.density].rows).map((x) => <Row key={x.id} x={x} live density={c.density} />)}</ul>;
+  return <ul>{running.slice(0, DENSITY[c.density].rows).map((x) => <Row key={x.id} x={x} live density={c.density} t={c.t} />)}</ul>;
 }
 
 export function ProjectsWidget({ c }: { c: WidgetCtx }) {
@@ -243,7 +250,7 @@ export function ProjectsWidget({ c }: { c: WidgetCtx }) {
 export function DoneWidget({ c }: { c: WidgetCtx }) {
   const { done, counts } = c.home.queue;
   if (counts.done === 0) return <p className="px-1 text-sm text-mute">{c.t("home.done.none")}</p>;
-  return <ul>{done.slice(0, DENSITY[c.density].rows).map((x) => <Row key={x.id} x={x} live={false} density={c.density} />)}</ul>;
+  return <ul>{done.slice(0, DENSITY[c.density].rows).map((x) => <Row key={x.id} x={x} live={false} density={c.density} t={c.t} />)}</ul>;
 }
 
 export const WIDGET: Record<HomeWidgetId, (p: { c: WidgetCtx }) => React.ReactNode> = { next: NextWidget, pulse: PulseWidget, waiting: WaitingWidget, running: RunningWidget, projects: ProjectsWidget, done: DoneWidget };

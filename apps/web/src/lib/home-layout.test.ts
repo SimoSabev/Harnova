@@ -29,6 +29,9 @@ describe("Home's grid follows the state (D-827)", () => {
     expect(spans(homeGrid(l, state(), { editing: false })).at(-1)).toEqual(["projects", 12]);
     const fixed = setWidget(setWidget(HOME_DEFAULT, "done", { show: false }), "projects", { size: "s" });
     expect(spans(homeGrid(fixed, state(), { editing: false })).at(-1)).toEqual(["projects", 4]);
+    // the last auto block of the row grows, also when a fixed one stands after it
+    const mixed = setWidget(HOME_DEFAULT, "done", { size: "s" });
+    expect(spans(homeGrid(mixed, state(), { editing: false })).slice(-2)).toEqual([["projects", 8], ["done", 4]]);
     const sizes = setWidget(setWidget(HOME_DEFAULT, "waiting", { size: "m" }), "pulse", { size: "l" });
     expect(spans(homeGrid(sizes, state(), { editing: false })).slice(1, 3)).toEqual([["pulse", 12], ["waiting", 6]]);
   });
