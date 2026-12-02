@@ -1,10 +1,11 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Brief, ChatLive, ChatTurn } from "@mandat/contract";
-import { ORACLE_NOTE_MAX } from "@mandat/contract";
+import { ORACLE_NOTE_MAX, ProjectSetupView } from "@mandat/contract";
 import { useT } from "../i18n/client";
 import { pathOf } from "../lib/task-path";
 import { answeringLine, stopOf } from "../lib/chat";
+import { setupMode } from "../lib/project-setup";
 import { cleanTitle } from "../lib/task-groups";
 import { TaskPath } from "./task-path";
 import { OracleGrid, OracleTitles, adviceNote } from "./oracle-grid";
@@ -17,6 +18,7 @@ import { JobCard } from "./job-card";
 import { postJson } from "../lib/client/api";
 import { Markdown } from "./markdown";
 import { btn, input } from "./ui";
+import { useNeedsCode } from "./second-factor";
 
 // D-531 (E10a phase 1): the conversation of "Ask first" in the task box. The turns come from the server's feed (SSE) while
 // the worker answers; the model can ask, look in memory and propose a brief — the work starts only from "Start work".
@@ -263,14 +265,42 @@ function OracleCard({ oracle, criteria, t, a }: { oracle: OracleView | null; cri
   );
 }
 
-/** D-557: the brief of the whole project the model proposed; an approver approves it by its hash */
+/** D-557: the brief of the whole project the model proposed; an approver approves it by its hash. D-826: an owner approves
+ * the brief, the project's rules and its agent profile in one step (each by the hash shown, one second factor) */
 function ProjectCard({ turn, t, a }: { turn: Extract<ChatTurn, { kind: "project" }>; t: T; a: SpecActions }) {
-  const [state, setState] = useState<"idle" | "busy" | "done" | "error">(a.row.project_approved ? "done" : "idle");
+  const [state, setState] = useState<"idle" | "busy" | "done" | "all" | "error">(a.row.project_approved ? "done" : "idle");
+  const [why, setWhy] = useState("");
+  const [setup, setSetup] = useState<ProjectSetupView | null>(null);
+  const [code, setCode] = useState("");
+  const needsCode = useNeedsCode();
   const b = turn.brief;
   const list = (xs: readonly string[]) => (xs.length > 0 ? xs.join(" · ") : "—");
+  const open = turn.ready && state !== "done" && state !== "all" && a.canApprove;
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    void fetch(`/api/conversations/${a.row.id}/setup`, { credentials: "same-origin", cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: unknown) => {
+        const v = ProjectSetupView.safeParse(j);
+        if (live) setSetup(v.success ? v.data : null);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [open, a.row.id, turn.hash]);
+  const mode = setupMode(setup);
   const approve = async () => {
     setState("busy");
+    if (mode === "all" && setup?.proposal && setup.profile) {
+      const r = await postJson(`/api/conversations/${a.row.id}/approve-setup`, { brief_hash: turn.hash, proposal_id: setup.proposal.id, yaml_sha256: setup.proposal.yaml_sha256, profile_id: setup.profile.id, profile_hash: setup.profile.profile_hash, ...(needsCode ? { code } : {}) });
+      if (r.status === 200) return setState("all");
+      setWhy(typeof r.body.error === "string" ? r.body.error : String(r.status));
+      return setState("error");
+    }
     const r = await postJson(`/api/conversations/${a.row.id}/approve-project`, { brief_hash: turn.hash });
+    setWhy("");
     setState(r.status === 200 ? "done" : "error");
   };
   const rows: [Key, string, string][] = [
@@ -299,10 +329,23 @@ function ProjectCard({ turn, t, a }: { turn: Extract<ChatTurn, { kind: "project"
       </ul>
       {!turn.ready && <p className="mt-2 text-warn">{t("project.brief.missing", { what: turn.missing.join(", ") })}</p>}
       {turn.ready && state === "done" && <p className="mt-2 font-medium text-ok">{t("project.brief.approved")}</p>}
-      {turn.ready && state !== "done" && a.canApprove && (
-        <div className="mt-2 flex items-center gap-3">
-          <button type="button" className={btn.primary} disabled={state === "busy" || a.busy} onClick={() => void approve()}>{t("project.brief.approve")}</button>
-          {state === "error" && <span role="alert" className="text-bad">{t("project.brief.failed")}</span>}
+      {turn.ready && state === "all" && <p className="mt-2 font-medium text-ok">{t("project.setup.approved")}</p>}
+      {open && mode === "all" && setup?.proposal && setup.profile && (
+        <div data-setup="" className="mt-3 flex flex-col gap-2 border-t border-line pt-3">
+          <p>{t("project.setup.lead")}</p>
+          {setup.proposal.needs_human.length > 0 && <p className="text-warn">{t("project.setup.check", { what: setup.proposal.needs_human.join("; ") })}</p>}
+          <details>
+            <summary className="cursor-pointer text-mute">{t("project.setup.rules")}</summary>
+            <pre className="mt-2 max-h-64 overflow-auto rounded-[10px] border border-line bg-canvas p-3 font-mono text-xs">{setup.proposal.yaml}</pre>
+          </details>
+          <p className="text-mute">{t("project.setup.profile", { v: setup.profile.version })}</p>
+          {needsCode && <input className={input} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} aria-label={t("harness.code")} placeholder={t("harness.code")} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />}
+        </div>
+      )}
+      {open && (
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <button type="button" className={btn.primary} disabled={state === "busy" || a.busy || (mode === "all" && needsCode && code.length !== 6)} onClick={() => void approve()}>{t(mode === "all" ? "project.setup.approve" : "project.brief.approve")}</button>
+          {state === "error" && <span role="alert" className="text-bad">{why ? t("project.setup.failed", { why }) : t("project.brief.failed")}</span>}
         </div>
       )}
     </section>
