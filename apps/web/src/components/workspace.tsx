@@ -401,7 +401,7 @@ export function NewTask({ agents, preferredModel = null, projects: given, canAct
             ) : agents[0] ? (
               <span className="px-1.5 text-xs text-mute">{nameOf(agents[0])}</span>
             ) : (
-              <Link href="/welcome" className="px-1.5 text-xs text-accent-text underline-offset-4 hover:underline">{t("ws.signIn")}</Link>
+              <Link href="/welcome" className="px-1.5 text-xs text-accent-text underline-offset-4 hover:underline presenting:hidden">{t("ws.signIn")}</Link>
             )}
             {current && current.models.length > 1 && (
               <Select size="sm" mono aria-label={t("ws.model")} value={model ?? ""} onChange={setModel} options={current.models.map((m) => ({ value: m, label: m }))} />

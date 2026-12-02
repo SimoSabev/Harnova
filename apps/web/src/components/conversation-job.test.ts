@@ -72,6 +72,8 @@ describe("the job in the thread (D-535)", () => {
     ] as unknown as Chat["turns"];
     const html = await render({ turns });
     expect(html).toContain("chat.tool.selfFixed");
+    // D-846: a room does not see the model's own retries
+    expect(html).toContain('<p class="text-xs text-faint presenting:hidden">chat.tool.selfFixed</p>');
     expect(html).not.toContain("Too big");
     expect(html).toContain("chat.tool.refused(outside the project)");
   });

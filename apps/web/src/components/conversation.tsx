@@ -94,7 +94,7 @@ type SpecTurn = Extract<ChatTurn, { kind: "spec" }>;
 function ToolLine({ turn, t }: { turn: ToolTurn; t: T }) {
   // D-710: the model's own malformed call goes back to the model (D-590), which fixes it; the person sees a quiet line,
   // not the validator's words ("Too big: expected string to have <=40 characters")
-  if (!turn.ok && turn.target === "call") return <p className="text-xs text-faint">{t("chat.tool.selfFixed")}</p>;
+  if (!turn.ok && turn.target === "call") return <p className="text-xs text-faint presenting:hidden">{t("chat.tool.selfFixed")}</p>;
   return (
     <p className="text-xs text-mute">
       {t(`chat.tool.${turn.tool}` as Key, { target: turn.target })}
