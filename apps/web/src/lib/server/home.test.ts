@@ -35,7 +35,10 @@ describe("the projects of Home with their newest interview (D-827)", () => {
     await conv("c_home_new", "idle", "2026-12-02T08:00:00Z");
     await conv("c_home_task", "running", "2026-12-02T09:00:00Z", "task");
     const p = (await homeProjects(db, DEMO_ORG_ID)).find((x) => x.id === DEMO_REPO_ID);
-    expect(p?.interview).toEqual({ id: "c_home_new", status: "idle", phase: "conversation" });
+    expect(p?.interview).toEqual({ id: "c_home_new", status: "idle", phase: "conversation", ended: false });
+    // past its time it is ended, though the worker has not written "expired" yet
+    await db.query("update public.conversations set expires_at = now() - interval '1 minute' where id = 'c_home_new'");
+    expect((await homeProjects(db, DEMO_ORG_ID)).find((x) => x.id === DEMO_REPO_ID)?.interview?.ended).toBe(true);
   });
   it("the list marks a project interview, so Home can count and fold them", async () => {
     const rows = await workspaceList(db, U.owner, DEMO_ORG_ID, translator("en"));

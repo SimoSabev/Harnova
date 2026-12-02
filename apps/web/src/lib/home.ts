@@ -1,6 +1,6 @@
 import type { Key, Params } from "../i18n/t";
 import type { Tone } from "./status";
-import { groupTasks } from "./task-groups";
+import { cleanTitle, groupTasks } from "./task-groups";
 
 // D-600: the start is one conversation with Harnova, pure: the numbers on top and the first message with steps as
 // answers. A project without an approved brief comes first (no task starts on it before its interview), then what
@@ -8,7 +8,7 @@ import { groupTasks } from "./task-groups";
 // D-827 (Simo 2.12.2026): a project's step follows its newest interview — open it, retry it, wait while Harnova reads,
 // and only without one start it (Home used to offer "Get to know" again and again, one more interview per click). The
 // same step across projects is one line that names all of them.
-export interface HomeInterview { id: string; status: string; phase: string }
+export interface HomeInterview { id: string; status: string; phase: string; /** past its expires_at (the worker writes "expired" only on the next turn) */ ended?: boolean }
 export interface HomeProject { id: string; name: string; brief: boolean; /** D-827: the project's newest interview */ interview?: HomeInterview | null }
 export type InterviewState = "open" | "failed" | "new" | "running";
 export interface StepItem { repo: string; name: string; /** the interview to open; null: start one */ href: string | null }
@@ -23,7 +23,10 @@ export interface HomeBrief { stats: { waiting: number; running: number; projects
 export function interviewState(i: HomeInterview | null | undefined): InterviewState {
   if (!i || i.status === "expired" || i.status === "budget") return "new";
   if (i.status === "queued" || i.status === "running") return "running";
-  if (i.status === "failed" || i.status === "overloaded") return "failed";
+  // a spent subscription stopped it: try again (with another account or after the reset); a retry renews its time
+  if (i.status === "failed" || i.status === "overloaded" || i.status === "limit") return "failed";
+  // an idle one past its time cannot go on (the next message only marks it expired), though its status says idle
+  if (i.ended) return "new";
   return "open";
 }
 
@@ -62,8 +65,8 @@ export const QUEUE_RUNNING = 8;
 export const QUEUE_DONE = 8;
 export type NeedKind = "review" | "failed" | "interview" | "reply";
 export const NEED_KINDS: readonly NeedKind[] = ["review", "failed", "interview", "reply"];
-export interface HomeQueue<T> { counts: { waiting: number; running: number; done: number; need: Record<NeedKind, number> }; waiting: T[]; running: T[]; done: T[] }
-type Row = { tone: Tone; review?: boolean; interview?: boolean; project?: string | null };
+export interface HomeQueue<T> { counts: { waiting: number; running: number; done: number; need: Record<NeedKind, number> }; waiting: T[]; running: T[]; done: T[]; /** D-827: how many waiting rows a shown row stands for (only when more than one) */ same: Record<string, number> }
+type Row = { id: string; tone: Tone; text?: string; review?: boolean; interview?: boolean; project?: string | null };
 
 export function needOf(x: Row): NeedKind {
   if (x.review) return "review";
@@ -79,12 +82,18 @@ export function homeQueue<T extends Row>(tasks: readonly T[]): HomeQueue<T> {
   const done = g.done ?? [];
   const need: Record<NeedKind, number> = { review: 0, failed: 0, interview: 0, reply: 0 };
   for (const x of waiting) need[needOf(x)] += 1;
-  const seen = new Set<string>();
+  // one row per project interview and per title within a project (the newest stands for the rest, with their number)
+  const first = new Map<string, T>();
+  const same: Record<string, number> = {};
   const rows = waiting.filter((x) => {
-    if (!x.interview || !x.project) return true;
-    if (seen.has(x.project)) return false;
-    seen.add(x.project);
+    const key = x.interview && x.project ? `i:${x.project}` : x.text !== undefined ? `t:${x.project ?? ""}:${needOf(x)}:${cleanTitle(x.text).toLowerCase()}` : `id:${x.id}`;
+    const at = first.get(key);
+    if (at) {
+      same[at.id] = (same[at.id] ?? 1) + 1;
+      return false;
+    }
+    first.set(key, x);
     return true;
   });
-  return { counts: { waiting: waiting.length, running: running.length, done: done.length, need }, waiting: rows.slice(0, QUEUE_WAITING), running: running.slice(0, QUEUE_RUNNING), done: done.slice(0, QUEUE_DONE) };
+  return { counts: { waiting: waiting.length, running: running.length, done: done.length, need }, waiting: rows.slice(0, QUEUE_WAITING), running: running.slice(0, QUEUE_RUNNING), done: done.slice(0, QUEUE_DONE), same };
 }

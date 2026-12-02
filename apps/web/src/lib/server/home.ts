@@ -9,14 +9,14 @@ import type { Db } from "./sql";
 
 /** the org's projects (oldest first), whether the brief is approved and the newest project interview */
 export async function homeProjects(db: Db, org: string): Promise<HomeProject[]> {
-  const rows = (await asService(db, (sql) => sql.query<{ id: string; name: string; brief: boolean; conv: string | null; status: string | null; phase: string | null }>(
-    `select r.id::text as id, r.full_name as name, (r.brief_hash is not null and r.brief_approved_at is not null) as brief, c.id as conv, c.status, c.phase
+  const rows = (await asService(db, (sql) => sql.query<{ id: string; name: string; brief: boolean; conv: string | null; status: string | null; phase: string | null; ended: boolean | null }>(
+    `select r.id::text as id, r.full_name as name, (r.brief_hash is not null and r.brief_approved_at is not null) as brief, c.id as conv, c.status, c.phase, c.ended
        from public.repos r
-       left join lateral (select x.id, x.status, x.phase from public.conversations x where x.repo_id = r.id and x.org_id = r.org_id and x.purpose = 'project' order by x.updated_at desc limit 1) c on true
+       left join lateral (select x.id, x.status, x.phase, x.expires_at < now() as ended from public.conversations x where x.repo_id = r.id and x.org_id = r.org_id and x.purpose = 'project' order by x.updated_at desc limit 1) c on true
       where r.org_id = $1::uuid order by r.created_at`,
     [org],
   ))).rows;
-  return rows.map((r) => ({ id: r.id, name: r.name, brief: r.brief, interview: r.conv ? { id: r.conv, status: r.status ?? "idle", phase: r.phase ?? "conversation" } : null }));
+  return rows.map((r) => ({ id: r.id, name: r.name, brief: r.brief, interview: r.conv ? { id: r.conv, status: r.status ?? "idle", phase: r.phase ?? "conversation", ended: r.ended === true } : null }));
 }
 
 /** the person's layout (their own row, through RLS); without one, or one that no longer passes, the default */

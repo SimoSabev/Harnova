@@ -33,7 +33,12 @@ describe("the step follows the project's own interview (D-827)", () => {
   it("the state of the newest interview", () => {
     expect(interviewState(null)).toBe("new");
     expect(interviewState({ id: "c_1", status: "idle", phase: "conversation" })).toBe("open");
-    expect(interviewState({ id: "c_1", status: "limit", phase: "conversation" })).toBe("open");
+    expect(interviewState({ id: "c_1", status: "limit", phase: "conversation" })).toBe("failed");
+    // idle past its expiry: the worker marks it expired only on the next turn, so it is already a new interview
+    expect(interviewState({ id: "c_1", status: "idle", phase: "conversation", ended: true })).toBe("new");
+    expect(interviewState({ id: "c_1", status: "running", phase: "conversation", ended: true })).toBe("running");
+    // a retry renews a failed one, so it is still retried
+    expect(interviewState({ id: "c_1", status: "failed", phase: "conversation", ended: true })).toBe("failed");
     expect(interviewState({ id: "c_1", status: "failed", phase: "conversation" })).toBe("failed");
     expect(interviewState({ id: "c_1", status: "overloaded", phase: "conversation" })).toBe("failed");
     expect(interviewState({ id: "c_1", status: "queued", phase: "conversation" })).toBe("running");
@@ -83,7 +88,7 @@ describe("a job ready for review comes first (D-709)", () => {
 // person first and what runs now. D-827: what waits is counted by what the person does with it (review, retry, an
 // interview, a reply), and what is done is listed too.
 describe("homeQueue (D-619, D-827)", () => {
-  const row = (id: string, tone: "amber" | "red" | "blue" | "green" | "gray", extra: { review?: boolean; interview?: boolean; project?: string | null } = {}) => ({ id, href: `/?task=${id}`, text: id, tone, label: tone, ago: "1m", project: null, ...extra });
+  const row = (id: string, tone: "amber" | "red" | "blue" | "green" | "gray", extra: { review?: boolean; interview?: boolean; project?: string | null; text?: string } = {}) => ({ id, href: `/?task=${id}`, text: id, tone, label: tone, ago: "1m", project: null as string | null, ...extra });
   it("counts the list's own groups and keeps rows of what waits, runs and is done, in the list's order", () => {
     const q = homeQueue([row("a", "red"), row("b", "blue"), row("c", "amber"), row("d", "green"), row("e", "amber", { review: true }), row("f", "amber", { interview: true, project: "p1" }), row("g", "amber"), row("h", "gray")]);
     expect(q.counts).toEqual({ waiting: 5, running: 1, done: 2, need: { review: 1, failed: 1, interview: 1, reply: 2 } });
@@ -95,9 +100,21 @@ describe("homeQueue (D-619, D-827)", () => {
     const q = homeQueue([row("new", "amber", { interview: true, project: "p1" }), row("old", "amber", { interview: true, project: "p1" }), row("other", "red", { interview: true, project: "p2" })]);
     expect(q.waiting.map((x) => x.id)).toEqual(["new", "other"]);
     expect(q.counts.waiting).toBe(3);
+    expect(q.same).toEqual({ new: 2 });
+  });
+  it("the same title in the same project, waiting for the same thing, is one row with its number", () => {
+    const q = homeQueue([
+      row("a1", "amber", { project: "p1", text: "Goal: Prices in euro and lev" }), row("b", "amber", { project: "p1", text: "Other" }),
+      row("a2", "amber", { project: "p1", text: "prices in euro and lev" }), row("a3", "red", { project: "p1", text: "Prices in euro and lev" }),
+      row("a4", "amber", { project: "p2", text: "Prices in euro and lev" }),
+    ]);
+    // a failed one is another thing to do; another project is another row
+    expect(q.waiting.map((x) => x.id)).toEqual(["a1", "b", "a3", "a4"]);
+    expect(q.same).toEqual({ a1: 2 });
+    expect(q.counts.waiting).toBe(5);
   });
   it("an empty list is an empty dashboard", () => {
-    expect(homeQueue([])).toEqual({ counts: { waiting: 0, running: 0, done: 0, need: { review: 0, failed: 0, interview: 0, reply: 0 } }, waiting: [], running: [], done: [] });
+    expect(homeQueue([])).toEqual({ counts: { waiting: 0, running: 0, done: 0, need: { review: 0, failed: 0, interview: 0, reply: 0 } }, waiting: [], running: [], done: [], same: {} });
   });
   it("what the person does with a row", () => {
     expect(needOf({ tone: "amber", review: true })).toBe("review");
