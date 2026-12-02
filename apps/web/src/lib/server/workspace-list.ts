@@ -42,7 +42,8 @@ export async function workspaceList(d: Db, uid: string, org: string, t: T, now: 
   // D-784: each conversation says its real state; only one being answered counts as running
   const convRows = openConversationsToList(convs, shown).map((v) => {
     const st = conversationState(v.purpose, v.status);
-    return { id: v.id, href: `/?chat=${v.id}`, text: v.text || t("task.conv.untitled"), tone: st.tone, label: t(st.key), ago: ago(v.updated_at, now, t.lang), ...project(v.repo), at: v.updated_at };
+    // D-827: a project's interview is marked, so Home counts it apart and folds a project's older ones
+    return { id: v.id, href: `/?chat=${v.id}`, text: v.text || t("task.conv.untitled"), tone: st.tone, label: t(st.key), ago: ago(v.updated_at, now, t.lang), ...project(v.repo), ...(v.purpose === "project" ? { interview: true } : {}), at: v.updated_at };
   });
   return mergeByTime(sessions, convRows).slice(0, 100).map(({ at: _at, conversation: _c, ...rest }: WsTask & { at: string; conversation?: string }) => rest);
 }
