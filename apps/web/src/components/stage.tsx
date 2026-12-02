@@ -71,6 +71,8 @@ const SCROLL_WAIT_MS = 1500;
 const IDLE_WAIT_MS = 20_000;
 /** D-835: the interview's first question, if it comes in about 8 s from the send; after her line, at most this much quiet */
 const QUESTION_WAIT_MS = 8000;
+/** D-843: "Approve anyway" next to a held "Approve and start" (C's marker, else the button right before it) */
+const ANYWAY = "oracle-anyway|css:button:has(+ button[data-stage='oracle-start']:disabled)";
 const QUESTION_TAIL_MS = 2500;
 /** D-835: Simo tells her the task: the microphone is open this long for it; a second breath may follow */
 const ASK_WAIT_MS = 9000;
@@ -83,8 +85,8 @@ const LAUNCH_WAIT_MS = 10_000;
 const PERSON_START_WAIT_MS = 2000;
 /** D-838: the browser's voice hears nothing — the stage goes on after its greeting */
 const BROWSER_REPLY_MS = 1500;
-const AUTO_START_WAIT_MS = 20_000;
-const START_WAIT_MS = 60_000;
+/** after the stage's own press, a moment for the job to show — then on (never a long silence) */
+const AUTO_START_WAIT_MS = 3000;
 const TYPE_PROMPT_MS = 1800;
 const ACTIVITY_EVERY_MS = 4000;
 const ACTIVITY_QUIET_MS = 1500;
@@ -152,7 +154,7 @@ async function readProof(id: string, kind: StageProofKind): Promise<ProofView | 
   const task = tid && TID.test(tid)
     ? await fetch(`/api/tasks/${tid}`, { credentials: "same-origin", cache: "no-store" }).then((r) => (r.ok ? (r.json() as Promise<{ task?: ProofTask }>) : null)).then((x) => x?.task ?? null).catch(() => null)
     : null;
-  const pj: ProofJob = { units: job.units, gates: job.gates, seal: job.seal ? { verdict: job.seal.verdict } : null };
+  const pj: ProofJob = { units: job.units, gates: job.gates, seal: job.seal ? { verdict: job.seal.verdict, policy: job.seal.policy } : null };
   return proofView(kind, pj, task ? { last_result: task.last_result ?? null, reasons: Array.isArray(task.reasons) ? task.reasons : [], decided_at: task.decided_at ?? null } : null);
 }
 /** after: the turns after this seq (999999: none; -1: all of them) */
@@ -936,9 +938,19 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         }
         // D-835: Simo starts it; if he does not in about 10 s, the stage presses (said as such) — only when allowed.
         // His own press is a trusted click on the button (the stage's own press is not)
+        // D-843: when the second reader's note holds "Approve and start", the way on is "Approve anyway" — a person's
+        // call over that note: the outline moves to it, and only Simo presses it (the stage never does)
+        const own = target(focusName ?? "oracle-start");
+        const held = own instanceof HTMLButtonElement && own.disabled;
+        const startName = held ? ANYWAY : (focusName ?? "oracle-start");
+        if (held) {
+          const a = await focus(c, ANYWAY);
+          if (a) aimCamera(a);
+          shown("start:held");
+        }
         let byHand = false;
         const onClick = (e: MouseEvent) => {
-          const b = target(focusName ?? "oracle-start");
+          const b = target(startName);
           if (e.isTrusted && b && e.target instanceof Node && b.contains(e.target)) byHand = true;
         };
         document.addEventListener("click", onClick, true);
@@ -949,19 +961,23 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
           if (log) log.byPerson += 1;
           ok = (await waitFor(c, started, PERSON_START_WAIT_MS, 500)) || ok;
         }
-        if (!ok && st.autoStart && !c.aborted) {
+        if (!ok && st.autoStart && !held && !c.aborted) {
           await speak(TOUR_LAUNCH_BY_STAGE);
           if ((await press(focusName ?? "oracle-start")) && log) log.approved += 1;
           ok = await waitFor(c, started, AUTO_START_WAIT_MS, 1000);
-        } else if (!ok) ok = await waitFor(c, started, START_WAIT_MS, 1500);
-        startClock();
-        // the badge says LIVE only once the job really runs (never from a press alone)
+        }
+        // otherwise on after the 10 s: the proof fills the time; Simo may still press it (the back step says which)
+        // the clock and the badge LIVE only once the job really runs (never from a press alone)
         const running = ok && (await started());
+        if (running) startClock();
+        else shown("start:none");
         badgeFor(running ? "live" : "prepared", running ? null : preparedAt);
         continue;
       }
       if (step.action === "back") {
         const sealed = live !== null && jobSealed(live);
+        // started late (by Simo, while the proof was on): the clock from now
+        if (live !== null && jobStarted(live) && !sealed) startClock();
         if (sealed) {
           // the verdict lands in a moment of quiet; the agent's clock stops
           stopClock();

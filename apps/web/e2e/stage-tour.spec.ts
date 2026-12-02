@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { TOUR_BIG_WORDS, TOUR_TEST_TASK, TOUR_TYPED } from "@mandat/contract";
+import { TOUR_BIG_WORDS, TOUR_STEPS, TOUR_TEST_TASK, TOUR_TYPED, tourLine } from "@mandat/contract";
 import { E2E_DB } from "../playwright.config";
 import { stageProofs, stageTemplate } from "./stage-fixture";
 
@@ -48,7 +48,8 @@ async function arm(page: Page, settings: Record<string, unknown>) {
   const panel = page.getByRole("region", { name: "Stage" });
   // prepared and checked: a live task that nothing has started
   await expect(panel.getByText("Ready.")).toBeVisible({ timeout: 20_000 });
-  await expect(panel.getByLabel(/^Live task/)).toHaveValue(/^c_stage[a-z0-9]+$/);
+  // the seeded one, or (after the first test started it) Prepare's fresh copy of the template (D-816)
+  await expect(panel.getByLabel(/^Live task/)).toHaveValue(/^c_[a-z0-9]+$/);
   await panel.getByRole("button", { name: "Arm", exact: true }).click();
   await expect(page.getByRole("button", { name: "Wake Nova now" })).toBeVisible();
   await panel.getByRole("button", { name: "Close" }).click();
@@ -189,14 +190,18 @@ test("a quiet Simo: T types the task; without autoStart the stage never presses;
     }
     return l?.fake.lines.some((x) => x.text === "Симо, пусни го." && x.end !== null) ?? false;
   }, { timeout: 280_000, intervals: [300] }).toBe(true);
-  // nobody presses for 12 s: the stage does not either (no autoStart)
-  await page.waitForTimeout(12_000);
+  // nobody presses: the stage does not either (no autoStart); after ~10 s the tour goes on and says it honestly (D-843)
+  const notStarted = "Нашата задача още не е пусната. Ще я пуснем след въпросите.";
+  await expect.poll(async () => (await readLog(page))?.fake.lines.some((x) => x.text === notStarted) ?? false, { timeout: 40_000, intervals: [300] }).toBe(true);
   const l = (await readLog(page)) as Log;
   expect(l.shows).toContain("task:typed");
   expect(l.fake.lines.map((x) => x.text)).toContain(TOUR_TYPED);
   expect(l.approved).toBe(0);
   expect(l.byPerson).toBe(0);
-  await expect(page.locator("[data-stage-spot][data-visible='true']")).toHaveCount(1);
+  // no job: no clock, no "the agent started" line, the badge never LIVE on the live task
+  expect(l.shows).toContain("start:none");
+  expect(l.shows).not.toContain("clock");
+  expect(l.fake.lines.map((x) => x.text)).not.toContain(tourLine(TOUR_STEPS.find((x) => x.id === "working")!, { task: "", project: "", live: { criteria: 0, tests: 0, job: null }, done: { criteria: 0, tests: 0, job: null } }));
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-stage-spot]")).toHaveCount(0, { timeout: 1000 });
   await expect(page.locator("[data-stage-card], [data-stage-cursor], [data-stage-clock], [data-stage-kicker], [data-stage-proof], [data-stage-badge]")).toHaveCount(0);
