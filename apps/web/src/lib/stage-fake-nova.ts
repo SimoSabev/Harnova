@@ -128,13 +128,14 @@ export function fakeNova(h: FakeHooks, o: { scale: number; caption(text: string)
 
 /** D-820: what the e2e reads after a run of the fake Nova — her lines and the stage's steps; null otherwise */
 /** D-821: shows — what the show put on the screen (hook, slate, kicker:<word>, cursor, click, zoom, clock), in order */
-export interface StageTestLog { fake: FakeLog; steps: { id: string; path: string; mark: string | null; at: number }[]; approved: number; done: boolean; shows: string[] }
+/** D-835: wokeAt — the wake; spokenEnd — the end of her last line (the hand-over); byPerson — Simo started the agent */
+export interface StageTestLog { fake: FakeLog; steps: { id: string; path: string; mark: string | null; at: number }[]; approved: number; byPerson: number; done: boolean; shows: string[]; wokeAt: number; spokenEnd: number }
 export function stageTestLog(): StageTestLog | null {
   if (typeof window === "undefined") return null;
   return (window as unknown as { __harnovaStage?: StageTestLog }).__harnovaStage ?? null;
 }
 export function setStageTestLog(fake: FakeLog): StageTestLog {
-  const log: StageTestLog = { fake, steps: [], approved: 0, done: false, shows: [] };
+  const log: StageTestLog = { fake, steps: [], approved: 0, byPerson: 0, done: false, shows: [], wokeAt: 0, spokenEnd: 0 };
   (window as unknown as { __harnovaStage?: StageTestLog }).__harnovaStage = log;
   return log;
 }
