@@ -70,3 +70,26 @@ export function projectBriefText(b: ProjectBrief): string {
 /** POST /api/conversations/:id/approve-project: a person approves the brief with this hash */
 export const ProjectApproveBody = z.object({ brief_hash: z.string().regex(/^sha256:[0-9a-f]{64}$/) }).strict();
 export type ProjectApproveBody = z.infer<typeof ProjectApproveBody>;
+
+// D-826 (Simo 2.12.2026): one approval from the chat — the brief, the project's rules (.mandat.yml) and its agent profile,
+// each named by the hash the person saw; one second factor (TOTP, or presence on this computer, D-368)
+const HASH = z.string().regex(/^sha256:[0-9a-f]{64}$/);
+/** POST /api/conversations/:id/approve-setup */
+export const ProjectSetupApproveBody = z.object({
+  brief_hash: HASH,
+  proposal_id: z.string().uuid(),
+  yaml_sha256: HASH,
+  profile_id: z.string().uuid(),
+  profile_hash: HASH,
+  factor_id: z.string().max(100).optional(),
+  code: z.string().regex(/^\d{6}$/).optional(),
+}).strict();
+export type ProjectSetupApproveBody = z.infer<typeof ProjectSetupApproveBody>;
+/** GET /api/conversations/:id/setup: what the one approval approves with the brief (null: the project is still being read) */
+export const ProjectSetupView = z.object({
+  /** the viewer may approve the rules and the profile (approve.rules on the project) */
+  can: z.boolean(),
+  proposal: z.object({ id: z.string().uuid(), yaml: z.string(), yaml_sha256: HASH, needs_human: z.array(z.string()), warnings: z.array(z.string()), blocked: z.array(z.string()) }).nullable(),
+  profile: z.object({ id: z.string().uuid(), version: z.number().int().min(1), profile_hash: HASH }).nullable(),
+}).strict();
+export type ProjectSetupView = z.infer<typeof ProjectSetupView>;

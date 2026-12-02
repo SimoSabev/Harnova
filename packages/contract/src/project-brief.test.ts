@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ChatMessageBody, ChatToolCall, ChatTurn, PROJECT_BRIEF_TEXT_MAX, ProjectApproveBody, ProjectBrief, projectBriefHash, projectBriefMissing, projectBriefText } from "./index.js";
+import { ChatMessageBody, ChatToolCall, ChatTurn, PROJECT_BRIEF_TEXT_MAX, ProjectApproveBody, ProjectBrief, ProjectSetupApproveBody, ProjectSetupView, projectBriefHash, projectBriefMissing, projectBriefText } from "./index.js";
 
 // D-557: the interview of a whole project when it is added. The model reads the project and asks, then proposes a
 // project brief; a person approves it; later task conversations start from it.
@@ -41,6 +41,26 @@ describe("the project brief (D-557)", () => {
     expect(ChatMessageBody.safeParse({ text: "Get to know the project", agent: "claude", repo: "00000000-0000-4000-8000-000000000001", purpose: "project" }).success).toBe(true);
     expect(ChatMessageBody.safeParse({ text: "x", agent: "claude", purpose: "other" }).success).toBe(false);
     expect(ProjectApproveBody.safeParse({ brief_hash: `sha256:${"a".repeat(64)}` }).success).toBe(true);
+  });
+});
+
+// D-826 (Simo 2.12.2026: "an easier way, without the double work, from the chat"): one approval in the interview — the
+// brief, the project's rules and its agent profile, each bound by the hash the person saw; one second factor (or presence)
+describe("one approval from the chat (D-826)", () => {
+  const h = (c: string) => `sha256:${c.repeat(64)}`;
+  const id = "00000000-0000-4000-8000-000000000001";
+  it("the body names each thing by the hash that was shown; a code only where one is needed", () => {
+    const body = { brief_hash: h("a"), proposal_id: id, yaml_sha256: h("b"), profile_id: id, profile_hash: h("c") };
+    expect(ProjectSetupApproveBody.safeParse(body).success).toBe(true);
+    expect(ProjectSetupApproveBody.safeParse({ ...body, code: "123456" }).success).toBe(true);
+    expect(ProjectSetupApproveBody.safeParse({ ...body, code: "12345" }).success).toBe(false);
+    expect(ProjectSetupApproveBody.safeParse({ ...body, yaml_sha256: undefined }).success).toBe(false);
+    expect(ProjectSetupApproveBody.safeParse({ ...body, extra: 1 }).success).toBe(false);
+  });
+  it("the view: the rules and the profile to approve with the brief, or null while the project is still being read", () => {
+    const v = { can: true, proposal: { id, yaml: "version: 2", yaml_sha256: h("b"), needs_human: ["node"], warnings: [], blocked: [] }, profile: { id, version: 2, profile_hash: h("c") } };
+    expect(ProjectSetupView.safeParse(v).success).toBe(true);
+    expect(ProjectSetupView.safeParse({ can: false, proposal: null, profile: null }).success).toBe(true);
   });
 });
 
