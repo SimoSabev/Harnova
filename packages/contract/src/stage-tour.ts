@@ -1,175 +1,157 @@
 import { STAGE_CUE_MARK } from "./voice.js";
-import { STAGE_GO_AHEAD_BG } from "./stage.js";
-import type { StageData, StageFeed } from "./stage.js";
+import { STAGE_GO_AHEAD_BG, gateFacts } from "./stage.js";
+import type { StageData } from "./stage.js";
+import { counted, spokenNumber } from "./stage-tour-words.js";
 
-// D-819 (Simo 1.12.2026: "she must show Harnova — Home, where a task starts, she types the prompt and sends it, the real
-// interview, research marked and typed, the other pages, then one task to the end, started without waiting for me; blur
-// and outline every module; quick, natural, no long explanations"). Pure: the app (components/stage.tsx) opens each
-// screen, outlines the module, types and presses like a person, and hands Nova one short line at a time in her own voice.
+export { counted, spokenNumber } from "./stage-tour-words.js";
+export * from "./stage-proof.js";
+
+// D-819 → D-835 (night plan, Simo 3.12.2026, docs/reports/night-demo.md): Nova's part of the talk, about 4:30, pure.
+// The app (components/stage.tsx) moves the screens, outlines a module, types and presses like a person and hands Nova one
+// short line at a time. The story: what Harnova is (seven dark cards, one thought each) → Simo tells her the task with
+// his voice and she starts it → the interview's first question → the project's built-in harness → the exam → Simo starts
+// the agent → the proof: a task the check caught, then the same task as the live one, VERIFIED → back to the live task →
+// the slate → "Симо, твой ред." Lines up to ~18 words, plain verbs, no clichés; every number comes from the screen.
 // The lines are Bulgarian only — the demo's script, not screen text (apps/web keeps no Cyrillic outside its catalog).
 
-/** where a step happens: a path, the conversation the prompt just started, or the prepared demo task */
-// D-820: the research form itself (a plain /research opens the latest report when there is one)
-export type TourPath = "/home" | "/" | "/research?new=1" | "/harness" | "/memory" | "/settings/models" | "new_chat" | "live";
-export type TourAction = "type_prompt" | "send" | "wait_turn" | "type_research" | "approve" | "wait_started" | "wait_sealed";
+/** where a step happens: a dark card, the new-task box (the live task's project), the conversation Simo's task just
+ * started, the live task's project page, the live task, the caught task, the finished task, the closing slate */
+export type TourPath = "card" | "start" | "new_chat" | "project" | "live" | "caught" | "done" | "slate";
+export type TourAction = "ask_task" | "wait_turn" | "launch" | "proof" | "back";
+/** D-835: only three big words in the whole tour */
+export const TOUR_BIG_WORDS = ["ЗАДАЧА", "ИЗПИТ", "ПРИСЪДА"] as const;
+export type TourKicker = (typeof TOUR_BIG_WORDS)[number];
 export interface TourStep {
   id: string;
   path: TourPath;
-  /** the module outlined (a data-stage name, or "css:<selector>" for a page's first section; "a|b": the first found); null: none */
+  /** the module outlined (a data-stage name, or "css:<selector>"; "a|b": the first found; "{repo}" is the live task's project); null: none */
   focus: string | null;
   action?: TourAction;
-  /** said only when the demo task is sealed */
-  needs?: "sealed";
-  /** D-821: the big word on the screen for this beat (kinetic caption) */
-  kicker?: string;
-  /** D-821: shown while the agent works (the agent's clock stays on the screen) */
-  meanwhile?: true;
+  /** the big word on the screen for this beat (kinetic caption) */
+  kicker?: TourKicker;
+  /** a dark card's phrase (one thought, a few words) */
+  card?: string;
 }
 
+// the project's own section on the projects page, when the page has no stage markers of its own
+const PROJECT = "css:section[aria-labelledby='r-{repo}']";
+
 export const TOUR_STEPS: readonly TourStep[] = [
-  { id: "home", path: "/home", focus: "home-tiles" },
-  { id: "home-next", path: "/home", focus: "home-next" },
-  { id: "start", path: "/", focus: "composer" },
-  { id: "type", path: "/", focus: "composer", action: "type_prompt", kicker: "ЗАДАЧА" },
-  { id: "send", path: "/", focus: "composer", action: "send" },
-  { id: "interview", path: "new_chat", focus: "path|interview", kicker: "ИНТЕРВЮ" },
-  { id: "thinking", path: "new_chat", focus: "thinking|interview", action: "wait_turn" },
-  { id: "questions", path: "new_chat", focus: "questions" },
-  { id: "final", path: "live", focus: "spec", kicker: "СПЕЦИФИКАЦИЯ" },
-  { id: "oracle", path: "live", focus: "oracle", kicker: "СКРИТИ ТЕСТОВЕ" },
-  { id: "approve", path: "live", focus: "oracle-start", action: "approve" },
-  { id: "working", path: "live", focus: "job", kicker: "ПЯСЪЧНИК" },
-  // D-821: the rest of Harnova while the agent works (one story: the task goes on, the clock keeps running)
-  { id: "research", path: "/research?new=1", focus: "research-form", kicker: "ПРОУЧВАНЕ", meanwhile: true },
-  { id: "research-type", path: "/research?new=1", focus: "research-question", action: "type_research", meanwhile: true },
-  { id: "projects", path: "/harness", focus: "css:main section", meanwhile: true },
-  { id: "memory", path: "/memory", focus: "memory|css:main section", kicker: "ПАМЕТ", meanwhile: true },
-  { id: "models", path: "/settings/models", focus: "models|css:main section", meanwhile: true },
-  { id: "waiting", path: "live", focus: "job", action: "wait_sealed" },
-  { id: "verdict", path: "live", focus: "seal", needs: "sealed", kicker: "ПРИСЪДА" },
-  { id: "change", path: "live", focus: "diff", needs: "sealed" },
-  { id: "handover", path: "/home", focus: null },
+  // what Harnova is: Apple style, one thought per shot
+  { id: "idea-goal", path: "card", focus: null, card: "Даваш цел." },
+  { id: "idea-interview", path: "card", focus: null, card: "Първо пита." },
+  { id: "idea-harness", path: "card", focus: null, card: "Правила за проекта." },
+  { id: "idea-exam", path: "card", focus: null, card: "Изпит, който агентът не вижда." },
+  { id: "idea-room", path: "card", focus: null, card: "Затворена стая." },
+  { id: "idea-verdict", path: "card", focus: null, card: "Присъда от доказателства." },
+  { id: "idea-ledger", path: "card", focus: null, card: "Всичко се записва." },
+  // the task, in Simo's own voice
+  { id: "ask", path: "start", focus: "composer", action: "ask_task", kicker: "ЗАДАЧА" },
+  { id: "interview", path: "new_chat", focus: "path|interview", action: "wait_turn" },
+  // the project's built-in harness
+  { id: "project-brief", path: "project", focus: `project-brief|${PROJECT}|css:main section` },
+  { id: "project-rules", path: "project", focus: `project-rules|${PROJECT}|css:main section` },
+  { id: "project-plan", path: "project", focus: `project-plan|project-profile|${PROJECT}|css:main section` },
+  // the exam
+  { id: "spec", path: "live", focus: "spec", kicker: "ИЗПИТ" },
+  { id: "exam", path: "live", focus: "oracle-red|oracle" },
+  // Simo starts the agent
+  { id: "launch", path: "live", focus: "oracle-start", action: "launch" },
+  { id: "working", path: "live", focus: "job" },
+  // the proof, while the agent works: the caught task, then the same task run earlier
+  { id: "caught", path: "caught", focus: null, action: "proof", kicker: "ПРИСЪДА" },
+  { id: "done", path: "done", focus: null, action: "proof" },
+  { id: "back", path: "live", focus: "seal|job", action: "back" },
+  { id: "handover", path: "slate", focus: null },
 ];
 
-// D-821 (Simo 1.12.2026: "boring — I want it like those AI OS demo videos, one demo"): one story with a hook first and
-// a slate last; a big word on the key beats (TourStep.kicker)
-export const TOUR_HOOK = "Агентите пишат код. Кой го проверява?";
 export const TOUR_SLATE = { title: "Harnova", line: "Агентите пишат. Harnova доказва." } as const;
 
-/** said one by one while the agent works (about every 20 s), so the hall never waits in silence */
-export const TOUR_FILLERS: readonly string[] = [
-  "Harnova ще пусне скритите и старите тестове и ще види дали нещо е изтрито или отслабено.",
-  "Всяка присъда се записва в дневник с хешове — никой не може тихо да я промени.",
-  "Падне ли дори една проверка, присъдата е провал.",
-];
-
-/** D-821: the live task is not done in time — the same task, run earlier today, shows its verdict (said as such) */
-export const TOUR_EARLIER = "Агентът още работи. Ето същата задача, пусната по-рано днес.";
-
-/** when the stage does not start the task itself (autoStart off): the approval is Simo's */
-export const TOUR_APPROVE_BY_PERSON = "Пуска човекът, не аз. Симо, натисни „Одобри и започни“.";
-/** D-822 (Simo 2.12.2026: "a real task a normal person would do, short, easy, interesting — not the euro nonsense");
- * D-824 (Simo 2.12.2026: "a brand-new project"): what she types — the first task of an empty project (local/online-shop,
- * no code yet), so the agent builds a small shop from nothing */
+/** D-835: she asks Simo for the task; the microphone opens only for his answer */
+export const TOUR_ASK_TASK = "Кажи ми задачата.";
+/** her own answer when she has heard it (the stage says it only if she is silent) */
+export const TOUR_HEARD_REPLY = "Пускам я.";
+/** the voice did not bring it (the key T, or no words in time): the stage types the prepared task, said as such */
+export const TOUR_TYPED = "Ето задачата. Пиша я и я пускам.";
+/** the interview's first real question came in time */
+export const TOUR_QUESTION = "Пита само това, което кодът не казва.";
+/** it did not: said at once, honestly */
+export const TOUR_INTERVIEW_ON = "Интервюто продължава. Същата задача съм подготвила по-рано.";
+/** Simo did not press in time: the stage presses (said as such) */
+export const TOUR_LAUNCH_BY_STAGE = "Тогава го пускам аз.";
+/** D-822/D-824: the task the key T types (the first task of an empty project: a small shop from nothing) */
 export const TOUR_DEFAULT_PROMPT = "Направи малък онлайн магазин: продукти, търсене и количка с обща сума";
-
 /** D-820: what "Simo" answers her greeting with in a test run (the silent test Nova, ?nova=fake) */
-export const TOUR_TEST_ANSWER = "Да, твой ред е.";
+export const TOUR_TEST_ANSWER = "Давай.";
+/** D-835: what "Simo" says when she asks for the task in a test run */
+export const TOUR_TEST_TASK = TOUR_DEFAULT_PROMPT;
 
-/** the research question she types (not sent: the form is shown, not run) */
-export const TOUR_RESEARCH_QUESTION = "Как онлайн магазините показват цените в евро и в лева през 2026 година?";
-
-// D-820: a voice reads the digits 1 and 2 in one gender ("две скрити теста"); they are written as words, by the noun
-const WORDS: Record<"m" | "f", readonly [string, string]> = { m: ["един", "два"], f: ["една", "две"] };
-export const spokenNumber = (n: number, g: "m" | "f"): string => (n === 1 ? WORDS[g][0] : n === 2 ? WORDS[g][1] : String(n));
-const counted = (n: number, g: "m" | "f", one: string, many: string): string => `${spokenNumber(n, g)} ${n === 1 ? one : many}`;
-const capital = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
-const ran = (f: StageFeed) => {
-  const gates = (f.job?.gates ?? []).filter((g) => g.status === "pass" || g.status === "fail" || g.status === "unknown");
-  return { ran: gates.length, passed: gates.filter((g) => g.status === "pass").length };
+const IDEAS: Readonly<Record<string, string>> = {
+  "idea-goal": "Започва се от целта. Казваш какво искаш — с едно изречение, като на колега.",
+  "idea-interview": "Преди да пише код, Harnova пита. Само това, което кодът не казва.",
+  "idea-harness": "Всеки проект има свой харнес: какво се пипа и какво никога.",
+  "idea-exam": "От целта Harnova прави изпит. Агентът не вижда въпросите.",
+  "idea-room": "Агентът работи в затворена стая — без истинския ключ и без свободен интернет.",
+  "idea-verdict": "Когато каже „готово“, Harnova не му вярва. Пуска всичко наново, в нова стая.",
+  "idea-ledger": "Присъдата се записва в дневник с хешове. Никой не я променя тихо.",
 };
 
 export function tourLine(step: TourStep, d: StageData): string {
   const live = d.live;
+  if (step.path === "card" && IDEAS[step.id]) return IDEAS[step.id] ?? "";
   switch (step.id) {
-    case "home":
-      return "Това е Harnova. На един екран — какво ви чака, какво върви и какво е готово.";
-    case "home-next":
-      return "Тук Harnova сама казва коя е следващата стъпка.";
-    case "start":
-      return "Задачата започва оттук — с едно изречение, като на колега.";
-    case "type":
-      return "Пиша задачата.";
-    case "send":
-      return "И я пускам.";
+    case "ask":
+      return TOUR_ASK_TASK;
     case "interview":
-      return "Harnova не започва с кода. Първо — интервю.";
-    case "thinking":
-      return "Моделът мисли на живо. Виждате всяка стъпка.";
-    case "questions":
-      return "Пита само това, което кодът не казва.";
-    case "research":
-      return "Докато агентът работи — проучването: отговори от мрежата, с източници и цитати.";
-    case "research-type":
-      return "Например този въпрос.";
-    case "projects":
-      return "Всеки проект има свое описание и свои правила за агентите.";
-    case "memory":
-      return "Harnova помни решенията ви и ги предава на всеки следващ агент.";
-    case "models":
-      return "Моделът може да е с абонамент, с ключ или локален — на този компютър.";
-    // D-823: the task shown to the end is the one she just typed, prepared earlier through the same flow (the template)
-    case "final":
-      return live.criteria > 0
-        ? `Тази задача я подготвих по-рано, за да я видим докрай. Спецификацията има ${counted(live.criteria, "m", "проверим критерий", "проверими критерия")}.`
-        : "Тази задача я подготвих по-рано, за да я видим докрай. Ето спецификацията с проверимите критерии.";
-    case "oracle":
-      {
-        const it = live.tests === 1 ? "го" : "ги";
-        return `Ето ${live.tests > 0 ? counted(live.tests, "m", "скрит тест", "скрити теста") : "скритите тестове"}. Агентът не ${it} вижда, а старият код не ${it} минава.`;
-      }
-    case "approve":
-      return "За демото я пускам аз.";
-    case "working":
-      return "Агентът работи в затворен пясъчник — без истинския ключ и без свободен интернет.";
-    case "waiting":
-      return live.job?.verdict ? "Готово." : "Когато свърши, Harnova не вярва на думата му. Проверява всичко наново, в нов пясъчник.";
-    case "verdict": {
-      const v = live.job?.verdict;
-      const r = ran(live);
-      if (v === "VERIFIED") return `Присъдата — проверено. ${capital(spokenNumber(r.passed, "f"))} от ${spokenNumber(r.ran, "f")} независими проверки минаха.`;
-      if (v === "FAILED") return `Присъдата — провал. ${capital(counted(r.ran - r.passed, "f", "проверка не мина", "проверки не минаха"))}, и това стига.`;
-      if (v === "UNKNOWN") return `Присъдата — неясно. ${capital(spokenNumber(r.passed, "f"))} от ${spokenNumber(r.ran, "f")} минаха, останалото решава човек.`;
-      return "Агентът още работи. Присъдата ще излезе на екрана, щом всичко е проверено.";
+      return "Harnova не започва с кода. Първо пита.";
+    case "project-brief":
+      return "Това е вграденият харнес на проекта: описание, правила, профил и план.";
+    case "project-rules":
+      return "Правилата казват какво агентът пипа — и какво никога.";
+    case "project-plan":
+      return "Одобрени веднъж от човек. Важат за всеки агент и за проверката.";
+    case "spec":
+      return "Тази задача е подготвена по-рано. Целта стана проверими критерии.";
+    case "exam": {
+      const n = live.criteria;
+      const points = n > 0 ? `${counted(n, "f", "точка", "точки")}, ${n === 1 ? "червена" : "всички червени"} днес` : "точките са червени днес";
+      return `Ето изпита: ${points}. Като изпит с непознати задачи — агентът не го вижда.`;
     }
-    case "change":
-      return "Ето точно какво е променено, ред по ред. Последната дума е на човека.";
+    case "launch":
+      return live.job ? "Агентът вече работи." : "Симо, пусни го.";
+    case "working":
+      return "Агентът тръгна — в затворена стая. Часовникът в ъгъла е истинското му време.";
+    case "back": {
+      const j = live.job;
+      if (!j?.verdict) return "Нашата задача още върви. Ще видим присъдата след въпросите.";
+      const { passed, ran } = gateFacts(j.gates);
+      if (j.verdict === "VERIFIED") return `Нашата задача е готова. Проверено: ${spokenNumber(passed, "f")} от ${spokenNumber(ran, "f")} проверки минаха.`;
+      if (j.verdict === "FAILED") return `Нашата задача е готова. Провал: ${counted(ran - passed, "f", "проверка не мина", "проверки не минаха")}.`;
+      return `Нашата задача е готова. Неясно: ${spokenNumber(passed, "f")} от ${spokenNumber(ran, "f")} минаха, решава човек.`;
+    }
     case "handover":
-      return "Агентите пишат. Harnova доказва. Симо, връщам ти думата.";
+      return `${TOUR_SLATE.line} Симо, твой ред.`;
     default:
       return "";
   }
 }
 
-/** D-821: every line the tour may say before the verdict (the verdict's own lines are made when it comes) — to make them in
- * her voice while she greets Simo, so each one is ready the moment its screen is */
-export function tourLinesAhead(d: StageData): string[] {
+/** every line the tour may say (the live verdict's own lines are made when it comes), and the caller's proof lines — to
+ * make them in her voice while she greets Simo, so each one is ready the moment its screen is */
+export function tourLinesAhead(d: StageData, extra: readonly string[] = []): string[] {
   const out = new Set<string>();
-  for (const s of TOUR_STEPS) if (s.needs !== "sealed" && s.id !== "waiting") out.add(tourLine(s, d));
-  out.add(tourLine({ id: "waiting", path: "live", focus: null }, { ...d, live: { ...d.live, job: null } }));
-  out.add(tourLine({ id: "verdict", path: "live", focus: null }, { ...d, live: { ...d.live, job: null } }));
-  out.add(tourLine({ id: "change", path: "live", focus: null }, d));
-  out.add(TOUR_APPROVE_BY_PERSON);
-  out.add(TOUR_EARLIER);
-  for (const f of TOUR_FILLERS) out.add(f);
+  const working = { ...d, live: { ...d.live, job: null } };
+  for (const s of TOUR_STEPS) if (s.action !== "proof") out.add(tourLine(s, s.id === "back" ? { ...d, live: { ...d.live, job: { status: "running", verdict: null, gates: [] } } } : working));
+  for (const l of [TOUR_ASK_TASK, TOUR_HEARD_REPLY, TOUR_TYPED, TOUR_QUESTION, TOUR_INTERVIEW_ON, TOUR_LAUNCH_BY_STAGE, "Агентът вече работи.", ...extra]) out.add(l);
   return [...out].filter((l) => l.trim() !== "");
 }
 
-/** D-819: the stage's rules for Nova, given as context after her normal start (no override of her prompt) */
+/** D-819 / D-835: the stage's rules for Nova, given as context after her normal start (no override of her prompt) */
 export const NOVA_STAGE_CONTEXT_BG = [
   "РЕЖИМ ДЕМО. Сега си на сцена, на живо, пред жури. Симо е създателят на Harnova. Приложението показва екраните, а ти говориш.",
   `Съобщенията, които започват с „${STAGE_CUE_MARK}“, идват от приложението, не от човек. Ако в тях пише „Кажи:“, казваш текста след него дословно — без да добавяш, махаш или коментираш — с естествена, уверена интонация, и спираш. Не казваш думата „СЦЕНА“.`,
   `Когато Симо отговори на поздрава ти, казваш само: „${STAGE_GO_AHEAD_BG}“ и спираш.`,
+  `Когато кажеш „${TOUR_ASK_TASK}“ и Симо ти каже задачата, казваш само: „${TOUR_HEARD_REPLY}“ и спираш. Приложението само я пише и пуска.`,
   "Докато трае обиколката, не викаш инструменти: екраните ги сменя приложението.",
   "Когато никой не говори, мълчиш и чакаш следващата реплика — не питаш дали някой е там.",
   "Ако Симо те попита нещо, отговаряш кратко, с едно изречение, и чакаш следващата реплика.",
