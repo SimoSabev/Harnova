@@ -194,12 +194,14 @@ describe("everything by voice (D-818)", () => {
 
 describe("how Nova says Harnova — the variants to hear (D-821)", () => {
   it("each variant is one rule for the Latin and the Cyrillic name: IPA with the first syllable stressed, or a Bulgarian respelling", () => {
-    expect(HARNOVA_SAYINGS.map((s) => s.id)).toEqual(["ipa_reduced", "schwa_spelling", "ipa_schwa", "accent_mark", "ipa_full"]);
+    expect(HARNOVA_SAYINGS.map((s) => s.id)).toEqual(["cyrillic", "ipa_reduced", "schwa_spelling", "ipa_schwa", "accent_mark", "ipa_full"]);
     for (const s of HARNOVA_SAYINGS) {
       if (s.kind === "phoneme") expect(s.value.startsWith("ˈxar")).toBe(true);
       else expect(s.value).toMatch(/^Ха/);
     }
-    expect(HARNOVA_DEFAULT).toBe("ipa_reduced");
+    // D-822: the plain Bulgarian word by default — Latin "Harnova" is read as "Харнова"
+    expect(HARNOVA_DEFAULT).toBe("cyrillic");
+    expect(harnovaRules("cyrillic")).toEqual([{ string_to_replace: "Harnova", type: "alias", alias: "Харнова", case_sensitive: false, word_boundaries: true }]);
     expect(HarnovaSaying.safeParse("schwa_spelling").success).toBe(true);
     expect(HarnovaSaying.safeParse("x").success).toBe(false);
   });

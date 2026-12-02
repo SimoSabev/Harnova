@@ -107,15 +107,18 @@ export const NOVA_FIRST_MESSAGE_BG = "Тук съм. Слушам.";
 // rules in IPA work on eleven_v4/v4_turbo/v3; alias rules on all models). The first: full vowels made Bulgarian unstressed
 // ones, so "нова" is not a word of its own; the respelling with ъ forces the same in the voice's own Bulgarian reading.
 export const HARNOVA_SAYINGS = [
+  // D-822 (Simo 2.12.2026: "again Харновар… it must be Харнова — Здравейте, днес ще представя Харнова"): the name read
+  // as the plain Bulgarian word; the phonetic rules gave "хАр нОва" and "Харновар"
+  { id: "cyrillic", kind: "alias", value: "Харнова" },
   { id: "ipa_reduced", kind: "phoneme", value: "ˈxarnovɐ" },
   { id: "schwa_spelling", kind: "alias", value: "Харнъва" },
   { id: "ipa_schwa", kind: "phoneme", value: "ˈxarnəvə" },
   { id: "accent_mark", kind: "alias", value: "Ха\u0301рнова" },
   { id: "ipa_full", kind: "phoneme", value: "ˈxarnova" },
 ] as const;
-export const HarnovaSaying = z.enum(["ipa_reduced", "schwa_spelling", "ipa_schwa", "accent_mark", "ipa_full"]);
+export const HarnovaSaying = z.enum(["cyrillic", "ipa_reduced", "schwa_spelling", "ipa_schwa", "accent_mark", "ipa_full"]);
 export type HarnovaSaying = z.infer<typeof HarnovaSaying>;
-export const HARNOVA_DEFAULT: HarnovaSaying = "ipa_reduced";
+export const HARNOVA_DEFAULT: HarnovaSaying = "cyrillic";
 /** the sentence each variant is heard in */
 export const HARNOVA_TRY_LINE = "Това е Harnova. Агентите пишат код, а Harnova го проверява.";
 export type HarnovaRule =
@@ -123,7 +126,9 @@ export type HarnovaRule =
   | { string_to_replace: string; type: "alias"; alias: string; case_sensitive: false; word_boundaries: true };
 export function harnovaRules(id: HarnovaSaying): HarnovaRule[] {
   const s = HARNOVA_SAYINGS.find((x) => x.id === id) ?? HARNOVA_SAYINGS[0];
-  return (["Harnova", "Харнова"] as const).map((w): HarnovaRule => (s.kind === "phoneme"
+  // the Cyrillic spelling needs no rule to become itself; for the others both spellings are caught
+  const words = s.kind === "alias" && s.value === "Харнова" ? (["Harnova"] as const) : (["Harnova", "Харнова"] as const);
+  return words.map((w): HarnovaRule => (s.kind === "phoneme"
     ? { string_to_replace: w, type: "phoneme", phoneme: s.value, alphabet: "ipa", case_sensitive: false, word_boundaries: true }
     : { string_to_replace: w, type: "alias", alias: s.value, case_sensitive: false, word_boundaries: true }));
 }
