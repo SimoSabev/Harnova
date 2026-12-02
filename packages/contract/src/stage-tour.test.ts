@@ -50,6 +50,11 @@ describe("Nova's tour of Harnova (D-819)", () => {
     expect(tourLine(spec, data({ live: feed({ criteria: 0 }) }))).not.toMatch(/\b0\b/);
     expect(tourLine(oracle, data({ live: feed({ tests: 0 }) }))).not.toMatch(/\b0\b/);
   });
+  it("D-823: the task shown to the end is the one she just typed, prepared earlier — said as such", () => {
+    const spec = TOUR_STEPS.find((s) => s.id === "final")!;
+    expect(tourLine(spec, data({ live: feed({ criteria: 3 }) }))).toBe("Тази задача я подготвих по-рано, за да я видим докрай. Спецификацията има 3 проверими критерия.");
+    expect(tourLine(spec, data({ live: feed({ criteria: 0 }) }))).toBe("Тази задача я подготвих по-рано, за да я видим докрай. Ето спецификацията с проверимите критерии.");
+  });
   it("the verdict is said as it is, with the checks that ran; still working is said too", () => {
     const v = TOUR_STEPS.find((s) => s.id === "verdict")!;
     const sealed = (verdict: "VERIFIED" | "FAILED" | "UNKNOWN") => data({ live: feed({ job: { status: "sealed", verdict, gates: [{ id: "D5.hidden", status: "pass" }, { id: "D1.base_tests", status: verdict === "FAILED" ? "fail" : "pass" }] } }) });

@@ -117,10 +117,11 @@ export function tourLine(step: TourStep, d: StageData): string {
       return "Harnova помни решенията ви и ги предава на всеки следващ агент.";
     case "models":
       return "Моделът може да е с абонамент, с ключ или локален — на този компютър.";
+    // D-823: the task shown to the end is the one she just typed, prepared earlier through the same flow (the template)
     case "final":
       return live.criteria > 0
-        ? `А сега една задача докрай. Спецификацията има ${counted(live.criteria, "m", "проверим критерий", "проверими критерия")}.`
-        : "А сега една задача докрай. Ето спецификацията с проверимите критерии.";
+        ? `Тази задача я подготвих по-рано, за да я видим докрай. Спецификацията има ${counted(live.criteria, "m", "проверим критерий", "проверими критерия")}.`
+        : "Тази задача я подготвих по-рано, за да я видим докрай. Ето спецификацията с проверимите критерии.";
     case "oracle":
       {
         const it = live.tests === 1 ? "го" : "ги";
