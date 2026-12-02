@@ -25,3 +25,6 @@ apps/site/public/logo.png
 # a local build of the download site (scripts/site-local-release.mjs): the installers and their manifest
 apps/site/public/downloads/
 apps/site/releases.local.json
+
+# macOS Finder files
+.DS_Store
