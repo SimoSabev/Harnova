@@ -33,27 +33,56 @@ function call(base: string, p: string, o: { method?: string; headers?: Record<st
     r.end(o.body);
   });
 }
-function fakeEleven(o: { refuseCreate?: boolean } = {}) {
+/** D-861: `accounts` — ElevenLabs knows only the agents and dictionaries made since the last `switchAccount()` (a key of
+ * another account); an unknown id is a 404, as seen live on 3.12.2026 */
+function fakeEleven(o: { refuseCreate?: boolean; accounts?: boolean } = {}) {
   const keys: string[] = [];
   let n = 0;
+  const agents = new Set<string>();
+  const dicts = new Set<string>();
+  const unknownAgent = (id: string) => o.accounts === true && !agents.has(id);
+  const notFound = (id: string) => Response.json({ detail: { status: "document_not_found", message: `Document with id ${id} not found.` } }, { status: 404 });
+  const badDict = (body: string | undefined) => {
+    if (!o.accounts) return false;
+    const ids = [...(body ?? "").matchAll(/"pronunciation_dictionary_id":"([^"]+)"/g)].map((m) => m[1] ?? "");
+    return ids.some((id) => !dicts.has(id));
+  };
+  const refusedDict = () => Response.json({ detail: { status: "invalid_pronunciation_dictionary_locators", message: "Pronunciation dictionary x (version: y) not found. Please make sure that your account can access all the pronunciation dictionaries." } }, { status: 404 });
   const f = async (url: string, init?: RequestInit): Promise<Response> => {
     keys.push(new Headers(init?.headers).get("xi-api-key") ?? "");
     const m = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? init.body : undefined;
     if (m === "POST" && url === `${ELEVEN_BASE}/v1/convai/tools`) return Response.json({ id: `tool_${++n}` });
     if (m === "POST" && url === `${ELEVEN_BASE}/v1/convai/agents/create`) {
       if (o.refuseCreate) return Response.json({ detail: [{ loc: ["body", "conversation_config", "agent", "language"], msg: "bad language" }] }, { status: 422 });
-      return Response.json({ agent_id: "agent_j" });
+      if (badDict(body)) return refusedDict();
+      const id = o.accounts ? `agent_j${++n}` : "agent_j";
+      agents.add(id);
+      return Response.json({ agent_id: id });
     }
-    if (m === "GET" && url.startsWith(`${ELEVEN_BASE}/v1/convai/agents/`)) return Response.json({ conversation_config: { tts: { voice_id: "voice_1" } } });
-    if (url.startsWith(`${ELEVEN_BASE}/v1/convai/conversation/get-signed-url`)) return Response.json({ signed_url: "wss://api.elevenlabs.io/v1/convai/conversation?agent_id=agent_j&conversation_signature=s" });
-    if (m === "PATCH" && url.startsWith(`${ELEVEN_BASE}/v1/convai/agents/`)) return Response.json({ agent_id: "agent_j" });
-    if (m === "POST" && url === `${ELEVEN_BASE}/v1/pronunciation-dictionaries/add-from-rules`) return Response.json({ id: `dict_${++n}`, version_id: `ver_${n}` });
-    if (m === "POST" && url.startsWith(`${ELEVEN_BASE}/v1/text-to-speech/`)) return new Response(new Uint8Array([0x49, 0x44, 0x33, 9]), { headers: { "content-type": "audio/mpeg" } });
+    if (m === "GET" && url.startsWith(`${ELEVEN_BASE}/v1/convai/agents/`)) return unknownAgent(url.split("/").pop() ?? "") ? notFound("x") : Response.json({ conversation_config: { tts: { voice_id: "voice_1" } } });
+    if (url.startsWith(`${ELEVEN_BASE}/v1/convai/conversation/get-signed-url`)) {
+      const id = new URL(url).searchParams.get("agent_id") ?? "";
+      return unknownAgent(id) ? notFound(id) : Response.json({ signed_url: `wss://api.elevenlabs.io/v1/convai/conversation?agent_id=${id}&conversation_signature=s` });
+    }
+    if (m === "PATCH" && url.startsWith(`${ELEVEN_BASE}/v1/convai/agents/`)) {
+      const id = url.split("/").pop() ?? "";
+      return unknownAgent(id) ? notFound(id) : badDict(body) ? refusedDict() : Response.json({ agent_id: id });
+    }
+    if (m === "POST" && url === `${ELEVEN_BASE}/v1/pronunciation-dictionaries/add-from-rules`) {
+      dicts.add(`dict_${++n}`);
+      return Response.json({ id: `dict_${n}`, version_id: `ver_${n}` });
+    }
+    if (m === "POST" && url.startsWith(`${ELEVEN_BASE}/v1/text-to-speech/`)) return badDict(body) ? refusedDict() : new Response(new Uint8Array([0x49, 0x44, 0x33, 9]), { headers: { "content-type": "audio/mpeg" } });
     return new Response("{}", { status: 500 });
   };
-  return { f, keys };
+  const switchAccount = () => {
+    agents.clear();
+    dicts.clear();
+  };
+  return { f, keys, switchAccount };
 }
-async function proxy(bootBody: unknown, o: { refuseCreate?: boolean; voiceLog?: (l: { voice_error: string; detail: string }) => void } = {}) {
+async function proxy(bootBody: unknown, o: { refuseCreate?: boolean; accounts?: boolean; voiceLog?: (l: { voice_error: string; detail: string }) => void } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), "voice-"));
   const t = mintBootToken();
   const el = fakeEleven(o);
@@ -155,5 +184,31 @@ describe("Jarvis through the proxy (D-556)", () => {
     expect((await call(p.adm, "/admin/voice/say", { headers: auth, body: JSON.stringify({ text: "x", saying: "nope" }) })).status).toBe(400);
     expect((await call(p.adm, "/admin/voice/pronunciation", { headers: auth, body: JSON.stringify({ saying: "nope" }) })).status).toBe(400);
     expect((await call(p.adm, "/admin/voice/say", { body: "{}" })).status).toBe(401);
+  });
+
+  it("D-861: a key of another ElevenLabs account — the session, a line and the agent still work; the file is made again, never moved aside by hand", async () => {
+    const lines: { voice_error: string; detail: string }[] = [];
+    const p = await proxy({ voice: { elevenlabs: XI } }, { accounts: true, voiceLog: (l) => lines.push(l) });
+    await call(p.adm, "/admin/voice/agent", { headers: auth, body: JSON.stringify({ voice_id: "voice_1" }) });
+    const file = path.join(p.dir, "voice-agent.json");
+    const before = JSON.parse(readFileSync(file, "utf8")) as { agent_id: string; dict: { id: string } };
+    p.el.switchAccount();
+    // a line first: the old dictionary is refused, a new one is made
+    const said = await call(p.adm, "/admin/voice/say", { headers: auth, body: JSON.stringify({ text: "Това е Harnova." }) });
+    expect(said.status).toBe(200);
+    // the session: the old agent is not found → made again, then the signed URL for it
+    const s = await call(p.adm, "/admin/voice/session", { headers: auth, body: "{}" });
+    expect(s.status).toBe(200);
+    const after = JSON.parse(readFileSync(file, "utf8")) as { agent_id: string; dict?: { id: string }; tries?: Record<string, { id: string }> };
+    expect(after.agent_id).not.toBe(before.agent_id);
+    expect(JSON.parse(s.body).signed_url).toContain(`agent_id=${after.agent_id}`);
+    expect(JSON.stringify(after)).not.toContain(`"${before.dict.id}"`);
+    // and "Create Nova" again works too
+    p.el.switchAccount();
+    const a = await call(p.adm, "/admin/voice/agent", { headers: auth, body: JSON.stringify({ voice_id: "voice_1" }) });
+    expect(a.status).toBe(200);
+    expect(JSON.parse(a.body).agent_id).not.toBe(after.agent_id);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(JSON.stringify(lines) + s.body + a.body + said.body + readFileSync(file, "utf8")).not.toContain(XI);
   });
 });
