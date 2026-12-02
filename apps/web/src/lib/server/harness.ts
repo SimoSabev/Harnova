@@ -32,34 +32,47 @@ export async function connectRepo(db: Db, o: { uid: string; repoId: string }): P
   return { status: 202, body: { queued: true } };
 }
 
-export async function approveHarness(db: Db, o: { uid: string; repoId: string; body: z.infer<typeof HarnessApproveBody>; secondFactor: SecondFactor }): Promise<Result> {
+/** D-826: the rules as they will be approved — the same checks and files for /harness and for the one approval in the chat */
+export interface PreparedHarness { org: string; yaml: string; sha: string; taskTypes: { name: string; risk_class: string | undefined }[]; generated: { path: string; content: string; sha256: string; before: string | null }[] }
+export async function prepareHarness(db: Db, o: { uid: string; repoId: string; proposalId: string; editedYaml?: string | undefined; generate: boolean }): Promise<PreparedHarness | Result> {
   const hp = (await asService(db, (sql) => sql.query<Row>(
     "select h.org_id::text as org_id, h.repo_id::text as repo_id, h.status, h.policy_yaml, h.blocked, h.scan, r.config_version from public.harness_proposals h join public.repos r on r.id = h.repo_id where h.id = $1::uuid",
-    [o.body.proposal_id],
+    [o.proposalId],
   ))).rows[0];
   if (!hp || hp.repo_id !== o.repoId) return err(404, "unknown_proposal");
   if (!(await isOwner(db, o.uid, hp.org_id))) return err(403, "not_an_owner");
   if (hp.status !== "proposed") return err(409, "not_proposed");
   if (hp.blocked.length > 0) return err(409, "blocked_invisible_characters");
-  const yaml = o.body.edited_yaml ?? hp.policy_yaml;
+  const yaml = o.editedYaml ?? hp.policy_yaml;
   if (findInvisible(yaml).length > 0) return err(400, "yaml_invisible_characters");
   const parsed = parseMandatYml(yaml);
   if (!parsed.ok) return err(400, "bad_yaml");
   if (classifyCommand(parsed.policy.tests.command) === "forbidden" || classifyCommand(parsed.policy.runtime.install) === "forbidden") return err(400, "forbidden_command");
-  const f = await factorAt(o.secondFactor, { uid: o.uid, code: o.body.code, factorId: o.body.factor_id });
-  if (!("at" in f)) return f;
-  const mfaAt = f.at;
   const sha = sha256Tag(yaml);
   const existing: Existing = hp.scan.existing ?? { ".mandat.yml": null, "AGENTS.md": null, "CLAUDE.md": null };
-  const files = o.body.generate
+  const files = o.generate
     ? generateHarnessFiles({ policy: parsed.policy, scripts: hp.scan.scripts ?? {}, packageManager: hp.scan.package_manager ?? ("package_manager" in parsed.policy.runtime ? parsed.policy.runtime.package_manager : "none"), configSha256: sha, version: hp.config_version + 1, links: hp.scan.links ?? [], existingAgents: existing["AGENTS.md"], existingClaude: existing["CLAUDE.md"], yaml })
     : [{ path: ".mandat.yml", content: yaml, sha256: sha }];
   const generated = files.map((f) => ({ ...f, before: existing[f.path as keyof Existing] ?? null }));
   if (generated.some((f) => findInvisible(f.content).length > 0)) return err(400, "generated_invisible_characters");
   const taskTypes = Object.entries(parsed.policy.task_types).map(([name, t]) => ({ name, risk_class: t?.risk_class }));
+  return { org: hp.org_id, yaml, sha, taskTypes, generated };
+}
+export const isPrepared = (x: PreparedHarness | Result): x is PreparedHarness => "yaml" in x;
+/** the one SQL step that approves the rules (in the caller's transaction) */
+export async function approveHarnessSql(sql: { query: <T>(text: string, params?: unknown[]) => Promise<{ rows: T[] }> }, proposalId: string, uid: string, h: PreparedHarness, mfaAt: Date): Promise<number | undefined> {
+  return (await sql.query<{ v: number }>("select private.approve_harness($1::uuid, $2::uuid, $3, $4, $5::jsonb, $6::jsonb, $7::timestamptz) as v", [proposalId, uid, h.yaml, h.sha, JSON.stringify(h.taskTypes), JSON.stringify(h.generated), mfaAt.toISOString()])).rows[0]?.v;
+}
+
+export async function approveHarness(db: Db, o: { uid: string; repoId: string; body: z.infer<typeof HarnessApproveBody>; secondFactor: SecondFactor }): Promise<Result> {
+  const h = await prepareHarness(db, { uid: o.uid, repoId: o.repoId, proposalId: o.body.proposal_id, editedYaml: o.body.edited_yaml, generate: o.body.generate });
+  if (!isPrepared(h)) return h;
+  const f = await factorAt(o.secondFactor, { uid: o.uid, code: o.body.code, factorId: o.body.factor_id });
+  if (!("at" in f)) return f;
+  const mfaAt = f.at;
   try {
-    const version = await asService(db, async (sql) => (await sql.query<{ v: number }>("select private.approve_harness($1::uuid, $2::uuid, $3, $4, $5::jsonb, $6::jsonb, $7::timestamptz) as v", [o.body.proposal_id, o.uid, yaml, sha, JSON.stringify(taskTypes), JSON.stringify(generated), mfaAt.toISOString()])).rows[0]?.v);
-    return { status: 200, body: { version, yaml_sha256: sha, files: generated.map((f) => ({ path: f.path, sha256: f.sha256 })) } };
+    const version = await asService(db, (sql) => approveHarnessSql(sql, o.body.proposal_id, o.uid, h, mfaAt));
+    return { status: 200, body: { version, yaml_sha256: h.sha, files: h.generated.map((x) => ({ path: x.path, sha256: x.sha256 })) } };
   } catch (e) {
     const c = pgCode(e);
     if (c === "42501") return err(403, "second_factor_rejected");

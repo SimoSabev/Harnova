@@ -34,6 +34,7 @@ import { createResearch, researchFeed, researchReport, stopResearch } from "./re
 import { approveAndStart, approveOracle, approvePlan, approveSpec, briefApproved, projectBriefs, buildOracle, conversationFeed, copyForStage, retryConversation, sendMessage, stageCandidates, startWork } from "./conversation";
 import { pickStage } from "../stage";
 import { approveProject } from "./project-interview";
+import { approveSetup, setupView } from "./project-setup";
 import { approveJob, bringJob, jobDiff, recheckJob } from "./job";
 import { isFollowing } from "../conversation-types";
 import { sseCursor, sseResponse } from "./sse";
@@ -852,6 +853,20 @@ export async function postConversationApproveProject(req: Request, d: ApiDeps, i
   const p = await post(req, d);
   if (p instanceof Response) return p;
   return done(await approveProject(d.db, { uid: p.uid, org: p.org, id, body: p.body }), d);
+}
+/** D-826: what the one approval in the interview approves with the brief (the rules and the profile still waiting) */
+export async function getConversationSetup(req: Request, d: ApiDeps, id: string): Promise<Response> {
+  if (!CID.test(id)) return json(404, { error: "unknown_conversation" });
+  const c = await ctx(req, d);
+  if (c instanceof Response) return c;
+  return done(await setupView(d.db, { uid: c.uid, org: c.org, id }), d);
+}
+/** D-826: one approval from the chat — the brief, the rules and the agent profile, one second factor */
+export async function postConversationApproveSetup(req: Request, d: ApiDeps, id: string): Promise<Response> {
+  if (!CID.test(id)) return json(404, { error: "unknown_conversation" });
+  const p = await post(req, d);
+  if (p instanceof Response) return p;
+  return done(await approveSetup(d.db, { uid: p.uid, org: p.org, id, body: p.body, secondFactor: d.secondFactor }), d);
 }
 /** D-534: "Build oracle" on the approved spec (a person who may start tasks; rate limited like a new task) */
 export async function postConversationOracle(req: Request, d: ApiDeps, id: string): Promise<Response> {
