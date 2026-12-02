@@ -31,6 +31,12 @@ describe("desktop-build.yml (D-829)", () => {
     expect(job.steps[set]!.shell).toBe("bash");
     expect(set).toBeLessThan(dist);
   });
+  it("D-829: the harness packages are built before the desktop app (its tsc needs @mandat/contract's types)", () => {
+    const build = job.steps.findIndex((s) => (s.run ?? "").trim() === "pnpm build");
+    const dist = job.steps.findIndex((s) => /run dist:/.test(s.run ?? ""));
+    expect(build).toBeGreaterThanOrEqual(0);
+    expect(build).toBeLessThan(dist);
+  });
   it("the uploaded files are the names electron-builder writes", () => {
     const name = /artifactName:\s*"([A-Za-z]+)-\$\{version\}/.exec(builder)?.[1];
     expect(name).toBe("Harnova");

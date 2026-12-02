@@ -42,6 +42,8 @@ jobs:
           node-version: 24.22.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # D-829: the harness packages first — the desktop app's tsc reads @mandat/contract's built types (link:)
+      - run: pnpm build
       - run: pnpm --dir apps/desktop install --frozen-lockfile
       # Electron's binary (its own install.js, checksums in the package) + node-pty's spawn-helper bit (D-375)
       - run: pnpm --dir apps/desktop run setup

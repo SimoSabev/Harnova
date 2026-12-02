@@ -7746,7 +7746,11 @@ pgTAP home_layouts.test.sql (6). Статус: решено от кодера.
    (`shell: bash`, за да е същото и на Windows).
 2. Файловете за качване се търсеха като `Harness-*`, а electron-builder ги пише като `Harnova-*` (`artifactName`) от
    преименуването. Иначе `if-no-files-found: error` щеше да спре сборката след успешен build. Артефактите са `harnova-<os>`.
-Тест: scripts/desktop-build-yml.test.ts — контекстите в `env` на job, папката е зададена преди `dist:`, имената
-съвпадат с `artifactName`.
+3. Първото пускане след поправката (run 46984331192): Windows и Linux паднаха в `dist:` с `TS2307 Cannot find module
+   '@mandat/contract'` — `apps/desktop` е свързан с `link:` към `packages/contract` и чете сглобените му типове, а на
+   чист runner те още ги няма (`bundle-harness.mjs` пуска `pnpm build` чак след `tsc` на приложението). Локално не се
+   вижда, защото пакетите са сглобени. Вече `pnpm build` е стъпка преди `dist:`.
+Тест: scripts/desktop-build-yml.test.ts — контекстите в `env` на job, папката е зададена преди `dist:`, `pnpm build` е
+преди `dist:`, имената съвпадат с `artifactName`.
 [НП] Пълна сборка на трите ОС в GitHub не е пускана оттук (без push, правило 3): `gh workflow run desktop-build.yml`
 след push. Статус: решено от кодера.
