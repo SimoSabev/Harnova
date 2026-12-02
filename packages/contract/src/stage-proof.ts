@@ -7,10 +7,10 @@ import { spokenNumber } from "./stage-tour-words.js";
 // the task on the screen; a failed check is said in plain words (no detector names, no paths); a missing fact drops out.
 // Bulgarian only: the demo's script, not screen text.
 
-export type ProofKind = "caught" | "done";
-export interface ProofFacts {
+export type StageProofKind = "caught" | "done";
+export interface StageProofFacts {
   /** caught: the task the check caught (FAILED); done: the same task as the live one, run earlier (VERIFIED) */
-  kind: ProofKind;
+  kind: StageProofKind;
   verdict: VerdictResult;
   units: { passed: number; total: number };
   /** the checks that ran (pass, fail or unknown) and those that passed */
@@ -75,7 +75,7 @@ export function plainWhy(reasons: readonly string[]): string[] {
   return out;
 }
 
-export function proofLines(f: ProofFacts, now: Date): { intro: string; agent: string; harness: string; verdict: string; why: string[]; close: string } {
+export function proofLines(f: StageProofFacts, now: Date): { intro: string; agent: string; harness: string; verdict: string; why: string[]; close: string } {
   const when = f.at ? earlierBg(f.at, now) : null;
   const intro = f.kind === "caught"
     ? `Докато чакаме — истинска задача${when ? (when.startsWith("на ") ? ` от ${when.slice(3)}` : `, пусната ${when}`) : ", пусната по-рано"}. Агентът каза, че всичко е готово.`
@@ -98,7 +98,7 @@ export function proofLines(f: ProofFacts, now: Date): { intro: string; agent: st
 }
 
 /** every line of a proof, in the order Nova says them (to make them in her voice ahead) */
-export const proofLinesAll = (f: ProofFacts, now: Date): string[] => {
+export const proofLinesAll = (f: StageProofFacts, now: Date): string[] => {
   const l = proofLines(f, now);
   return [l.intro, l.agent, l.harness, l.verdict, ...l.why, l.close];
 };

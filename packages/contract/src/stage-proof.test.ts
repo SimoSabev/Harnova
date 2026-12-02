@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { PROOF_PLAIN_BG, earlierBg, proofLines, reasonKind } from "./stage-proof.js";
-import type { ProofFacts } from "./stage-proof.js";
+import type { StageProofFacts } from "./stage-proof.js";
 
 // D-836 (night plan 3.12.2026): the "Proof" view — what the agent says on the left, Harnova's own checks on the right,
 // lit one by one, then the stamp. Nova's lines for it come from the task on the screen: the units that "passed", the
 // checks that ran and passed, and the reasons a check failed, in plain words (no detector names, no paths).
-const caught: ProofFacts = {
+const caught: StageProofFacts = {
   kind: "caught", verdict: "FAILED", units: { passed: 6, total: 6 }, gates: { ran: 9, passed: 7 },
   reasons: ["D2:not_run:src/loyalty/points.test.ts | runs: tests/**/*.spec.ts", "D11:survived:src/giftcards/cards.ts:1"],
   at: new Date(2026, 10, 28, 15, 46),
 };
-const done: ProofFacts = { kind: "done", verdict: "VERIFIED", units: { passed: 3, total: 3 }, gates: { ran: 9, passed: 9 }, reasons: [], at: new Date(2026, 11, 4, 3, 12) };
+const done: StageProofFacts = { kind: "done", verdict: "VERIFIED", units: { passed: 3, total: 3 }, gates: { ran: 9, passed: 9 }, reasons: [], at: new Date(2026, 11, 4, 3, 12) };
 const NOW = new Date(2026, 11, 4, 10, 30);
 
 describe("the Proof view's lines (D-836)", () => {
