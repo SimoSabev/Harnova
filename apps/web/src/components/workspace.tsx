@@ -27,7 +27,7 @@ import { composerHeight } from "../lib/side-pane";
 // The workspace's left column (the tasks, like the chats of an assistant) and the empty state: one box to start a task.
 export interface WsSub { id: string; href: string; text: string; tone: Tone; label: string; ago: string }
 /** D-633: a session of the list — a conversation (its tasks are `subs`) or a task on its own — and its project */
-export interface WsTask extends WsSub { project: string | null; projectName: string; subs?: WsSub[]; /** D-709: a sealed job waits for the person's review */ review?: boolean }
+export interface WsTask extends WsSub { project: string | null; projectName: string; subs?: WsSub[]; /** D-709: a sealed job waits for the person's review */ review?: boolean; /** D-827: a project's interview */ interview?: boolean }
 /** D-393: an agent of the task box with the models it can use (lib/agents.ts taskAgents) */
 export interface WsAgent { id: string; label: string; models: string[]; defaultModel: string | null; /** D-612 */ limitedUntil?: string | null | undefined }
 

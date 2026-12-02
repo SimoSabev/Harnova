@@ -153,6 +153,15 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
   const [problems, setProblems] = useState<Key[] | null>(null);
   const [armed, setArmed] = useState<"off" | "mic" | "keys">("off");
   const [running, setRunning] = useState(false);
+  // D-827: while the tour runs, Home shows its stage layout (the tiles and the next step she outlines), whatever the
+  // person arranged for themself
+  useEffect(() => {
+    if (!running) return;
+    document.body.dataset.stageTour = "";
+    return () => {
+      delete document.body.dataset.stageTour;
+    };
+  }, [running]);
   const [stuck, setStuck] = useState<NovaStep | null>(null);
   const [failed, setFailed] = useState(false);
   const mic = useRef<{ stop(): void } | null>(null);
