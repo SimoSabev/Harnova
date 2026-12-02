@@ -1,7 +1,7 @@
 import { HarnessProfile, profileHash } from "@mandat/contract";
 import { describe, expect, it } from "vitest";
 import { FIXTURES, memView } from "./fixtures.test-helper.js";
-import { proposeProfile, scanRepo } from "./index.js";
+import { profileWithBrief, proposeProfile, scanRepo } from "./index.js";
 
 const history = { subjects: ["fix: cart rounding", "feat: coupons", "docs: readme", "fix(cart): threshold"], diffLines: [12, 40, 3, 8] };
 
@@ -57,6 +57,19 @@ describe("the profile from the approved brief (D-601)", () => {
     expect(p.sources).toMatchObject({ "b.summary": "human", "b.commands": "human", "b.boundaries": "human" });
     expect(HarnessProfile.safeParse(p.profile).success).toBe(true);
     expect(p.profile.profile_hash).toBe(profileHash(p.profile.layers));
+  });
+  // D-826: the one approval in the chat — the brief is added to the proposed profile the person sees, without a new scan
+  it("D-826: a proposed profile without the brief gets it — the same layers as a scan with the brief, a new version", () => {
+    const scan = scanRepo(memView({ ...FIXTURES["npm-vitest"] }));
+    const bare = proposeProfile(scan, { repoId: "local", version: 1 }).profile;
+    const merged = profileWithBrief(bare, brief, 2);
+    const scanned = proposeProfile(scan, { repoId: "local", version: 2, brief }).profile;
+    expect(merged?.version).toBe(2);
+    expect(merged?.profile_hash).toBe(scanned.profile_hash);
+    expect(merged?.sources).toEqual(scanned.sources);
+    expect(HarnessProfile.safeParse(merged).success).toBe(true);
+    // a profile that already carries a brief is not given a second one
+    expect(profileWithBrief(scanned, brief, 3)).toBeNull();
   });
   it("without a brief nothing changes", () => {
     const scan = scanRepo(memView({ ...FIXTURES["npm-vitest"] }));

@@ -47,6 +47,15 @@ function withBrief(b: ProfileLayersInput["b"], brief: ProjectBrief, sources: Rec
   return { ...b, summary, commands, boundaries: [...keep, ...b.boundaries].slice(0, 40) };
 }
 
+/** D-826: the one approval in the chat — the approved brief added to a proposed profile the person sees (no new scan); null
+ * when that profile already carries a brief (its summary came from a person) */
+export function profileWithBrief(p: Pick<HarnessProfile, "repo_id" | "layers" | "sources">, brief: ProjectBrief, version: number): HarnessProfile | null {
+  if (p.sources["b.summary"] === "human") return null;
+  const sources: Record<string, FieldSource> = { ...(p.sources as Record<string, FieldSource>) };
+  const layers: ProfileLayersInput = { ...p.layers, b: withBrief(p.layers.b, brief, sources) };
+  return sealProfile({ version, repo_id: p.repo_id, layers, sources, approved_by: null, approved_at: null });
+}
+
 export function proposeProfile(scan: ScanResult, o: { repoId: string; version: number; baseline?: Baseline | null; history?: GitHistory | null; brief?: ProjectBrief | null }): ProfileProposal {
   const p = propose(scan, { baseline: o.baseline ?? null });
   const sources: Record<string, FieldSource> = {};
