@@ -651,7 +651,8 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       if (step.needs === "sealed" && !(live && jobSealed(live))) continue;
       if (step.id === "questions" && !target("questions")) continue;
       // D-821: the big word of the beat is its own short shot, before the outline lands
-      if (step.kicker && (!step.focus || target(step.focus))) {
+      const focusName = step.focus;
+      if (step.kicker && (!focusName || (await waitFor(c, () => target(focusName) !== null, FOCUS_WAIT_MS, 100)))) {
         kicks += 1;
         setKicker({ word: step.kicker, n: kicks });
         shown(`kicker:${step.kicker}`);
