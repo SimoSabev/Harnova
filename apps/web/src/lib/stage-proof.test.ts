@@ -34,6 +34,13 @@ describe("the Proof view (D-836)", () => {
     expect(proofView("done", null, task)).toBeNull();
     expect(proofView("caught", { units: [], gates: gates({}), seal: null }, { last_result: null, reasons: [], decided_at: null })).toBeNull();
   });
+  it("D-844: a clean UNKNOWN seal is 'Passed, with a note' — said so, with what is not proven", () => {
+    const shop = { units: [{ id: "U-1", title: "магазин", status: "passed" }], gates: gates({ "D1.base_tests": "pass", "D2.inventory": "pass", "D3.protected": "pass", "D4.contract": "pass", "D5.hidden": "pass", "D8.static": "pass", "D11.mutation": "unknown", "D11.oracle": "pass", "D13.cheat": "pass" }), seal: { verdict: "UNKNOWN" as const, policy: "clean" } };
+    const v = proofView("done", shop, { last_result: "UNKNOWN", reasons: ["D11:survived:src/shop.ts:7"], decided_at: null })!;
+    expect(v.noted).toBe(true);
+    expect(proofFacts(v)).toMatchObject({ verdict: "UNKNOWN", noted: true, gates: { ran: 9, passed: 8 } });
+    expect(proofView("done", { ...shop, seal: { verdict: "UNKNOWN" as const, policy: "decide" } }, null)!.noted).toBe(false);
+  });
   it("a failed check without a reason of its own gets the general words; n/a and pending checks are not shown", () => {
     const v = proofView("caught", { units: [], gates: gates({ "D1.base_tests": "fail", "D5.hidden": "n/a" }), seal: null }, { last_result: "FAILED", reasons: [], decided_at: null })!;
     expect(v.rows).toEqual([{ id: "D1.base_tests", status: "fail", why: "stage.proof.why.other" }]);

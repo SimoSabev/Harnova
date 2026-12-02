@@ -23,8 +23,10 @@ export interface ProofView {
   reasons: string[];
   /** when the verdict came (ISO; null: not known) */
   at: string | null;
+  /** D-844: a clean UNKNOWN seal — the screen's "Passed, with a note" */
+  noted: boolean;
 }
-export interface ProofJob { units: readonly { id: string; title: string; status: string }[]; gates: readonly GateRow[]; seal: { verdict: VerdictResult } | null }
+export interface ProofJob { units: readonly { id: string; title: string; status: string }[]; gates: readonly GateRow[]; seal: { verdict: VerdictResult; policy?: string | null } | null }
 export interface ProofTask { last_result: VerdictResult | null; reasons: readonly string[]; decided_at: string | null }
 
 // the plain words the screen has for a reason (the same sentences Nova says, contract PROOF_PLAIN_BG)
@@ -51,7 +53,7 @@ export function proofView(kind: StageProofKind, job: ProofJob | null, task: Proo
     rows.push({ id: g.id, status: g.status, why: g.status === "pass" ? null : whyKey(g.id, reasons) });
   }
   const units = job.units.map((u) => ({ id: u.id, title: u.title, status: u.status }));
-  return { kind, verdict, units, unitsPassed: units.filter((u) => u.status === "passed").length, rows, reasons, at: task?.decided_at ?? null };
+  return { kind, verdict, units, unitsPassed: units.filter((u) => u.status === "passed").length, rows, reasons, at: task?.decided_at ?? null, noted: job.seal?.verdict === "UNKNOWN" && job.seal.policy === "clean" };
 }
 
 /** what Nova's lines need (contract proofLines) */
@@ -63,5 +65,6 @@ export function proofFacts(v: ProofView): StageProofFacts {
     gates: { ran: v.rows.length, passed: v.rows.filter((r) => r.status === "pass").length },
     reasons: v.reasons,
     at: v.at ? new Date(v.at) : null,
+    ...(v.noted ? { noted: true } : {}),
   };
 }

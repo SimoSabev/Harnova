@@ -35,7 +35,7 @@ function Row({ row, lit, t }: { row: ProofRow; lit: boolean; t: T }) {
   );
 }
 
-function Stamp({ verdict, t }: { verdict: ProofView["verdict"]; t: T }) {
+function Stamp({ verdict, noted, t }: { verdict: ProofView["verdict"]; noted: boolean; t: T }) {
   const [down, setDown] = useState(false);
   useEffect(() => {
     const id = window.requestAnimationFrame(() => setDown(true));
@@ -44,20 +44,20 @@ function Stamp({ verdict, t }: { verdict: ProofView["verdict"]; t: T }) {
   const color = verdict === "VERIFIED" ? "#36d07e" : verdict === "FAILED" ? "#ff4d4d" : "#ffb020";
   return (
     <div
-      data-proof-stamp={verdict}
+      data-proof-stamp={noted ? "NOTED" : verdict}
       className="pointer-events-none ml-[2%] mt-[7vh] inline-block origin-left rounded-2xl border-[6px] px-8 py-3 font-display font-black uppercase tracking-wider"
       style={{
         color,
         borderColor: color,
         background: "rgb(6 9 11 / 0.82)",
-        fontSize: "clamp(48px, 5.6vw, 112px)",
+        fontSize: noted ? "clamp(34px, 3.6vw, 72px)" : "clamp(48px, 5.6vw, 112px)",
         transform: `rotate(-8deg) scale(${down ? 1 : 1.5})`,
         opacity: down ? 1 : 0,
         transition: "transform 380ms cubic-bezier(.2,1.4,.4,1), opacity 200ms ease-out",
         boxShadow: `0 0 60px ${color}55`,
       }}
     >
-      {t(verdict === "VERIFIED" ? "verdict.verified" : verdict === "FAILED" ? "verdict.failed" : "verdict.unknown")}
+      {t(verdict === "VERIFIED" ? "verdict.verified" : verdict === "FAILED" ? "verdict.failed" : noted ? "status.noted.label" : "verdict.unknown")}
     </div>
   );
 }
@@ -80,7 +80,7 @@ export function StageProof({ view, shown, stamp, t }: { view: ProofView | null; 
             ))}
           </ul>
           {/* the stamp lands under what the agent claimed (above the clock in the corner) */}
-          {stamp && <Stamp verdict={view.verdict} t={t} />}
+          {stamp && <Stamp verdict={view.verdict} noted={view.noted} t={t} />}
         </section>
         <section className="min-h-0">
           <p className="text-white/60 uppercase tracking-[0.18em]" style={{ fontSize: "clamp(14px, 1.2vw, 22px)" }}>
