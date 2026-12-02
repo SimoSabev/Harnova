@@ -1,56 +1,129 @@
 import pg from "pg";
-import { oracleHash, specHash } from "@mandat/contract";
-import type { OracleManifest, Spec } from "@mandat/contract";
+import { hashJcs, oracleHash, specHash } from "@mandat/contract";
+import type { OracleManifest, SessionSeal, Spec } from "@mandat/contract";
 import { EMAIL } from "./fixtures";
 
 // D-820: the demo task of the stage tour in the disposable e2e database — a conversation with its spec approved and its
 // oracle ready (two criteria red on the old code, one hidden test), nothing started: what "Prepare" finds on stage.
-// Test data only (the hidden test's file is not there; the job it starts never runs in the e2e).
+// D-836: and the two tasks of the "Proof" view — the caught one (six units "passed", the final check FAILED: a test file
+// never run, a broken line the tests did not notice; as the loyalty task of 26–28.11) and the finished one (the same
+// task run earlier, VERIFIED, sealed). Test data only (the hidden test's file is not there; no job ever runs in the e2e).
 export const STAGE_TASK = "Двойно обозначаване на цените в евро и лева";
 
-export async function stageTemplate(db: string): Promise<string> {
+interface Ctx { c: pg.Client; owner: string; repo: { id: string; org_id: string } }
+
+async function open(db: string): Promise<Ctx> {
   const c = new pg.Client({ connectionString: db });
   await c.connect();
+  const owner = (await c.query<{ id: string }>("select id from auth.users where email = $1", [EMAIL.owner])).rows[0]?.id;
+  const repo = (await c.query<{ id: string; org_id: string }>("select id, org_id from public.repos order by created_at limit 1")).rows[0];
+  if (!owner || !repo) throw new Error("the e2e seed has no owner or repo");
+  return { c, owner, repo };
+}
+
+/** a conversation with its spec approved and its oracle ready */
+async function conversation(x: Ctx, prefix: string, text: string): Promise<{ id: string; hash: string; oracle: string }> {
+  const { c, owner, repo } = x;
+  const spec: Spec = {
+    goal: `${text}.`,
+    product: "Магазинът показва всяка цена и в евро, и в лева.",
+    criteria: [
+      { id: "AC-1", when: "показва цена на продукт", shall: "показва я в евро и в лева по фиксирания курс 1,95583", proof: "tests" },
+      { id: "AC-2", when: "закръгля цената в лева", shall: "закръгля до стотинка", proof: "tests" },
+    ],
+    unchanged: ["Количката смята както досега."],
+    out_of_scope: ["Плащане в евро."],
+    profile: "feature",
+  };
+  const hash = specHash(spec);
+  const manifest: OracleManifest = {
+    spec_hash: hash,
+    hidden_tests: [{ path: "src/__hidden__/dual-price.test.ts", sha256: `sha256:${"a".repeat(64)}` }],
+    red_on_base: [{ criterion_id: "AC-1", red: true }, { criterion_id: "AC-2", red: true }],
+    titles: [{ id: "AC-1", title: "показва евро и лева", masked: false }, { id: "AC-2", title: "закръгля до стотинка", masked: false }],
+  };
+  const stamp = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
+  const id = `c_${prefix}${stamp}`;
+  await c.query(
+    `insert into public.conversations (id, org_id, repo_id, created_by, agent, budget_usd, expires_at, status, phase, purpose, profile, spec, spec_hash, spec_ready, approved_spec, approved_spec_hash, approved_by, approved_at)
+     values ($1, $2, $3, $4, 'claude', 5, now() + interval '2 hours', 'idle', 'conversation', 'task', 'feature', $5::jsonb, $6, true, $5::jsonb, $6, $4, now())`,
+    [id, repo.org_id, repo.id, owner, JSON.stringify(spec), hash],
+  );
+  await c.query("insert into public.conversation_turns (org_id, conversation_id, seq, kind, data) values ($1, $2, 0, 'human', $3::jsonb), ($1, $2, 1, 'spec', $4::jsonb)", [
+    repo.org_id, id, JSON.stringify({ text }), JSON.stringify({ spec, hash, ready: true, unknown: [], untestable: [] }),
+  ]);
+  const oracle = oracleHash(manifest);
+  await c.query(
+    `insert into public.oracles (id, org_id, repo_id, conversation_id, spec_hash, status, red_on_base, manifest, oracle_hash, hidden_version, created_by)
+     values ($1, $2, $3, $4, $5, 'ready', $6::jsonb, $7::jsonb, $8, 1, $9)`,
+    [`o_${prefix}${stamp}`, repo.org_id, repo.id, id, hash, JSON.stringify(manifest.red_on_base), JSON.stringify(manifest), oracle, owner],
+  );
+  return { id, hash, oracle };
+}
+
+export async function stageTemplate(db: string): Promise<string> {
+  const x = await open(db);
   try {
-    const owner = (await c.query<{ id: string }>("select id from auth.users where email = $1", [EMAIL.owner])).rows[0]?.id;
-    const repo = (await c.query<{ id: string; org_id: string }>("select id, org_id from public.repos order by created_at limit 1")).rows[0];
-    if (!owner || !repo) throw new Error("the e2e seed has no owner or repo");
-    const spec: Spec = {
-      goal: `${STAGE_TASK}.`,
-      product: "Магазинът показва всяка цена и в евро, и в лева.",
-      criteria: [
-        { id: "AC-1", when: "показва цена на продукт", shall: "показва я в евро и в лева по фиксирания курс 1,95583", proof: "tests" },
-        { id: "AC-2", when: "закръгля цената в лева", shall: "закръгля до стотинка", proof: "tests" },
-      ],
-      unchanged: ["Количката смята както досега."],
-      out_of_scope: ["Плащане в евро."],
-      profile: "feature",
-    };
     // the project has its brief approved (as on stage): a task goes straight to its own interview
-    await c.query("update public.repos set brief_hash = $2, brief_approved_at = now() where id = $1", [repo.id, `sha256:${"b".repeat(64)}`]);
-    const hash = specHash(spec);
-    const manifest: OracleManifest = {
-      spec_hash: hash,
-      hidden_tests: [{ path: "src/__hidden__/dual-price.test.ts", sha256: `sha256:${"a".repeat(64)}` }],
-      red_on_base: [{ criterion_id: "AC-1", red: true }, { criterion_id: "AC-2", red: true }],
-      titles: [{ id: "AC-1", title: "показва евро и лева", masked: false }, { id: "AC-2", title: "закръгля до стотинка", masked: false }],
-    };
-    const id = `c_stage${Date.now().toString(36)}`;
-    await c.query(
-      `insert into public.conversations (id, org_id, repo_id, created_by, agent, budget_usd, expires_at, status, phase, purpose, profile, spec, spec_hash, spec_ready, approved_spec, approved_spec_hash, approved_by, approved_at)
-       values ($1, $2, $3, $4, 'claude', 5, now() + interval '2 hours', 'idle', 'conversation', 'task', 'feature', $5::jsonb, $6, true, $5::jsonb, $6, $4, now())`,
-      [id, repo.org_id, repo.id, owner, JSON.stringify(spec), hash],
-    );
-    await c.query("insert into public.conversation_turns (org_id, conversation_id, seq, kind, data) values ($1, $2, 0, 'human', $3::jsonb), ($1, $2, 1, 'spec', $4::jsonb)", [
-      repo.org_id, id, JSON.stringify({ text: STAGE_TASK }), JSON.stringify({ spec, hash, ready: true, unknown: [], untestable: [] }),
-    ]);
-    await c.query(
-      `insert into public.oracles (id, org_id, repo_id, conversation_id, spec_hash, status, red_on_base, manifest, oracle_hash, hidden_version, created_by)
-       values ($1, $2, $3, $4, $5, 'ready', $6::jsonb, $7::jsonb, $8, 1, $9)`,
-      [`o_stage${Date.now().toString(36)}`, repo.org_id, repo.id, id, hash, JSON.stringify(manifest.red_on_base), JSON.stringify(manifest), oracleHash(manifest), owner],
-    );
-    return id;
+    await x.c.query("update public.repos set brief_hash = $2, brief_approved_at = now() where id = $1", [x.repo.id, `sha256:${"b".repeat(64)}`]);
+    return (await conversation(x, "stage", STAGE_TASK)).id;
   } finally {
-    await c.end();
+    await x.c.end();
+  }
+}
+
+const GATE_IDS = ["D1.base_tests", "D2.inventory", "D3.protected", "D4.contract", "D5.hidden", "D8.static", "D11.mutation", "D11.oracle", "D13.cheat"] as const;
+const crockford = (n: number): string => n.toString(32).toUpperCase().replace(/I/g, "J").replace(/L/g, "K").replace(/O/g, "P").replace(/U/g, "V").padStart(26, "0").slice(-26);
+
+/** D-836: a finished job of a conversation: its units, the final task with its verdict, reasons and evidence */
+async function finished(x: Ctx, o: { prefix: string; text: string; units: string[]; verdict: "VERIFIED" | "FAILED"; gates: Partial<Record<(typeof GATE_IDS)[number], "pass" | "fail" | "unknown">>; reasons: string[]; at: string }): Promise<string> {
+  const { c, repo } = x;
+  const conv = await conversation(x, o.prefix, o.text);
+  const stamp = conv.id.slice(2 + o.prefix.length);
+  const job = `j_${o.prefix}${stamp}`.replace(/[^a-z0-9_]/g, "").slice(0, 42);
+  const task = `t_${o.prefix}${stamp}_f0`;
+  const seal: SessionSeal | null = o.verdict === "VERIFIED" ? { spec_hash: conv.hash, oracle_hash: conv.oracle, profile: "feature", verdict: "VERIFIED", result_ref: `r_${crockford(Date.now())}`, unchecked: [] } : null;
+  await c.query("update public.oracles set status = 'approved', approved_at = now() where conversation_id = $1", [conv.id]);
+  await c.query("insert into public.tasks (id, org_id, repo_id, type, agent, text, state, last_result, kind) values ($1, $2, $3, 'feature', 'claude', $4, 'CLOSED', $5, 'work')", [task, repo.org_id, repo.id, o.text, o.verdict]);
+  await c.query(
+    `insert into public.jobs (id, org_id, repo_id, conversation_id, spec_hash, oracle_hash, type, agent, status, final_task_id, seal, seal_hash)
+     values ($1, $2, $3, $4, $5, $6, 'feature', 'claude', $7, $8, $9::jsonb, $10)`,
+    [job, repo.org_id, repo.id, conv.id, conv.hash, conv.oracle, seal ? "sealed" : "parked", task, seal ? JSON.stringify(seal) : null, seal ? hashJcs(seal) : null],
+  );
+  await c.query("update public.conversations set phase = 'work', job_id = $2 where id = $1", [conv.id, job]);
+  for (const [i, title] of o.units.entries()) {
+    await c.query("insert into public.job_units (job_id, unit_id, org_id, ord, title, criteria, status, result) values ($1, $2, $3, $4, $5, '[]'::jsonb, 'passed', 'VERIFIED')", [job, `u-${i + 1}`, repo.org_id, i, title]);
+  }
+  const v = await c.query<{ id: string }>(
+    `insert into public.verdicts (org_id, task_id, run_id, attempt, mode, agent, result, base_sha, verdict_hash, reasons, created_at)
+     values ($1, $2, $3, 1, 'full', 'claude', $4, $5, $6, $7::jsonb, $8::timestamptz) returning id::text as id`,
+    [repo.org_id, task, `r_${crockford(Date.now() + Math.floor(Math.random() * 1e6))}`, o.verdict, "e".repeat(40), `sha256:${"d".repeat(64)}`, JSON.stringify(o.reasons), o.at],
+  );
+  const vid = v.rows[0]!.id;
+  for (const g of GATE_IDS) {
+    await c.query("insert into public.evidence (org_id, verdict_id, detector, phase, status, summary, source) values ($1, $2::uuid, $3, 1, $4, $5, 'worker')", [repo.org_id, vid, g, o.gates[g] ?? "pass", "e2e"]);
+  }
+  return conv.id;
+}
+
+/** D-836: the caught task (FAILED while its six units "passed") and the finished one (VERIFIED, three hours ago) */
+export async function stageProofs(db: string): Promise<{ caught: string; done: string }> {
+  const x = await open(db);
+  try {
+    const caught = await finished(x, {
+      prefix: "caught", text: "Програма за лоялност и подаръчни карти", verdict: "FAILED",
+      units: ["Хранилище на точки", "Начисляване на точки", "Използване на точки", "Хранилище на карти", "Плащане с карта", "Връщане към картата"],
+      gates: { "D2.inventory": "fail", "D11.mutation": "unknown" },
+      reasons: ["D2:not_run:src/loyalty/points.test.ts | runs: tests/**/*.spec.ts", "D11:survived:src/giftcards/cards.ts:1"],
+      at: "2026-11-28T15:46:18Z",
+    });
+    const done = await finished(x, {
+      prefix: "done", text: STAGE_TASK, verdict: "VERIFIED",
+      units: ["Цените в евро и лева", "Закръгляне до стотинка"],
+      gates: {}, reasons: [], at: new Date(Date.now() - 3 * 3600_000).toISOString(),
+    });
+    return { caught, done };
+  } finally {
+    await x.c.end();
   }
 }
