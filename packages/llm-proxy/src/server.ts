@@ -15,7 +15,7 @@ import { SEARCH_ROUTES, SEARCH_UPSTREAM, forwardSearch } from "./search-upstream
 import type { SearchProviderId } from "./search-upstream.js";
 import type { BootOptions } from "./boot.js";
 import { HARNOVA_DEFAULT, HarnovaSaying } from "@mandat/contract";
-import { SAY_MODELS, VoiceError, choosePronunciation, ensureVoiceAgent, syncVoiceAgent, voiceSay, voiceSignedUrl } from "./voice-upstream.js";
+import { SAY_MODELS, VoiceError, choosePronunciation, ensureVoiceAgent, voiceSay, voiceSession } from "./voice-upstream.js";
 import type { SayModel } from "./voice-upstream.js";
 import type { VoiceAgentState } from "./voice-upstream.js";
 
@@ -470,15 +470,14 @@ export function createProxyServer(o: ProxyServerOptions): { inference: http.Serv
       }
       if (op === "session") {
         if (!prev) return { status: 409, body: { error: "voice_no_agent" } };
-        // D-588: bring the agent up to date with this code first; a failure keeps the old agent (and is logged)
-        let agent = prev;
-        try {
-          agent = await syncVoiceAgent({ fetch: voiceFetch, key, prev });
-          if (agent !== prev) writeFileSync(voiceFile, JSON.stringify(agent), { mode: 0o600 });
-        } catch (e) {
-          if (e instanceof VoiceError) voiceLog({ voice_error: e.code, detail: e.detail || "sync" });
-        }
-        return { status: 200, body: { signed_url: await voiceSignedUrl({ fetch: voiceFetch, key, agentId: agent.agent_id }) } };
+        // D-588: bring the agent up to date with this code first; a failure keeps the old agent (and is logged).
+        // D-861: an agent of another account (a new key) is made again with this key in the same request
+        const signed = await voiceSession({
+          fetch: voiceFetch, key, prev,
+          save: (s) => writeFileSync(voiceFile, JSON.stringify(s), { mode: 0o600 }),
+          log: (e) => voiceLog({ voice_error: e.code, detail: e.detail || "sync" }),
+        });
+        return { status: 200, body: { signed_url: signed } };
       }
       let req: unknown;
       try {
