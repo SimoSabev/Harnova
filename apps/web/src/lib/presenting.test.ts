@@ -28,6 +28,7 @@ describe("a criterion as one short line (D-847)", () => {
     expect(shortCriterion({ when: "поръчка е платена успешно с крайна сума X цента (след отстъпките, с доставката)", shall: "клиентът получава floor(X/100) точки, веднъж за поръчка; повторно извикване не добавя точки" }))
       .toEqual({ when: "поръчка е платена успешно с крайна сума X цента", shall: "клиентът получава floor(X/100) точки, веднъж за поръчка" });
     expect(shortCriterion({ when: "WHEN the order is paid.", shall: "THE SYSTEM SHALL add points." })).toEqual({ when: "the order is paid", shall: "add points" });
+    expect(shortCriterion({ when: "a price is shown", shall: "the system shows it in euro; nothing else changes" })).toEqual({ when: "a price is shown", shall: "shows it in euro" });
     expect(shortCriterion({ when: "Когато се извика listProducts()", shall: "системата връща Product[] с поне 5 продукта" })).toEqual({ when: "се извика listProducts()", shall: "връща Product[] с поне 5 продукта" });
   });
   it("a long part is cut at a word and says so", () => {

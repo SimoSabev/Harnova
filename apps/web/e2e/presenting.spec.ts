@@ -143,10 +143,11 @@ test("the project page: one project, its frame in four marked blocks", async ({ 
   await expect(page.getByText("Рамката на проекта", { exact: true })).toBeVisible();
 });
 
-test("the address picks the box's agent (agent=…)", async ({ page }) => {
+// The box's agent from the address (agent=…) is chosen by lib/chat.ts boxAgent (unit tests in chat.test.ts): the e2e app
+// has no `mandat local`, so its box offers no agent at all. Here: the address with agent= opens the box for the project.
+test("the address with agent=… opens the box for the project", async ({ page }) => {
   await login(page, EMAIL.owner);
   await page.goto(`/?repo=${repo}&agent=fake:skip-test`);
-  await expect(page.getByRole("button", { name: /^Агент/ })).toContainText("Демо: прескача тест");
-  await page.goto(`/?repo=${repo}`);
-  await expect(page.getByRole("button", { name: /^Агент/ })).not.toContainText("прескача тест");
+  await expect(page.getByLabel("Какво да направи агентът")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Проект/ })).toBeVisible();
 });

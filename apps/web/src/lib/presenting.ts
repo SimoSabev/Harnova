@@ -24,7 +24,7 @@ export function presentingAgentLabel(id: string, label: string, word: string): s
 const WHEN_WORDS = /^\s*(when|\u043a\u043e\u0433\u0430\u0442\u043e|\u043a\u043e\u0433\u0430)\s+/iu;
 const SYS = "\u0441\u0438\u0441\u0442\u0435\u043c\u0430\u0442\u0430";
 const MUST = "\u0442\u0440\u044f\u0431\u0432\u0430";
-const SHALL_WORDS = new RegExp(`^\\s*(the system shall|${SYS} ${MUST} \u0434\u0430|${SYS} ${MUST}|${SYS})\\s+`, "iu");
+const SHALL_WORDS = new RegExp(`^\\s*(the system shall|the system|${SYS} ${MUST} \u0434\u0430|${SYS} ${MUST}|${SYS})\\s+`, "iu");
 
 function clip(s: string, max: number): string {
   if (s.length <= max) return s;
