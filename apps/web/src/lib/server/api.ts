@@ -44,6 +44,7 @@ import { z } from "zod";
 import { UUID } from "./sql";
 import type { ColumnNo } from "../board";
 import { TwinRuleBody, decideTwinRule } from "./twin";
+import { resetHomeLayout, saveHomeLayout } from "./home";
 
 // Demo prompt §8.1: the internal API as plain functions (Request → Response); app/api/**/route.ts only wires deps.
 export interface ApiDeps {
@@ -551,6 +552,20 @@ export async function putPreferences(req: Request, d: ApiDeps): Promise<Response
   const p = Preferences.partial().safeParse(k.body);
   if (!p.success || (typeof p.data.defaultAgent === "string" && !RunnableAgentRef.safeParse(p.data.defaultAgent).success)) return json(400, { error: "bad_preferences" });
   return (await k.keys.setPrefs(k.body as Partial<Preferences>)) ? json(200, { ok: true }) : unavailable();
+}
+
+// D-827: the person's own Home — any member arranges theirs (Origin + CSRF + the schema); DELETE is "reset to default"
+export async function putHomeLayout(req: Request, d: ApiDeps): Promise<Response> {
+  const p = await post(req, d);
+  if (p instanceof Response) return p;
+  const r = await saveHomeLayout(d.db, { uid: p.uid, org: p.org, body: p.body });
+  return json(r.status, r.body);
+}
+export async function deleteHomeLayout(req: Request, d: ApiDeps): Promise<Response> {
+  const p = await post(req, d);
+  if (p instanceof Response) return p;
+  const r = await resetHomeLayout(d.db, { uid: p.uid, org: p.org });
+  return json(r.status, r.body);
 }
 
 // D-388: "Add project" from the web — `mandat local` mirrors the folder, adds the repo and queues the rules scan
