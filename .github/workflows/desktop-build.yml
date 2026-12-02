@@ -27,11 +27,13 @@ jobs:
             target: linux
     runs-on: ${{ matrix.os }}
     env:
-      MANDAT_DESKTOP_OUT: ${{ runner.temp }}/mandat-desktop
       # unsigned on purpose: electron-builder must not look for a certificate in the runner's keychain
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
+      # D-829: the runner context is not given to the job's env — the output folder is set here, from the runner's temp
+      - run: echo "MANDAT_DESKTOP_OUT=$RUNNER_TEMP/mandat-desktop" >> "$GITHUB_ENV"
+        shell: bash
       - uses: actions/checkout@v7.0.1
       # D-030: no `version` input; pnpm comes from packageManager "pnpm@12.14.0".
       - uses: pnpm/action-setup@v6.1.0
@@ -52,11 +54,11 @@ jobs:
         run: xvfb-run -a pnpm --dir apps/desktop e2e
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: harness-${{ matrix.target }}
+          name: harnova-${{ matrix.target }}
           path: |
-            ${{ env.MANDAT_DESKTOP_OUT }}/release/Harness-*.dmg
-            ${{ env.MANDAT_DESKTOP_OUT }}/release/Harness-*.exe
-            ${{ env.MANDAT_DESKTOP_OUT }}/release/Harness-*.AppImage
-            ${{ env.MANDAT_DESKTOP_OUT }}/release/Harness-*.deb
+            ${{ env.MANDAT_DESKTOP_OUT }}/release/Harnova-*.dmg
+            ${{ env.MANDAT_DESKTOP_OUT }}/release/Harnova-*.exe
+            ${{ env.MANDAT_DESKTOP_OUT }}/release/Harnova-*.AppImage
+            ${{ env.MANDAT_DESKTOP_OUT }}/release/Harnova-*.deb
           if-no-files-found: error
           retention-days: 14

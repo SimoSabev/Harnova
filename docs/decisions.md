@@ -7735,3 +7735,18 @@ pgTAP home_layouts.test.sql (6). Статус: решено от кодера.
 Тестове: web task-list.test.ts (+3), home.test.ts (queued след срока), server conversation.test.ts (`expires_at`,
 `replaced`; PGlite), workspace-list.test.ts (изтекъл и три интервюта на един проект: само най-новото чака, броят на
 значката = редовете на списъка). Статус: решено от кодера.
+
+## D-829 Сборката на приложението в GitHub тръгва (3.12.2026)
+Симо: „оправи desktop-build workflow-а“. `.github/workflows/desktop-build.yml` падаше за 0 s при всяко пускане
+(„This run likely failed because of a workflow file issue“, run 46982288774, също и на 27.11).
+Причини:
+1. `env` на ниво job ползваше `${{ runner.temp }}`, а там GitHub дава само `github`, `needs`, `strategy`, `matrix`,
+   `vars`, `secrets` и `inputs` (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability,
+   3.12.2026). Папката `MANDAT_DESKTOP_OUT` вече се задава в първата стъпка от `$RUNNER_TEMP` през `$GITHUB_ENV`
+   (`shell: bash`, за да е същото и на Windows).
+2. Файловете за качване се търсеха като `Harness-*`, а electron-builder ги пише като `Harnova-*` (`artifactName`) от
+   преименуването. Иначе `if-no-files-found: error` щеше да спре сборката след успешен build. Артефактите са `harnova-<os>`.
+Тест: scripts/desktop-build-yml.test.ts — контекстите в `env` на job, папката е зададена преди `dist:`, имената
+съвпадат с `artifactName`.
+[НП] Пълна сборка на трите ОС в GitHub не е пускана оттук (без push, правило 3): `gh workflow run desktop-build.yml`
+след push. Статус: решено от кодера.
