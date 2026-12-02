@@ -24,7 +24,7 @@ describe("the task box has no mode (D-630)", () => {
 
 // D-631: on a phone the two queues of the start page grew as wide as their longest title (one row of 42 873px), so the
 // page dragged sideways. Their grid has a column that may shrink below its content. D-809: the queues are on Home now.
-const home = { stats: { waiting: 2, running: 1, projects: 1, noBrief: 0 }, say: { key: "home.say.calm" as const, params: { n: 0 } }, actions: [], queue: { counts: { waiting: 2, running: 1, done: 3 }, waiting: [], running: [] } };
+const home = { stats: { waiting: 2, running: 1, projects: 1, noBrief: 0 }, say: { key: "home.say.calm" as const, params: { n: 0 } }, steps: [], projects: [], queue: { counts: { waiting: 2, running: 1, done: 3, need: { review: 0, failed: 0, interview: 0, reply: 2 } }, waiting: [], running: [], done: [] } };
 describe("the start page fits a phone (D-631)", () => {
   it("the queues' grid has one shrinkable column on a narrow screen", async () => {
     const { HomeDashboard } = await import("./home-dashboard");

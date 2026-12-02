@@ -1,28 +1,52 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { HOME_COLORS, HOME_DEFAULT, HOME_DENSITIES, HOME_PRESETS, HOME_SIZES, homePreset } from "@mandat/contract";
+import type { HomeLayout, HomeWidget, HomeWidgetId } from "@mandat/contract";
 import { useT } from "../i18n/client";
 import { errorText, postJson } from "../lib/client/api";
-import type { HomeBrief, HomeQueue } from "../lib/home";
-import { cleanTitle } from "../lib/task-groups";
-import { Hex, btn } from "./ui";
-import type { WsTask } from "./workspace";
+import { DENSITY, SPAN, SWATCH, homeGrid, moveBefore, moveWidget, setWidget, toneVar } from "../lib/home-layout";
+import type { HomeState, Placed } from "../lib/home-layout";
+import { QUIET, WIDGET, WIDGET_NAME } from "./home-widgets";
+import type { HomeView, WidgetCtx } from "./home-widgets";
+import { btn } from "./ui";
 
-// D-809 (Simo 30.11.2026): Home is the dashboard that used to sit over the task box — Harnova's line and its next step,
-// the day's tiles and the first rows of what needs the person and of what runs. A new task is a clean chat on its own page.
+export type { HomeView } from "./home-widgets";
 
-/** D-619: the start — Harnova's line and the dashboard of the list */
-export type HomeView = HomeBrief & { queue: HomeQueue<WsTask> };
+// D-809 (Simo 30.11.2026): Home is the dashboard that used to sit over the task box. A new task is a clean chat.
+// D-827 (Simo 2.12.2026): dynamic, easy to read at a glance, and fully customizable. The blocks are placed
+// by the state (lib/home-layout.ts) and the person arranges them in "Customize": show or hide, move (arrows or drag),
+// size, colour from the theme's palette, the density, whole-layout presets, reset. Saved per person on the server.
 
-/** D-619: the start is a small dashboard — Harnova's line and its next step, four tiles (what waits for you, what runs,
- * what is done, the projects) and the first rows of what needs you and of what runs now. The numbers are the list's own. */
-export function HomeDashboard({ home, agent, model }: { home: HomeView; /** the default agent and model a project's interview starts with */ agent: string | null; model: string | null }) {
+/** D-827: the stage tour sets data-stage-tour on <body> while it runs; Home then shows its stage layout */
+function useStageTour(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const read = () => setOn(document.body.dataset.stageTour !== undefined);
+    read();
+    const m = new MutationObserver(read);
+    m.observe(document.body, { attributes: true, attributeFilter: ["data-stage-tour"] });
+    return () => m.disconnect();
+  }, []);
+  return on;
+}
+
+type Save = "idle" | "saving" | "saved" | "failed";
+
+export function HomeDashboard({ home, agent, model, layout: saved = HOME_DEFAULT }: { home: HomeView; /** the default agent and model a project's interview starts with */ agent: string | null; model: string | null; /** D-827: the person's own layout */ layout?: HomeLayout }) {
   const t = useT();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // D-600: "Get to know <project>" opens the project's interview in the tasks page (its sheet over the chat)
+  const [layout, setLayout] = useState<HomeLayout>(saved);
+  const [editing, setEditing] = useState(false);
+  const [save, setSave] = useState<Save>("idle");
+  const [drag, setDrag] = useState<HomeWidgetId | null>(null);
+  const timer = useRef<number | null>(null);
+  const stage = useStageTour();
+
+  // D-600: "Get to know <project>" opens the project's interview — only for a project that has none (D-827)
   const onMeet = async (repo: string) => {
     if (!agent) return router.push("/welcome");
     setBusy(true);
@@ -34,51 +58,89 @@ export function HomeDashboard({ home, agent, model }: { home: HomeView; /** the 
     }
     router.push(`/?chat=${r.body.id}`);
   };
-  const { counts, waiting, running } = home.queue;
-  const total = counts.waiting + counts.running + counts.done;
-  const firstRunning = running[0]?.href ?? null;
-  const pct = (n: number) => (total > 0 ? Math.round((n / total) * 100) : 0);
-  const tile = (o: { n: number; label: string; sub: string; tone: string; bar: string; shape: string; href: string | null; fill: number }) => {
-    const body = (
-      <>
-        <span className="flex items-center justify-between">
-          <span className="text-xs font-medium text-mute">{o.label}</span>
-          <span aria-hidden="true" className={`${o.shape} inline-block size-2.5 ${o.n > 0 ? o.bar : "bg-line-strong"}`} />
-        </span>
-        <span className={`mt-1.5 block text-[28px] font-semibold leading-none tabular-nums ${o.n > 0 ? o.tone : "text-ink"}`}>{o.n}</span>
-        <span className="mt-1.5 block truncate text-xs text-faint">{o.sub}</span>
-        <span aria-hidden="true" className="mt-3 block h-1 overflow-hidden rounded-full bg-raised">
-          <span className={`block h-full rounded-full ${o.bar} transition-[width] duration-700`} style={{ width: `${o.fill}%` }} />
-        </span>
-      </>
-    );
-    const cls = "group rounded-[14px] border border-line bg-panel p-3.5 text-left shadow-[0_1px_2px_rgb(0_0_0/0.15)] transition duration-200";
-    return o.href ? <Link href={o.href} className={`${cls} hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_10px_24px_rgb(0_0_0/0.25)]`}>{body}</Link> : <div className={cls}>{body}</div>;
+
+  const persist = (next: HomeLayout) => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    setSave("saving");
+    timer.current = window.setTimeout(() => {
+      void postJson("/api/home/layout", next, "PUT").then((r) => setSave(r.status === 200 ? "saved" : "failed"));
+    }, 350);
   };
-  const share = (n: number) => t("home.tile.share", { n, of: total });
-  const row = (x: WsTask, live: boolean) => (
-    <li key={x.id}>
-      <Link href={x.href} className="group flex items-center gap-3 rounded-[10px] px-3 py-2.5 transition hover:bg-raised">
-        {live ? <span aria-hidden="true" className="relative flex size-2.5 shrink-0"><span className="absolute inset-0 animate-ping rounded-full bg-info opacity-40" /><span className="relative size-2.5 rounded-full bg-info" /></span> : <Hex tone={x.tone} className="size-2.5" />}
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm text-ink">{cleanTitle(x.text)}</span>
-          <span className="block truncate text-xs text-mute">{x.label} · {x.ago}</span>
-        </span>
-        <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4 shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>
-      </Link>
-    </li>
-  );
-  const interviews = home.actions.filter((a) => a.kind === "interview");
-  // D-709: a finished job waiting for review is the next step, before any interview
-  const review = home.actions.find((a) => a.kind === "link" && a.label.key === "home.act.review");
+  const change = (next: HomeLayout) => {
+    setLayout(next);
+    persist(next);
+  };
+  const reset = async () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    setLayout(homePreset("overview"));
+    setSave("saving");
+    const r = await postJson("/api/home/layout", {}, "DELETE");
+    setSave(r.status === 200 ? "saved" : "failed");
+  };
+  useEffect(() => {
+    if (!editing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setEditing(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [editing]);
+
+  const shown = stage ? homePreset("stage") : layout;
+  const edit = editing && !stage;
+  const { counts } = home.queue;
+  const state: HomeState = { steps: home.steps.length, waiting: counts.waiting, running: counts.running, done: counts.done, projects: home.stats.projects, noBrief: home.stats.noBrief };
+  const grid = homeGrid(shown, state, { editing: edit });
+  const d = DENSITY[shown.density];
+  const widgetOf = (id: HomeWidgetId) => shown.widgets.find((w) => w.id === id) as HomeWidget;
+
+  const block = (b: Placed) => {
+    const w = widgetOf(b.id);
+    const tone = toneVar(b.id, w.color, state);
+    const c: WidgetCtx = { t, home, density: shown.density, span: b.span, busy, onMeet: (repo) => void onMeet(repo) };
+    const Body = WIDGET[b.id];
+    const bare = b.id === "pulse" && !edit;
+    const count = b.id === "waiting" ? counts.waiting : b.id === "running" ? counts.running : b.id === "done" ? counts.done : b.id === "projects" ? home.stats.projects : null;
+    const style = bare ? undefined : { borderColor: `color-mix(in oklab, ${tone} 34%, var(--line))`, background: `color-mix(in oklab, ${tone} 5%, var(--panel))` };
+    return (
+      <section key={b.id} aria-label={t(WIDGET_NAME[b.id])} data-home-widget={b.id} {...(b.id === "next" && home.steps.length > 0 ? { "data-stage": "home-next" } : {})}
+        style={style}
+        className={`${SPAN[b.span]} relative flex min-w-0 flex-col ${bare ? "" : `rounded-[14px] border ${d.pad} shadow-[0_1px_2px_rgb(0_0_0/0.12)]`} ${edit ? "outline-1 outline-offset-2 outline-dashed outline-line-strong" : ""} ${drag === b.id ? "opacity-40" : ""} transition-[opacity,background-color,border-color] duration-200`}
+        draggable={edit}
+        onDragStart={edit ? (e) => { setDrag(b.id); e.dataTransfer.effectAllowed = "move"; } : undefined}
+        onDragEnd={edit ? () => setDrag(null) : undefined}
+        onDragOver={edit ? (e) => { if (drag && drag !== b.id) e.preventDefault(); } : undefined}
+        onDrop={edit ? (e) => { e.preventDefault(); if (drag) change(moveBefore(layout, drag, b.id)); setDrag(null); } : undefined}>
+        {edit && <Toolbar w={w} first={layout.widgets[0]?.id === b.id} last={layout.widgets.at(-1)?.id === b.id} onChange={change} layout={layout} />}
+        <div className={!b.show ? "pointer-events-none opacity-40" : ""}>
+          {/* editing: the toolbar names the block */}
+          {!bare && !edit && (
+            <p className="mb-1.5 flex items-center gap-2 px-1 text-xs font-medium" style={{ color: tone === "var(--line-strong)" ? "var(--mute)" : tone }}>
+              {b.id === "next" && <span aria-hidden="true" className="sig-diamond inline-block size-2.5" style={{ background: tone }} />}
+              {t(WIDGET_NAME[b.id])}
+              {count !== null && <span className="tabular-nums text-faint">{count}</span>}
+            </p>
+          )}
+          <Body c={c} />
+        </div>
+      </section>
+    );
+  };
+
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 pb-6 pt-2">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 pb-6 pt-2">
       <header className="flex flex-wrap items-start gap-3">
         <span aria-hidden="true" className="logo-mark mt-1 inline-block size-6 shrink-0" />
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-semibold tracking-[-0.01em]">{t("home.dash.title")}</h1>
           <p className="mt-0.5 text-sm leading-relaxed text-mute">{t(home.say.key, home.say.params)}</p>
         </div>
+        {!stage && (
+          <button type="button" aria-pressed={editing} onClick={() => setEditing((v) => !v)} className={`${editing ? btn.secondary : btn.ghost} rounded-full py-1.5`}>
+            <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
+            {t("home.edit")}
+          </button>
+        )}
         {/* D-809: a new task is its own clean chat */}
         <Link href="/" className={`${btn.primary} rounded-full py-1.5`}>
           <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
@@ -86,33 +148,98 @@ export function HomeDashboard({ home, agent, model }: { home: HomeView; /** the 
         </Link>
       </header>
       {error && <p role="alert" className="text-sm text-bad">{error}</p>}
-      <div data-stage="home-tiles" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {tile({ n: counts.waiting, label: t("home.tile.waiting"), sub: share(counts.waiting), tone: "text-warn", bar: "bg-warn", shape: "sig-diamond", href: waiting[0]?.href ?? null, fill: pct(counts.waiting) })}
-        {tile({ n: counts.running, label: t("home.tile.running"), sub: share(counts.running), tone: "text-info", bar: "bg-info", shape: "rounded-full", href: firstRunning, fill: pct(counts.running) })}
-        {tile({ n: counts.done, label: t("home.tile.done"), sub: share(counts.done), tone: "text-ok", bar: "bg-ok", shape: "rounded-full", href: null, fill: pct(counts.done) })}
-        {tile({ n: home.stats.projects, label: t("home.tile.projects"), sub: home.stats.noBrief > 0 ? t("home.tile.noBrief", { n: home.stats.noBrief }) : t("home.tile.allBriefs"), tone: "text-ink", bar: home.stats.noBrief > 0 ? "bg-warn" : "bg-accent", shape: "rounded-[3px]", href: "/harness", fill: home.stats.projects > 0 ? Math.round(((home.stats.projects - home.stats.noBrief) / home.stats.projects) * 100) : 0 })}
+      {edit && <EditPanel layout={layout} save={save} onChange={change} onReset={() => void reset()} onDone={() => setEditing(false)} />}
+      {/* D-631: one column that may shrink below its titles on a phone; twelve from tablet width */}
+      <div className={`grid grid-cols-[minmax(0,1fr)] md:grid-cols-12 ${d.gap}`}>
+        {grid.blocks.map(block)}
       </div>
-      {(review || interviews.length > 0) && (
-        <section aria-label={t("home.next")} data-stage="home-next" className="flex flex-wrap items-center gap-3 rounded-[14px] border border-warn/40 bg-warn-soft px-4 py-3">
-          <Hex tone="amber" className="size-3" />
-          <p className="min-w-0 flex-1 text-sm"><span className="font-medium text-warn">{t("home.next")}</span></p>
-          {review?.kind === "link" && <Link href={review.href} className={`${btn.primary} rounded-full py-1.5`}>{t(review.label.key, review.label.params)}</Link>}
-          {interviews.map((a) => a.kind === "interview" && (
-            <button key={a.repo} type="button" disabled={busy} onClick={() => void onMeet(a.repo)} className={`${review ? btn.secondary : btn.primary} rounded-full py-1.5`}>{t(a.label.key, a.label.params)}</button>
+      {grid.quiet.length > 0 && (
+        <ul aria-label={t("home.quiet")} className="flex flex-wrap gap-2">
+          {grid.quiet.map((id) => (
+            <li key={id} data-home-quiet={id} className="inline-flex items-center gap-2 rounded-full border border-line bg-panel px-3 py-1.5 text-xs text-mute">
+              <span aria-hidden="true" className="inline-block size-1.5 rounded-full bg-line-strong" />
+              <span className="font-medium text-ink/80">{t(WIDGET_NAME[id])}</span>
+              <span>{id === "pulse" ? "" : t(QUIET[id])}</span>
+            </li>
           ))}
-        </section>
+        </ul>
       )}
-      {/* D-631: one column that may shrink below its titles on a phone; two side by side from tablet width */}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <section aria-label={t("home.queue.waiting")} className="rounded-[14px] border border-line bg-panel p-1.5">
-          <p className="flex items-center gap-2 px-3 pb-1 pt-2 text-xs font-medium text-warn">{t("home.queue.waiting")}<span className="tabular-nums text-faint">{counts.waiting}</span></p>
-          {waiting.length > 0 ? <ul>{waiting.map((x) => row(x, false))}</ul> : <p className="px-3 pb-3 pt-1 text-sm text-mute">{t("home.queue.calm")}</p>}
-          {counts.waiting > waiting.length && <p className="px-3 pb-2 pt-1 text-xs text-faint">{t("home.queue.more", { n: counts.waiting - waiting.length })}</p>}
-        </section>
-        <section aria-label={t("home.queue.running")} className="rounded-[14px] border border-line bg-panel p-1.5">
-          <p className="flex items-center gap-2 px-3 pb-1 pt-2 text-xs font-medium text-info">{t("home.queue.running")}<span className="tabular-nums text-faint">{counts.running}</span></p>
-          {running.length > 0 ? <ul>{running.map((x) => row(x, true))}</ul> : <p className="px-3 pb-3 pt-1 text-sm text-mute">{t("home.queue.idle")}</p>}
-        </section>
+    </div>
+  );
+}
+
+function seg(on: boolean): string {
+  return `rounded-full px-2.5 py-1 text-xs font-medium transition ${on ? "bg-accent text-accent-ink" : "text-mute hover:bg-raised hover:text-ink"}`;
+}
+
+function EditPanel({ layout, save, onChange, onReset, onDone }: { layout: HomeLayout; save: Save; onChange: (l: HomeLayout) => void; onReset: () => void; onDone: () => void }) {
+  const t = useT();
+  return (
+    <section aria-label={t("home.edit.title")} data-home-edit="" className="flex flex-col gap-3 rounded-[14px] border border-accent/40 bg-accent-soft/60 p-3.5">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 className="text-sm font-semibold">{t("home.edit.title")}</h2>
+        <p className="min-w-0 flex-1 text-xs text-mute">{t("home.edit.hint")}</p>
+        <span role="status" className={`text-xs ${save === "failed" ? "text-bad" : "text-faint"}`}>{save === "saving" ? t("home.edit.saving") : save === "saved" ? t("home.edit.saved") : save === "failed" ? t("home.edit.failed") : ""}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-mute">{t("home.edit.preset")}</span>
+          <div role="group" aria-label={t("home.edit.preset")} className="inline-flex rounded-full border border-line bg-panel p-0.5">
+            {HOME_PRESETS.map((p) => <button key={p} type="button" aria-pressed={layout.preset === p} title={t(`home.preset.${p}.hint`)} onClick={() => onChange(homePreset(p))} className={seg(layout.preset === p)}>{t(`home.preset.${p}`)}</button>)}
+            {/* the person's own arrangement: shown, never picked (a preset is the way back); always there, so nothing moves */}
+            <span aria-current={layout.preset === "custom" ? "true" : undefined} className={`rounded-full px-2.5 py-1 text-xs font-medium ${layout.preset === "custom" ? "bg-raised text-ink" : "text-faint/60"}`}>{t("home.preset.custom")}</span>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-mute">{t("home.edit.density")}</span>
+          <div role="group" aria-label={t("home.edit.density")} className="inline-flex rounded-full border border-line bg-panel p-0.5">
+            {HOME_DENSITIES.map((x) => <button key={x} type="button" aria-pressed={layout.density === x} onClick={() => onChange({ ...layout, preset: "custom", density: x })} className={seg(layout.density === x)}>{t(`home.density.${x}`)}</button>)}
+          </div>
+        </div>
+        <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-mute">
+          <input type="checkbox" checked={layout.fold} onChange={(e) => onChange({ ...layout, preset: "custom", fold: e.target.checked })} className="size-3.5 accent-[var(--accent)]" />
+          {t("home.edit.fold")}
+        </label>
+        <span className="flex-1" />
+        <button type="button" onClick={onReset} className={`${btn.ghost} rounded-full py-1 text-xs`}>{t("home.edit.reset")}</button>
+        <button type="button" onClick={onDone} className={`${btn.primary} rounded-full py-1 text-xs`}>{t("home.edit.done")}</button>
+      </div>
+    </section>
+  );
+}
+
+function Toolbar({ w, first, last, layout, onChange }: { w: HomeWidget; first: boolean; last: boolean; layout: HomeLayout; onChange: (l: HomeLayout) => void }) {
+  const t = useT();
+  const icon = "inline-flex size-6 items-center justify-center rounded-full text-mute transition hover:bg-panel hover:text-ink disabled:opacity-30";
+  return (
+    <div className="mb-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-[10px] bg-raised px-2 py-1.5 text-xs">
+      <span title={t("home.edit.drag")} className="cursor-grab text-faint" aria-hidden="true">
+        <svg viewBox="0 0 24 24" className="size-4" fill="currentColor"><circle cx="9" cy="6" r="1.5" /><circle cx="15" cy="6" r="1.5" /><circle cx="9" cy="12" r="1.5" /><circle cx="15" cy="12" r="1.5" /><circle cx="9" cy="18" r="1.5" /><circle cx="15" cy="18" r="1.5" /></svg>
+      </span>
+      <span className="font-medium text-ink">{t(WIDGET_NAME[w.id])}</span>
+      {!w.show && <span className="rounded-full bg-panel px-1.5 py-0.5 text-[10px] text-faint">{t("home.edit.hidden")}</span>}
+      <span className="flex-1" />
+      <div role="group" aria-label={t("home.edit.size")} className="inline-flex rounded-full border border-line bg-panel p-0.5">
+        {HOME_SIZES.map((s) => <button key={s} type="button" aria-pressed={w.size === s} title={t(`home.size.${s}.hint`)} onClick={() => onChange(setWidget(layout, w.id, { size: s }))} className={`${seg(w.size === s)} px-2 py-0.5`}>{t(`home.size.${s}`)}</button>)}
+      </div>
+      <div role="group" aria-label={t("home.edit.color")} className="inline-flex items-center gap-1">
+        {HOME_COLORS.map((c) => (
+          <button key={c} type="button" aria-pressed={w.color === c} aria-label={t(`home.color.${c}`)} title={t(`home.color.${c}`)} onClick={() => onChange(setWidget(layout, w.id, { color: c }))}
+            className={`size-4 rounded-full transition ${w.color === c ? "ring-2 ring-ink ring-offset-1 ring-offset-raised" : "opacity-80 hover:opacity-100"}`} style={{ background: SWATCH[c] }} />
+        ))}
+      </div>
+      <div className="inline-flex items-center">
+        <button type="button" disabled={first} aria-label={t("home.edit.up")} title={t("home.edit.up")} onClick={() => onChange(moveWidget(layout, w.id, -1))} className={icon}>
+          <svg viewBox="0 0 24 24" aria-hidden="true" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 15l6-6 6 6" /></svg>
+        </button>
+        <button type="button" disabled={last} aria-label={t("home.edit.down")} title={t("home.edit.down")} onClick={() => onChange(moveWidget(layout, w.id, 1))} className={icon}>
+          <svg viewBox="0 0 24 24" aria-hidden="true" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+        </button>
+        <button type="button" aria-pressed={w.show} aria-label={w.show ? t("home.edit.hide") : t("home.edit.show")} title={w.show ? t("home.edit.hide") : t("home.edit.show")} onClick={() => onChange(setWidget(layout, w.id, { show: !w.show }))} className={icon}>
+          {w.show
+            ? <svg viewBox="0 0 24 24" aria-hidden="true" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+            : <svg viewBox="0 0 24 24" aria-hidden="true" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3l18 18M10.6 5.1A10.5 10.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6" /></svg>}
+        </button>
       </div>
     </div>
   );
