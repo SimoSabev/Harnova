@@ -2160,6 +2160,12 @@ export const bg: Record<Key, string> = {
   "ws.group.running": "Работи",
   "ws.group.done": "Готови",
   "ws.group.more": "Още {n}",
+  // D-866: the side bar in the order of what the person does
+  "ws.agoNow": "сега",
+  "ws.showDone": "Покажи още {n} готови",
+  "ws.fewerDone": "Покажи по-малко",
+  "ws.rowState": "{state} · {project}",
+  "ws.rowConversation": "Разговор",
   "chat.spec.more": "Покажи още {n}",
   "nav.tip.tasks": "Разговори и задачи",
   "nav.tip.research": "Проучване в мрежата и източниците",

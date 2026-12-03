@@ -1,6 +1,7 @@
 import type { T } from "../../i18n/t";
 import type { WsSub, WsTask } from "../../components/workspace";
 import { ago, statusOf } from "../status";
+import { agoShort } from "../side-list";
 import { taskTitle } from "../task-title";
 import { conversationState, mergeByTime, openConversationsToList, pastTime, sessionState, sessionSubs, sessionsOf } from "../task-list";
 import { openConversations } from "./conversation";
@@ -18,7 +19,7 @@ export async function workspaceList(d: Db, uid: string, org: string, t: T, now: 
   const rows = b.columns.flatMap((col) => col.items).sort((x, y) => (x.updated_at < y.updated_at ? 1 : -1));
   const sub = (x: (typeof rows)[number]): WsSub => {
     const s = statusOf(x, t.lang);
-    return { id: x.id, href: `/?task=${x.id}`, text: taskTitle(x, t), tone: s.tone, label: s.label, ago: ago(x.updated_at, now, t.lang) };
+    return { id: x.id, href: `/?task=${x.id}`, text: taskTitle(x, t), tone: s.tone, label: s.label, ago: ago(x.updated_at, now, t.lang), when: agoShort(x.updated_at, now, t.lang) };
   };
   const sessions = sessionsOf(rows).slice(0, 100).map((it) => {
     if (it.kind === "task") return { ...sub(it.row), ...project(it.row.repo_id), at: it.row.updated_at };
@@ -34,7 +35,7 @@ export async function workspaceList(d: Db, uid: string, org: string, t: T, now: 
     const open = job ? { id: it.conversation_id, href: `/?chat=${it.conversation_id}` } : { id: newest.id, href: `/?task=${newest.id}` };
     return {
       ...open, conversation: it.conversation_id, text: goal ?? taskTitle(newest, t),
-      tone: st.tone, label: "say" in st ? t(st.say) : st.label, ago: ago(newest.updated_at, now, t.lang),
+      tone: st.tone, label: "say" in st ? t(st.say) : st.label, ago: ago(newest.updated_at, now, t.lang), when: agoShort(newest.updated_at, now, t.lang),
       ...project(newest.repo_id), ...(one || subs.length === 0 ? {} : { subs }), ...("say" in st && st.say === "task.job.review" ? { review: true } : {}), at: newest.updated_at,
     };
   });
@@ -44,7 +45,7 @@ export async function workspaceList(d: Db, uid: string, org: string, t: T, now: 
   const convRows = openConversationsToList(convs, shown).map((v) => {
     const st = conversationState(v.purpose, v.status, { ended: pastTime(v, now), replaced: v.replaced === true });
     // D-827: a project's interview is marked, so Home counts it apart and folds a project's older ones
-    return { id: v.id, href: `/?chat=${v.id}`, text: v.text || t("task.conv.untitled"), tone: st.tone, label: t(st.key), ago: ago(v.updated_at, now, t.lang), ...project(v.repo), ...(v.purpose === "project" ? { interview: true } : {}), at: v.updated_at };
+    return { id: v.id, href: `/?chat=${v.id}`, text: v.text || t("task.conv.untitled"), tone: st.tone, label: t(st.key), ago: ago(v.updated_at, now, t.lang), when: agoShort(v.updated_at, now, t.lang), ...project(v.repo), ...(v.purpose === "project" ? { interview: true } : {}), at: v.updated_at };
   });
   return mergeByTime(sessions, convRows).slice(0, 100).map(({ at: _at, conversation: _c, ...rest }: WsTask & { at: string; conversation?: string }) => rest);
 }

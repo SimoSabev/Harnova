@@ -2184,6 +2184,12 @@ export const en = {
   "ws.group.running": "Running",
   "ws.group.done": "Done",
   "ws.group.more": "{n} more",
+  // D-866: the side bar in the order of what the person does
+  "ws.agoNow": "now",
+  "ws.showDone": "Show {n} more done",
+  "ws.fewerDone": "Show fewer",
+  "ws.rowState": "{state} · {project}",
+  "ws.rowConversation": "Conversation",
   "chat.spec.more": "Show {n} more",
   "nav.tip.tasks": "Conversations and tasks",
   "nav.tip.research": "Research across the web and sources",
