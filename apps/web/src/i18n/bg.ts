@@ -1930,7 +1930,7 @@ export const bg: Record<Key, string> = {
   "stage.caught": "Хваната задача — по избор; задача, която крайната проверка провали, докато агентът казва „passed“ (кулминацията)",
   "stage.keys": "На сцената: T пише задачата, ако гласът откаже · → или PageDown я събужда · Esc спира",
   "stage.badge.live": "НА ЖИВО",
-  "stage.badge.preparedToday": "ПОДГОТВЕНО · днес {time}",
+  "stage.badge.preparedToday": "ПОДГОТВЕНО · днес в {time}",
   "stage.badge.prepared": "ПОДГОТВЕНО · {date}, {time}",
   "stage.badge.preparedNoTime": "ПОДГОТВЕНО",
   "stage.proof.agentSays": "Агентът казва",

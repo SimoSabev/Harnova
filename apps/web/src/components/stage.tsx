@@ -1137,7 +1137,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         <StageKicker word={kicker?.word ?? null} n={kicker?.n ?? 0} />
         <StageProof view={proof?.view ?? null} shown={proof?.shown ?? 0} stamp={proof?.stamp ?? false} t={t} />
         <StageBadge badge={badge} />
-        {clock ? <StageClock label={t("stage.agentWorking")} time={clock} /> : null}
+        {clock && !proof ? <StageClock label={t("stage.agentWorking")} time={clock} /> : null}
         <p className="pointer-events-none fixed bottom-2 left-3 z-50 text-[11px] text-faint">
           {t("stage.running")}
           {fake && <span className="text-warn"> · {t("stage.fakeNova")}</span>}

@@ -212,6 +212,6 @@ test("a quiet Simo: T types the task; without autoStart the stage never presses;
   const n = after.fake.lines.length;
   await page.waitForTimeout(3000);
   expect(((await readLog(page)) as Log).fake.lines.length).toBe(n);
-  // no caught or finished task set: their steps never came (no empty screen)
-  expect(after.shows.some((s) => s.startsWith("proof:"))).toBe(false);
+  // no caught task set (Prepare never picks one; only the finished task fills itself): its step never came (no empty screen)
+  expect(after.shows).not.toContain("proof:caught");
 });

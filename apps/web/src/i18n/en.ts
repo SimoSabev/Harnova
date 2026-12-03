@@ -1954,7 +1954,7 @@ export const en = {
   "stage.caught": "Caught task — optional; a task the final check failed while its agent said \"passed\" (the climax)",
   "stage.keys": "On stage: T types the task if the voice fails · → or PageDown wakes her · Esc ends",
   "stage.badge.live": "LIVE",
-  "stage.badge.preparedToday": "PREPARED · today {time}",
+  "stage.badge.preparedToday": "PREPARED · today at {time}",
   "stage.badge.prepared": "PREPARED · {date}, {time}",
   "stage.badge.preparedNoTime": "PREPARED",
   "stage.proof.agentSays": "The agent says",

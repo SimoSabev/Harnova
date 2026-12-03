@@ -28,7 +28,7 @@ function Row({ row, lit, t }: { row: ProofRow; lit: boolean; t: T }) {
       <div className="flex items-baseline gap-3">
         <span aria-hidden="true" className={`w-6 shrink-0 text-center font-bold ${tone}`} style={{ fontSize: lit && bad ? "clamp(26px, 2.4vw, 44px)" : "clamp(18px, 1.5vw, 28px)" }}>{sign}</span>
         <span className={`${lit && bad ? "font-semibold text-white" : "text-white/85"} transition-all duration-500`} style={{ fontSize: lit && bad ? "clamp(24px, 2.2vw, 40px)" : "clamp(16px, 1.35vw, 25px)" }}>{t(`job.gate.${row.id}` as Key)}</span>
-        {lit && bad && <span className={`ml-auto shrink-0 text-sm font-semibold uppercase tracking-wide ${tone}`}>{t(row.status === "fail" ? "stage.proof.fail" : "stage.proof.unknown")}</span>}
+        {lit && bad && <span className={`ml-auto shrink-0 font-bold uppercase tracking-wide ${tone}`} style={{ fontSize: "clamp(15px, 1.3vw, 24px)" }}>{t(row.status === "fail" ? "stage.proof.fail" : "stage.proof.unknown")}</span>}
       </div>
       {lit && row.why && <p className="stage-rise mt-1 pl-9 text-white" style={{ fontSize: "clamp(18px, 1.6vw, 30px)" }}>{t(row.why)}</p>}
     </li>
@@ -45,7 +45,7 @@ function Stamp({ verdict, noted, t }: { verdict: ProofView["verdict"]; noted: bo
   return (
     <div
       data-proof-stamp={noted ? "NOTED" : verdict}
-      className="pointer-events-none ml-[2%] mt-[7vh] inline-block origin-left rounded-2xl border-[6px] px-8 py-3 font-display font-black uppercase tracking-wider"
+      className="pointer-events-none ml-[2%] mt-[10vh] inline-block origin-left rounded-2xl border-[6px] px-8 py-3 font-display font-black uppercase tracking-wider"
       style={{
         color,
         borderColor: color,
@@ -64,6 +64,8 @@ function Stamp({ verdict, noted, t }: { verdict: ProofView["verdict"]; noted: bo
 
 export function StageProof({ view, shown, stamp, t }: { view: ProofView | null; shown: number; stamp: boolean; t: T }) {
   if (!view) return null;
+  // the critic (a viewer, 3.12): "nothing joins the two halves" — under a FAILED stamp the agent's "passed" is struck
+  const struck = stamp && view.verdict === "FAILED";
   return createPortal(
     <div aria-hidden="true" data-stage-proof={view.kind} className="stage-card pointer-events-none fixed inset-0 z-[55] flex flex-col bg-[#06090b] px-[5vw] pb-[7vh] pt-[9vh] text-white">
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-[4vw]">
@@ -71,7 +73,7 @@ export function StageProof({ view, shown, stamp, t }: { view: ProofView | null; 
           <p className="text-white/60 uppercase tracking-[0.18em]" style={{ fontSize: "clamp(14px, 1.2vw, 22px)" }}>{t("stage.proof.agentSays")}</p>
           <ul className="mt-[2.5vh] space-y-[1.4vh]">
             {view.units.map((u) => (
-              <li key={u.id} data-proof-unit={u.status} className="flex items-baseline gap-3">
+              <li key={u.id} data-proof-unit={u.status} className="flex items-baseline gap-3 transition-opacity duration-700" style={{ opacity: struck ? 0.45 : 1, textDecoration: struck ? "line-through" : "none", textDecorationColor: "#ff6b6b", textDecorationThickness: "2px" }}>
                 <span className={`shrink-0 rounded-md px-2 py-0.5 font-mono font-semibold ${u.status === "passed" ? "bg-[#36d07e]/15 text-[#7ee2a8]" : "bg-white/10 text-white/70"}`} style={{ fontSize: "clamp(14px, 1.2vw, 22px)" }}>
                   {u.status === "passed" ? `✓ ${t("stage.proof.passed")}` : t("stage.proof.notPassed")}
                 </span>
