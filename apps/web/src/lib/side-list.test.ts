@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { translator } from "../i18n/t";
-import { DONE_SHOWN, agoShort, rowNote, shortProject, sideSections } from "./side-list";
+import { DONE_SHOWN, DONE_STEP, agoShort, doneShown, filterOn, filterTasks, listProject, listProjects, rowNote, shortProject, sideSections, titleHit } from "./side-list";
 
 // D-874 (Simo 3.12.2026: "the side bar is very messy"): the list in the order of what the person does — what waits for
 // them, then what runs, then what is done; one kind of row everywhere; the done ones folded after the first few.
@@ -35,6 +35,120 @@ describe("sideSections", () => {
     const s = sideSections(done, { selected: last })[0];
     expect(s?.items.map((x) => x.id)).toContain(last);
     expect(s?.hidden).toBe(2);
+  });
+});
+
+// D-881 (Simo 3.12.2026: "how will I navigate with over 500 tasks?"): the three groups stay; a search by title and a
+// project picker narrow all of them, and a long done group opens a page at a time.
+describe("sideSections with many done rows", () => {
+  const done = (n: number) => Array.from({ length: n }, (_, i) => row(`d${i}`, "green"));
+  it("shows as many done rows as it is told, and counts the rest", () => {
+    const s = sideSections(done(250), { shown: 100 })[0];
+    expect(s?.items).toHaveLength(100);
+    expect(s?.hidden).toBe(150);
+  });
+  it("the open task stays in sight past the shown ones", () => {
+    const s = sideSections(done(250), { shown: 100, selected: "d240" })[0];
+    expect(s?.items.map((x) => x.id)).toContain("d240");
+    expect(s?.items).toHaveLength(101);
+    expect(s?.hidden).toBe(149);
+  });
+  it("a session whose part is the open task stays in sight too", () => {
+    const rows = [...done(20).map((x) => ({ ...x, subs: [] as { id: string }[] })), { ...row("conv", "green"), subs: [{ id: "part" }] }];
+    const s = sideSections(rows, { selected: "part" })[0];
+    expect(s?.items.map((x) => x.id)).toContain("conv");
+  });
+});
+
+describe("doneShown", () => {
+  it("without a filter the first few; a click opens a page more", () => {
+    expect(doneShown(false, 0)).toBe(DONE_SHOWN);
+    expect(doneShown(false, 1)).toBe(DONE_SHOWN + DONE_STEP);
+    expect(doneShown(false, 2)).toBe(DONE_SHOWN + 2 * DONE_STEP);
+  });
+  it("with a filter on the done group is not folded to the first few: a whole page shows", () => {
+    expect(doneShown(true, 0)).toBe(DONE_STEP);
+    expect(doneShown(true, 1)).toBe(2 * DONE_STEP);
+  });
+});
+
+describe("filterTasks", () => {
+  const task = (id: string, text: string, project: string | null, subs?: { id: string; text: string }[]) => ({ id, text, project, tone: "green" as const, ...(subs ? { subs } : {}) });
+  const tasks = [
+    task("a", "Fix the discount rounding", "p1"),
+    task("b", "Goal: Add a search field to the orders page", "p2"),
+    task("c", "Поправи закръглянето на отстъпката", "p1"),
+    task("d", "A talk about nothing", null),
+    task("e", "Checkout redesign", "p2", [{ id: "e1", text: "Oracle for the discount tests" }, { id: "e2", text: "Final check" }]),
+  ];
+  const ids = (q: string, project: string | null = null, selected: string | null = null) => filterTasks(tasks, { q, project }, selected).rows.map((x) => x.id);
+
+  it("no filter leaves the list as it is", () => {
+    expect(filterOn({ q: "", project: null })).toBe(false);
+    expect(filterOn({ q: "   ", project: null })).toBe(false);
+    expect(filterTasks(tasks, { q: " ", project: null }).rows).toBe(tasks);
+    expect(filterTasks(tasks, { q: "", project: null }).matched).toBe(5);
+  });
+  it("a filter is on with words or with a project", () => {
+    expect(filterOn({ q: "x", project: null })).toBe(true);
+    expect(filterOn({ q: "", project: "p1" })).toBe(true);
+  });
+  it("the title is searched whatever the case, in any language", () => {
+    expect(ids("DISCOUNT")).toEqual(["a", "e"]);
+    expect(ids("закръгл")).toEqual(["c"]);
+    expect(ids("ЗАКРЪГЛЯНЕТО")).toEqual(["c"]);
+  });
+  it("every word has to be in the title, in any order", () => {
+    expect(ids("rounding fix")).toEqual(["a"]);
+    expect(ids("  search   orders ")).toEqual(["b"]);
+    expect(ids("fix orders")).toEqual([]);
+  });
+  it("the model's Goal: prefix is not part of the title", () => {
+    expect(ids("goal")).toEqual([]);
+  });
+  it("a session is found by the title of one of its parts", () => {
+    expect(ids("oracle")).toEqual(["e"]);
+    expect(titleHit(tasks[4] as (typeof tasks)[number], "oracle")).toBe(false);
+    expect(titleHit(tasks[4] as (typeof tasks)[number], "checkout")).toBe(true);
+    expect(titleHit(tasks[4] as (typeof tasks)[number], "")).toBe(true);
+  });
+  it("a project leaves only its tasks; the words narrow within it", () => {
+    expect(ids("", "p1")).toEqual(["a", "c"]);
+    expect(ids("discount", "p2")).toEqual(["e"]);
+    expect(ids("", "p2")).toEqual(["b", "e"]);
+  });
+  it("the open task stays in the list, in its place, and is not counted as found", () => {
+    const r = filterTasks(tasks, { q: "rounding", project: null }, "d");
+    expect(r.rows.map((x) => x.id)).toEqual(["a", "d"]);
+    expect(r.matched).toBe(1);
+    expect(ids("zzz", null, "e2")).toEqual(["e"]);
+    expect(filterTasks(tasks, { q: "zzz", project: null }, "e2").matched).toBe(0);
+  });
+  it("nothing found is an empty list and a zero", () => {
+    expect(filterTasks(tasks, { q: "zzz", project: "p1" })).toEqual({ rows: [], matched: 0 });
+  });
+});
+
+describe("listProjects", () => {
+  const task = (project: string | null, projectName: string) => ({ project, projectName });
+  it("each project that has tasks, once, by name", () => {
+    expect(listProjects([task("2", "local/shop"), task("1", "local/bakery"), task("2", "local/shop"), task(null, "")])).toEqual([{ id: "1", label: "bakery" }, { id: "2", label: "shop" }]);
+  });
+  it("two projects with the same short name keep their whole names", () => {
+    expect(listProjects([task("1", "acme/api"), task("2", "local/api"), task("3", "local/web")])).toEqual([{ id: "1", label: "acme/api" }, { id: "2", label: "local/api" }, { id: "3", label: "web" }]);
+  });
+  it("a project whose name is not known is left out", () => {
+    expect(listProjects([task("9", "")])).toEqual([]);
+  });
+});
+
+describe("listProject", () => {
+  const projects = [{ id: "1", label: "bakery" }, { id: "2", label: "shop" }];
+  it("the remembered project, while it still has tasks", () => {
+    expect(listProject("2", projects)).toBe("2");
+    expect(listProject("7", projects)).toBeNull();
+    expect(listProject(null, projects)).toBeNull();
+    expect(listProject("", projects)).toBeNull();
   });
 });
 
