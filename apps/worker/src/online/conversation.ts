@@ -1,5 +1,5 @@
 import type { QuestionChoices } from "@mandat/contract";
-import { ACCOUNT_NOT_RESPONDING, AXIS_NAMES, CHAT_TOOLS, ChatModelReply, ChatToolCall, ChatTurn, MandatError, ProjectBrief, ProjectNote, Spec, TaskAxes, TaskProfileId, briefText, capQuestions, limitResetsAt, liveTail, parseAgentRef, partialSay, projectBriefHash, projectBriefMissing, projectBriefText, specHash, subscriptionLimitError, untestableCriteria, VISUAL_FENCE, visualPromptHint } from "@mandat/contract";
+import { ACCOUNT_NOT_RESPONDING, AXIS_NAMES, CHAT_TOOLS, CHAT_SAY_MAX, ChatModelReply, ChatToolCall, ChatTurn, MandatError, ProjectBrief, ProjectNote, Spec, TaskAxes, TaskProfileId, briefText, capQuestions, limitResetsAt, liveTail, parseAgentRef, partialSay, projectBriefHash, projectBriefMissing, projectBriefText, specHash, subscriptionLimitError, untestableCriteria, VISUAL_FENCE, visualPromptHint } from "@mandat/contract";
 import type { AxisName, Brief, ChatLive, ConversationStatus, Sha256 } from "@mandat/contract";
 import { axesKey, deriveProfile, unknownAxes } from "@mandat/core";
 import { addMemory, loadMemory, rememberLines, searchMemory } from "@mandat/memory";
@@ -222,19 +222,19 @@ const toolOf = (o: unknown): string | null => {
   const t = typeof call === "object" && call !== null ? (call as { tool?: unknown }).tool : null;
   return typeof t === "string" ? t : null;
 };
-const cleanSay = (s: string): string => stripTags(s).trim().slice(0, 8000);
+const cleanSay = (s: string): string => stripTags(s).trim().slice(0, CHAT_SAY_MAX);
 const VISUAL_BLOCK = new RegExp(`\`\`\`${VISUAL_FENCE}[ \\t]*\\n[\\s\\S]*?\\n\`\`\``, "g");
 /**
  * D-902 (live test 3.12.2026): a model draws its picture as a fenced block BESIDE the JSON reply and then says "see
  * the diagram above". Such blocks go before its words — once each, and only while the whole stays within the say limit
- * (the words are never cut for a picture). The web checks every block (zod) before it draws it.
+ * (the words are never cut for a picture; D-903: CHAT_SAY_MAX). The web checks every block (zod) before it draws it.
  */
 function withVisuals(raw: string, say: string): string {
   let out = say;
   const blocks = (raw.match(VISUAL_BLOCK) ?? []).filter((b) => !say.includes(b));
   for (const b of [...blocks].reverse()) {
     const next = out === "" ? b : `${b}\n\n${out}`;
-    if (next.length <= 8000) out = next;
+    if (next.length <= CHAT_SAY_MAX) out = next;
   }
   return out;
 }
@@ -258,7 +258,7 @@ export function parseReply(text: string): ParsedReply {
   const worded = objects.findLast((o): o is { say: string } => typeof o === "object" && o !== null && typeof (o as { say?: unknown }).say === "string");
   if (worded) return { kind: "reply", reply: { say: cleanSay(worded.say), call: null } };
   const prose = text.trim();
-  return prose !== "" && !PROTOCOL.test(prose) ? { kind: "prose", say: prose.slice(0, 8000) } : { kind: "garbled" };
+  return prose !== "" && !PROTOCOL.test(prose) ? { kind: "prose", say: prose.slice(0, CHAT_SAY_MAX) } : { kind: "garbled" };
 }
 
 /** the model's answer as a reply (tests and old callers): plain words are the say, nothing readable is an empty say */
@@ -379,7 +379,7 @@ export async function answerTurn(o: {
   const ask = async (extra: string): Promise<{ text: string } | { stop: ChatStop; error: string }> => {
     try {
       live?.(null);
-      const r = await o.client.complete({ system: chatSystemFor(o.purpose, o.visuals === true), user: `${renderConversation([...o.turns, ...out], { purpose: o.purpose ?? "task", project: o.project ?? null })}${extra}`, maxTokens: 8000, json: true, effort: "low", ...(onLive ? { onLive } : {}) }, o.signal);
+      const r = await o.client.complete({ system: chatSystemFor(o.purpose, o.visuals === true), user: `${renderConversation([...o.turns, ...out], { purpose: o.purpose ?? "task", project: o.project ?? null })}${extra}`, maxTokens: o.visuals === true ? 12000 : 8000, json: true, effort: "low", ...(onLive ? { onLive } : {}) }, o.signal);
       usd += r.usd;
       return { text: r.text };
     } catch (e) {

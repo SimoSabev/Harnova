@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { CHAT_LIVE_MAX, CHAT_TOOLS, ChatTurn, MandatError, subscriptionLimitError } from "@mandat/contract";
+import { CHAT_LIVE_MAX, CHAT_SAY_MAX, CHAT_TOOLS, ChatTurn, MandatError, subscriptionLimitError } from "@mandat/contract";
 import { fakeModel } from "@mandat/research";
 import type { ModelClient, ModelRequest, RouterChannel } from "@mandat/research";
 import { pgliteDb } from "./pglite-db.test-helper.js";
@@ -261,8 +261,12 @@ describe("a reply that is not one clean JSON object (D-533, live test)", () => {
     const inside = parseReply(say({ say: `${block}\nHere.`, call: null }));
     expect(inside).toMatchObject({ kind: "reply", reply: { say: `${block}\nHere.` } });
     // a block that does not fit next to the words is dropped, the words stay whole
-    const big = `\`\`\`${VISUAL_FENCE}\n{"kind":"doc","title":"x","markdown":"${"y".repeat(7990)}"}\n\`\`\``;
+    const big = `\`\`\`${VISUAL_FENCE}\n{"kind":"doc","title":"x","markdown":"${"y".repeat(CHAT_SAY_MAX - 10)}"}\n\`\`\``;
     expect(parseReply(`${big}\n${say({ say: "Words.", call: null })}`)).toMatchObject({ kind: "reply", reply: { say: "Words." } });
+    // D-903: a widget of 10 000 characters (over the old 8 000) still fits
+    const widget = `\`\`\`${VISUAL_FENCE}\n{"kind":"html","title":"Calc","html":"${"<b>1</b>".repeat(1250)}"}\n\`\`\``;
+    expect(widget.length).toBeGreaterThan(10000);
+    expect(parseReply(`${widget}\n${say({ say: "Try it.", call: null })}`)).toMatchObject({ kind: "reply", reply: { say: `${widget}\n\nTry it.` } });
   });
   it("the live reply: the list_dir call runs, the loop goes on, and the thread shows only say and the tool line", async () => {
     const calls: string[] = [];
