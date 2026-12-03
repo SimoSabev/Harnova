@@ -8284,3 +8284,38 @@ customization/personalization/overrides, 3.12.2026). Същият агент, г
 само като статус на врата, затова там няма числа, а цветна карта.
 Тестове: `packages/contract/src/visual.test.ts`, `apps/web/src/lib/run-artifacts.test.ts`,
 `apps/web/src/components/artifacts.test.ts`. Статус: в клон `claude/live-artifacts`, не е слят и не е инсталиран.
+
+## D-901 — живи визуални отговори: схема стъпка по стъпка, браузър история, документ, жив уиджет (3.12.2026)
+Контекст: Симо уточнява, че иска моделът да отговаря визуално като Claude: документ, обяснение, схема, „покажи как
+отваряш браузъра“ — анимирано, с отваряне в голям изглед. D-900 даде само статични видове.
+Решение:
+1. `packages/contract/src/visual.ts`: четири нови вида в `VisualSpec`, все данни:
+   - `doc` {title, markdown ≤ 20 000} — рисува се през Markdown-а на приложението, никога суров HTML;
+   - `diagram` {title, direction?, nodes ≤ 40, edges ≤ 80, steps? ≤ 20} — `superRefine` отхвърля повторени id,
+     ребра и стъпки към несъществуващи възли;
+   - `story` {title, frames 1..20} — кадър: надпис + по избор „браузър“ (url, заглавие, блокове heading/text/button/
+     input/link/image/list, курсор към блок);
+   - `html` {title, html ≤ 40 000} — жив уиджет.
+   `visualPromptHint()` описва оградата и видовете за промпта.
+2. `apps/web/src/lib/diagram-layout.ts` (чисто, без библиотека): слоеве по най-дългия път, ребрата назад (цикъл) се
+   рисуват отвън; дълга верига се пречупва като змия (4 слоя на ред; в страничния панел 2, за да е едро).
+3. `apps/web/src/components/visual-live.tsx` (клиентски): `DiagramView` пуска стъпките сам (пауза/назад/напред,
+   спазва „по-малко движение“), активните ребра текат; `StoryView` — прозорец на браузър, адресът се пише, курсорът
+   отива до целта и щраква; `DocView`; `HtmlFrame`; `VisualDock` — страничен панел „Отвори голямо“ (Escape/✕),
+   монтиран веднъж в `shell.tsx`.
+4. Сигурност на `html`: `<iframe sandbox="allow-scripts">` без `allow-same-origin` (непрозрачен произход: няма
+   бисквитки, localStorage, достъп до Harnova), без форми, изскачащи прозорци и навигация на горния прозорец; CSP
+   `default-src 'none'`, `connect-src 'none'`, `form-action 'none'`, `frame-src 'none'`, `worker-src 'none'`,
+   изображения само data:/blob:. Остатъчен риск: рамката може да навигира сама себе си към външен адрес и да носи в
+   него текст, написан от модела (не данни на потребителя — до тях няма достъп). Приемливо за отговор на модела.
+5. Промпт: `apps/worker/src/online/conversation.ts` — `chatSystemFor(purpose, visuals)` добавя `visualPromptHint()`
+   само при `MANDAT_VISUALS=1` (`packages/cli/src/commands/worker.ts`); по подразбиране изключено, за да не се мени
+   интервюто на демото.
+6. `/visuals`: галерия с примерни данни (`apps/web/src/lib/visual-examples.ts`) — всеки вид, както пристига.
+Не е направено: промптът на Nova (`voice.ts` е замразен за сцената); истински кадри от браузъра в пясъчника на агента
+(изисква промени в worker/sandbox/образа) — историята е разказ от модела, не запис. Обратно ребро в пречупена схема
+може да пресече ред (рисува се бледо, докато не е активно).
+Цена: `packages/contract` е променен → нови етикети на образите (строят се веднъж).
+Тестове: `packages/contract/src/visual.test.ts`, `apps/web/src/lib/diagram-layout.test.ts`,
+`apps/web/src/components/visual-live.test.ts`, `apps/web/src/lib/visual-examples.test.ts`,
+`apps/worker/src/online/conversation.test.ts`. Статус: в клон `claude/live-artifacts`, не е слят и не е инсталиран.
