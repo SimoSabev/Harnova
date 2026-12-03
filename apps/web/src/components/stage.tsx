@@ -23,7 +23,7 @@ import { proofView } from "../lib/stage-proof";
 import type { ProofJob, ProofTask, ProofView } from "../lib/stage-proof";
 import { NO_DEADLINE, clipMs, deadlineIn, expired } from "../lib/stage-budget";
 import type { Deadline } from "../lib/stage-budget";
-import { RUN_FIRST_MS, RUN_WAIT_MS, STAGE_PROMPT, TOUR, TOUR_ASK, TOUR_FIRST_LINES, TOUR_GO_AHEAD, TOUR_HEARD, TOUR_HELLO, TOUR_STARTED, TOUR_TYPED, hopMs, resultOf, runEnd, runEndSay, runSay, sayText, tourBudgetMs, tourLine, tourLinesAhead, tourSay, verdictFacts } from "../lib/stage-tour";
+import { RUN_BACK_MS, RUN_MORE_MS, RUN_QUIET_MS, STAGE_PROMPT, TOUR, TOUR_ASK, TOUR_FIRST_LINES, TOUR_GO_AHEAD, TOUR_HEARD, TOUR_HELLO, TOUR_LIVE_READY, TOUR_STARTED, TOUR_TYPED, hopMs, resultOf, runEnd, runEndSay, runMoreSay, runSay, sayText, tourBudgetMs, tourLine, tourLinesAhead, tourSay, verdictFacts } from "../lib/stage-tour";
 import type { TourData, TourStep, VerdictFacts } from "../lib/stage-tour";
 import { badgeKindOf, stageBadge } from "../lib/stage-badge";
 import { muteSession } from "../lib/stage-mute-session";
@@ -70,8 +70,11 @@ export interface NovaStageApi { start(h: StageHooks, context?: string, opts?: { 
 // start (his press, never hers: a person approves, never the assistant), waits for the real job and says a line at each
 // real change of it — with a quarter of a minute on a task the check caught while the agent writes — then shows its
 // result and asks Simo for the merge, which she never presses.
-// Nothing is sped up or played back: if the job gives no result in RUN_WAIT_MS (or Simo moves on with the clicker), she
-// says how it stands and shows the same task finished earlier, as such.
+// Nothing is sped up or played back, and nothing is waited for in silence (Simo, after the rehearsal with a real run):
+// right after the start she names where the agent is and leaves its screen — the caught task, then the walk through the
+// same task finished earlier, said as such — and only then is back on the live run: sealed, she says so and shows its
+// verdict; else she names its new states, is silent there for RUN_QUIET_MS at most (RUN_BACK_MS in all), says that it
+// still works and hands over.
 
 // D-816: template — the demo task each run copies (its spec and oracle); done is optional (one task on stage); autoArm —
 // the stage prepares and arms itself when Harnova opens, so a clap is all that is left
@@ -112,8 +115,8 @@ const RUN_POLL_MS = 1200;
 /** D-870: the sealed task's result is read a few times (its last facts may come a moment after the seal) */
 const OWN_READ_TRIES = 4;
 const OWN_READ_GAP_MS = 700;
-/** D-870: Simo's press on the merge; the stage never presses it — after this she hands over */
-const APPROVE_WAIT_MS = 8000;
+/** D-870: Simo's press on the merge of the live task's own result; the stage never presses it — after this she goes on */
+const APPROVE_WAIT_MS = 6000;
 /** after his press, a look at what it did */
 const APPROVE_LOOK_MS = 1800;
 /** after his press, a moment for the job to show (the tour goes on either way; the badge says LIVE only once it runs) */
@@ -727,7 +730,9 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     let own: VerdictFacts | null = null;
     let ranHere = false;
     let earlier = false;
-    const dataNow = (o: Partial<TourData> = {}): TourData => ({ live: lastLive, own, done, caught, earlier, ...o });
+    // the result the walk-through shows, chosen once at its first step
+    let walked: "live" | "done" | null | undefined;
+    const dataNow = (o: Partial<TourData> = {}): TourData => ({ live: lastLive, own, done, caught, earlier, ...(walked !== undefined ? { walked } : {}), ...o });
     const readOwn = async (): Promise<void> => {
       for (let i = 0; i < OWN_READ_TRIES && !own && !c.aborted; i += 1) {
         ownView = await within(readProof(liveId, "done"), FEED_WAIT_MS, null);
@@ -793,7 +798,9 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
           return caught ? `/?chat=${caughtId}` : null;
         case "result":
           // the live task's own result on its own page; else the same task finished earlier; else where she is
-          return resultOf(dataNow())?.from === "done" ? `/?chat=${doneId}` : livePath;
+          return (walked !== undefined ? walked : resultOf(dataNow())?.from) === "done" ? `/?chat=${doneId}` : livePath;
+        case "here":
+          return where();
         default:
           return null;
       }
@@ -894,17 +901,36 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       await talking;
     };
 
-    // D-870: the wait for the real agent, shared by its two steps (before and after the caught task): the states already
-    // said, and when the wait ends
+    // D-870: the live run, looked at twice (right after its start, and again after the walk-through): the states
+    // already said ("end": how it stands without a result), and its seal, read once
     const saidFor = new Set<string>();
-    let runUntil = 0;
     let sealSeen = false;
+    const sealed = async (): Promise<void> => {
+      if (sealSeen) return;
+      sealSeen = true;
+      stopClock();
+      shown("run:sealed");
+      await readOwn();
+    };
     const stepOf = async (step: TourStep): Promise<void> => {
       // the caught task is shown only while the live one still works: a fresh look at it before each of its steps
       if (step.action === "aside" && caught) await readLive();
+      // the walk-through's result is chosen once, at its first step: the live task's own if it is sealed by now (a
+      // fresh look at it), else the same task finished earlier
+      if (step.action === "ready" && walked === undefined) {
+        const f = jobStarted(lastLive) ? await readLive() : null;
+        if (f && runEnd(f) === "sealed") await sealed();
+        walked = resultOf(dataNow())?.from ?? null;
+      }
+      // back on the live run only when there is one to come back to (its result was not the one walked through, and
+      // it did not already stop)
+      if (step.action === "run_on" && (walked === "live" || !jobStarted(lastLive) || saidFor.has("end"))) {
+        shown(`skip:${step.id}`);
+        return;
+      }
       // D-870: a step of the result with nothing to say (no result to show, nothing that failed) is left out before its
       // screen is opened; so is the caught task when there is none or the live one no longer works
-      if ((step.action === "ready" || step.action === "verdict" || step.action === "approve" || step.action === "aside") && tourSay(step, dataNow()) === null) {
+      if ((step.action === "ready" || step.action === "verdict" || step.action === "approve" || step.action === "aside" || step.action === "live_verdict") && tourSay(step, dataNow()) === null) {
         shown(`skip:${step.id}`);
         return;
       }
@@ -925,16 +951,19 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       for (const n of [next, TOUR[at + 2]]) warm(n ? pathOf(n) : null);
       const live = step.path === "live" ? await readLive() : null;
       // another task's page (the one finished earlier): PREPARED with its time, and the live agent's clock is not shown over it
-      const fromDone = step.path === "result" && resultOf(dataNow())?.from === "done";
-      setAway(fromDone || step.path === "caught");
-      const mine = ranHere && !fromDone && (step.path === "live" || step.path === "result");
-      badgeFor(badgeKindOf({ path: step.path, ranHere: mine }), step.path === "caught" ? (caughtView?.at ?? null) : fromDone ? (doneView?.at ?? null) : step.path === "result" ? (ownView?.at ?? preparedAt) : step.path === "live" ? preparedAt : null);
+      const fromDone = step.path === "result" && walked === "done";
+      // the hand-over stays on the screen she is on: its badge and clock are left as they are
+      if (step.path !== "here") {
+        setAway(fromDone || step.path === "caught");
+        const mine = ranHere && !fromDone && (step.path === "live" || step.path === "result");
+        badgeFor(badgeKindOf({ path: step.path, ranHere: mine }), step.path === "caught" ? (caughtView?.at ?? null) : fromDone ? (doneView?.at ?? null) : step.path === "result" ? (ownView?.at ?? preparedAt) : step.path === "live" ? preparedAt : null);
+      }
       const names = step.focus.map(focusOf).filter((x): x is string => x !== null);
       const first = names[0] ?? null;
       const el = await focus(c, first);
       if (c.aborted) return;
       // a line about a module that is not on this screen is not said at nothing; steps that act still go on
-      if (first && !el && (!step.action || step.action === "verdict" || step.action === "approve" || step.action === "aside")) {
+      if (first && !el && (!step.action || step.action === "verdict" || step.action === "approve" || step.action === "aside" || step.action === "live_verdict")) {
         shown(`skip:${step.id}`);
         return;
       }
@@ -1034,7 +1063,6 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         if (running) {
           ranHere = true;
           startClock();
-          runUntil = Date.now() + RUN_WAIT_MS;
           shown("start:person");
         } else shown("start:none");
         badgeFor(running ? "live" : "prepared", running ? null : preparedAt);
@@ -1042,26 +1070,49 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         if (running && !c.aborted) await speak(TOUR_STARTED);
         return;
       }
-      if (step.action === "run" || step.action === "run_on") {
-        // D-870: the agent's real work. She looks at the job every RUN_POLL_MS and says one line at each state it
-        // really reaches (split → write → check again); in between she is quiet and the screen shows the work.
-        // The first look ("run") ends once the agent writes the code (or after RUN_FIRST_MS): the caught task is shown
-        // meanwhile. Back on the run ("run_on") the wait ends with the seal, with a stop, with Simo's clicker, or
-        // RUN_WAIT_MS after the start
-        const firstLook = step.action === "run";
+      if (step.action === "run") {
+        // D-870: the agent has really started. One line for where it is now (the screen's own state) — and on: its
+        // screen is not watched in silence (the caught task and the earlier result are shown meanwhile)
+        const end = runEnd(live ?? lastLive);
+        if (end === "running") {
+          warm(caught ? `/?chat=${caughtId}` : CID.test(doneId) && doneId !== liveId ? `/?chat=${doneId}` : null);
+          const status = lastLive.job?.status ?? "";
+          const s1 = runSay(status);
+          saidFor.add(status);
+          if (s1) {
+            shown(`run:${status}`);
+            await speak(sayText(s1));
+          }
+          return;
+        }
+        if (end === "sealed") {
+          // started and finished before the show: its own result is the one walked through
+          await sealed();
+          return;
+        }
+        // not started (or it stopped at once): said as it is, on its own screen
+        saidFor.add("end");
+        shown(`run:${end}`);
+        const s2 = runEndSay(end);
+        if (s2) await speak(sayText(s2));
+        return;
+      }
+      if (step.action === "run_on") {
+        // D-870: back on the live run. Sealed: she says so (its verdict is the next step). Else one line at each state
+        // it has reached since (and one more for a state that lasts), never more than RUN_QUIET_MS of silence and RUN_BACK_MS in all (Simo's clicker ends
+        // it at once) — then how it stands, and she hands over: the live result is a bonus, not a wait
         let end = runEnd(live ?? lastLive);
         if (end === "running") {
-          if (firstLook) warm(caught ? `/?chat=${caughtId}` : null);
-          else warm(CID.test(doneId) && doneId !== liveId ? `/?chat=${doneId}` : null);
-          if (runUntil === 0) runUntil = Date.now() + RUN_WAIT_MS;
-          const until = firstLook ? Math.min(runUntil, Date.now() + RUN_FIRST_MS) : runUntil;
-          const writes = () => saidFor.has("running") || saidFor.has("converging");
+          const until = Date.now() + RUN_BACK_MS;
+          let spoke = Date.now();
           c.skip = false;
           c.waiting = true;
-          while (!c.aborted && end === "running" && !c.skip && Date.now() < until && !(firstLook && writes())) {
+          while (!c.aborted && end === "running" && !c.skip && Date.now() < Math.min(until, spoke + RUN_QUIET_MS)) {
             const status = lastLive.job?.status ?? "";
-            const s1 = saidFor.has(status) ? null : runSay(status);
-            saidFor.add(status);
+            // the state's line; a state that lasts: its one more line, before the silence runs out
+            const more = saidFor.has(status) && !saidFor.has(`${status}+`) && Date.now() - spoke >= RUN_MORE_MS;
+            const s1 = !saidFor.has(status) ? runSay(status) : more ? runMoreSay(status) : null;
+            saidFor.add(more ? `${status}+` : status);
             if (s1) {
               // the outline follows what the screen shows now (the parts appear once the work is split)
               const e = await focus(c, first);
@@ -1069,8 +1120,9 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
                 aimCamera(e);
                 rec.mark = first;
               }
-              shown(`run:${status}`);
+              shown(`run:${status}${more ? "+" : ""}`);
               await speak(sayText(s1));
+              spoke = Date.now();
             } else await nap(RUN_POLL_MS);
             const f = await readLive();
             if (f) end = runEnd(f);
@@ -1079,23 +1131,15 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         }
         if (c.aborted) return;
         if (end === "sealed") {
-          // read once, by whichever of the two steps sees the seal first
-          if (!sealSeen) {
-            sealSeen = true;
-            stopClock();
-            shown("run:sealed");
-            await readOwn();
+          await sealed();
+          const e = await focus(c, first);
+          if (e) {
+            aimCamera(e);
+            rec.mark = first;
           }
+          await speak(TOUR_LIVE_READY);
           return;
         }
-        // still working after the first look: on to the caught task (the clicker only shortens this look)
-        if (firstLook && end === "running") {
-          if (c.skip) shown("run:on");
-          return;
-        }
-        // no result: how it stands, said on its own screen (the next step shows the same task finished earlier).
-        // Said once: a run that never started or stopped early is not said again after the first look
-        if (!firstLook && saidFor.has("end")) return;
         saidFor.add("end");
         shown(c.skip ? "run:skipped" : `run:${end === "running" ? "late" : end}`);
         const s2 = runEndSay(end);
@@ -1103,8 +1147,14 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         return;
       }
       if (step.action === "approve") {
-        // D-870: the merge is a person's. The bar is outlined, she asks, and Simo's own press is waited for — the
-        // stage never presses it. The clicker moves her on at once
+        // D-870: the merge is a person's. The bar is outlined and named; the stage never presses it. On the live
+        // task's own result she asks Simo and waits a moment for his press (the clicker moves her on at once); on the
+        // earlier task nothing is asked and nothing is waited for
+        if (walked !== "live") {
+          await speakOver(line, names.slice(1), rec);
+          shown("approve:shown");
+          return;
+        }
         let byHand = false;
         const onClick = (e: MouseEvent) => {
           const bar = first ? target(first) : null;

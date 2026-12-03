@@ -9,7 +9,7 @@ import type { Key } from "../i18n/t";
 
 export type BadgeKind = "live" | "prepared";
 /** D-870: ranHere — the task on the screen is the live one and its agent was started during the show */
-export function badgeKindOf(o: { path: TourPath; ranHere: boolean }): BadgeKind {
+export function badgeKindOf(o: { path: Exclude<TourPath, "here">; ranHere: boolean }): BadgeKind {
   switch (o.path) {
     case "live":
     case "result":

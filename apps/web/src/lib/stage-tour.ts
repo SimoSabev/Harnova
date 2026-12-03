@@ -31,14 +31,21 @@ import type { Key, Params } from "../i18n/t";
 // assistant: she outlines the button, asks him (the catalog's "stage.say.launch"), waits for his press and only then says that she
 // starts; (b) the task the check caught (D-836) stays: it is shown for about a quarter of a minute while the agent
 // works, then she is back on the live run.
+// Simo after the rehearsal with a real run ("far too long a wait for the real task": a minute on the planning screen
+// with nothing said): there is no dead waiting any more. Right after the start she says where the agent is and leaves
+// its screen: the caught task, then the walk through the same task finished earlier (said as such) — the change, the
+// checks, why, what remains. Then back to the live run: if it is sealed she says so and shows its verdict; if not, she
+// names each new state (a state that lasts gets one more line), is never silent there for more than RUN_QUIET_MS, and after RUN_BACK_MS at most says that it
+// still works. The live result is a bonus, not a wait.
 
 /** where a step happens: a page of the side bar, the new-task box (the live task's project), the conversation Simo's
- * task just started, the live task, the task the check caught, and the result — the live task once it is sealed, else
- * the same task finished earlier */
-export type TourPath = "home" | "research" | "projects" | "memory" | "settings" | "start" | "new_chat" | "live" | "caught" | "result";
-/** run: the first look at the working agent (until it writes); aside: another task, shown while it works; run_on: back
- * on the live run until its seal */
-export type TourAction = "ask_task" | "wait_turn" | "launch" | "run" | "aside" | "run_on" | "ready" | "verdict" | "approve" | "end";
+ * task just started, the live task, the task the check caught, the result that is walked through — the live task's
+ * own if it is sealed by then, else the same task finished earlier — and "here": the screen she is on */
+export type TourPath = "home" | "research" | "projects" | "memory" | "settings" | "start" | "new_chat" | "live" | "caught" | "result" | "here";
+/** run: a look at the agent that has just started; aside: another task, shown while it works; run_on: back on the live
+ * run — its seal, or how it stands; live_verdict: the live task's own verdict, when it was sealed after the walk
+ * through the earlier one */
+export type TourAction = "ask_task" | "wait_turn" | "launch" | "run" | "aside" | "run_on" | "live_verdict" | "ready" | "verdict" | "approve" | "end";
 export interface TourStep {
   id: string;
   path: TourPath;
@@ -56,11 +63,13 @@ export const STEP_BUDGET_MS = 12_000;
 export const PAGE_BUDGET_MS = 10_000;
 /** the most words in a line of hers (D-869: a little longer than D-868's eight — a line now explains something) */
 export const TOUR_LINE_WORDS = 14;
-/** D-870: how long she waits for the real agent (measured 3.12.2026: 68–71 s from the start to the seal); after it she
- * says that it still works and shows the same task finished earlier */
-export const RUN_WAIT_MS = 180_000;
-/** the first look at the working agent: until it writes the code, this long at most — then the caught task is shown */
-export const RUN_FIRST_MS = 30_000;
+/** D-870: back on the live run, the longest she stays for its seal (the live result is a bonus, not a wait)… */
+export const RUN_BACK_MS = 40_000;
+/** …and the longest silence there: after it, with nothing new to say, she says that it still works and hands over… */
+export const RUN_QUIET_MS = 10_000;
+/** …a state that lasts this long gets its one more line (runMoreSay) — the real run of 3.12.2026 was sealed 17 s after
+ * the final check began, a second past the silence that the state's first line leaves */
+export const RUN_MORE_MS = 6000;
 
 // the project's own section on the projects page, when the page has no stage markers of its own
 const PROJECT = "css:section[aria-labelledby='r-{repo}']";
@@ -84,24 +93,26 @@ export const TOUR: readonly TourStep[] = [
   { id: "exam-red", path: "live", focus: ["oracle-red|oracle"] },
   // the approval of the start is Simo's press (12 s for it); then she says that she starts
   { id: "launch", path: "live", focus: ["oracle-start"], action: "launch", budgetMs: 32_000 },
-  // the agent's real work: a line at each real change of the job — first until it writes the code…
-  { id: "run", path: "live", focus: ["units|job"], action: "run", budgetMs: RUN_FIRST_MS + 15_000 },
-  // …meanwhile, a task the check caught: what it is, how its checks went, why
+  // the agent has really started: where it is now, in one line — and on (no waiting on its screen)
+  { id: "run", path: "live", focus: ["units|job"], action: "run" },
+  // meanwhile, a task the check caught: what it is, how its checks went, why
   { id: "caught", path: "caught", focus: ["seal|job"], action: "aside" },
   { id: "caught-verdict", path: "caught", focus: ["checks|gates|job"], action: "aside" },
   { id: "caught-why", path: "caught", focus: ["check-bad|job-question|checks|gates"], action: "aside" },
-  // …and back on the live run, until its seal
-  { id: "run-on", path: "live", focus: ["units|job"], action: "run_on", budgetMs: RUN_WAIT_MS + 30_000 },
-  // 3. done: what was done, how the checks went and why, what remains
+  // 3. a result to walk through — the same task finished earlier (the live one's own, if it is already sealed): what
+  // was done, how the checks went and why, what remains
   { id: "ready", path: "result", focus: ["seal|job"], action: "ready" },
   { id: "change", path: "result", focus: ["diff"], action: "verdict" },
   { id: "verdict", path: "result", focus: ["checks|gates"], action: "verdict" },
   { id: "why", path: "result", focus: ["check-bad"], action: "verdict" },
   { id: "rule", path: "result", focus: ["seal|job"], action: "verdict" },
-  // the merge is a person's: the bar is outlined, she asks, 8 s for Simo's press
-  { id: "remains", path: "result", focus: ["job-approve"], action: "approve", budgetMs: 20_000 },
-  // 4. the word goes back to Simo
-  { id: "end", path: "result", focus: ["seal|job"], action: "end" },
+  // the merge is a person's: the bar is outlined and named, never pressed
+  { id: "remains", path: "result", focus: ["job-approve"], action: "approve", budgetMs: 16_000 },
+  // back on the live run: sealed — she says so and shows its verdict; else its new states, then how it stands
+  { id: "run-on", path: "live", focus: ["units|seal|job"], action: "run_on", budgetMs: RUN_BACK_MS + 15_000 },
+  { id: "live-verdict", path: "live", focus: ["checks|gates|seal|job"], action: "live_verdict" },
+  // 4. the word goes back to Simo (on the screen she is on)
+  { id: "end", path: "here", focus: ["seal|job|css:main"], action: "end" },
 ];
 
 export const tourBudgetMs = (s: TourStep): number => s.budgetMs ?? STEP_BUDGET_MS;
@@ -131,6 +142,8 @@ export const TOUR_ASK = sayText({ key: "stage.say.ask" });
 export const TOUR_HEARD = sayText({ key: "stage.say.heard" });
 /** after Simo's press on the approval, once the job is really there */
 export const TOUR_STARTED = sayText({ key: "stage.say.started" });
+/** back on the live run, once it is sealed (after the walk through the earlier task) */
+export const TOUR_LIVE_READY = sayText({ key: "stage.say.liveReady" });
 /** the voice did not bring the task (the key T, or no words in time): the stage types the prepared one, said as such */
 export const TOUR_TYPED = sayText({ key: "stage.say.typed" });
 const PAGE_KEYS = ["stage.say.page.home", "stage.say.page.research", "stage.say.page.projects", "stage.say.page.memory", "stage.say.page.settings", "stage.say.page.tasks"] as const;
@@ -164,6 +177,9 @@ export interface TourData {
   held?: boolean;
   /** the live task was already started before the show (never said as started or finished now) */
   earlier?: boolean;
+  /** the result the walk-through shows, chosen once at its first step (the choice never changes under her words);
+   * undefined: not chosen yet */
+  walked?: "live" | "done" | null;
 }
 
 /** how the live task's run stands: not started, working, stopped with a question, stopped without a result, sealed */
@@ -183,6 +199,13 @@ export function resultOf(d: TourData): { from: "live" | "done"; facts: VerdictFa
   return d.done ? { from: "done", facts: d.done } : null;
 }
 
+/** the result her walk-through shows: the one chosen at its first step; before that, the one that would be chosen now */
+function walkOf(d: TourData): { from: "live" | "done"; facts: VerdictFacts } | null {
+  const from = d.walked !== undefined ? d.walked : (resultOf(d)?.from ?? null);
+  if (from === "live") return d.own ? { from, facts: d.own } : null;
+  return from === "done" && d.done ? { from, facts: d.done } : null;
+}
+
 /** her line for a state of the working job (the screen's own status, in plain words); null: nothing to say */
 export function runSay(status: string): Say | null {
   switch (status) {
@@ -197,6 +220,18 @@ export function runSay(status: string): Say | null {
   }
 }
 
+/** one more line for a state that lasts (what the job's own card says of it), said once; null: none */
+export function runMoreSay(status: string): Say | null {
+  switch (status) {
+    case "running":
+      return { key: "stage.say.run.runningMore" };
+    case "converging":
+      return { key: "stage.say.run.convergingMore" };
+    default:
+      return null;
+  }
+}
+
 const counts = (f: VerdictFacts): Params => ({ passed: spokenNumber(f.passed, "f"), of: spokenNumber(f.of, "f") });
 
 function verdict(f: VerdictFacts): Say {
@@ -205,17 +240,22 @@ function verdict(f: VerdictFacts): Say {
   return { key: f.noted ? "stage.say.verdict.noted" : "stage.say.verdict.unknown", params: counts(f) };
 }
 
-/** D-870: how a run that gave no result ended, said on the live task's own screen before she moves on; null: it was
- * sealed (the result speaks) */
+/** D-870: how a run without a result stands, said on the live task's own screen; null: it was sealed (the result
+ * speaks) */
 export function runEndSay(end: RunEnd): Say | null {
   return end === "sealed" ? null : { key: `stage.say.status.${end}` };
 }
 
 function ready(d: TourData): Say | null {
-  if (runEnd(d.live) === "sealed") return { key: d.earlier ? "stage.say.readyEarlier" : "stage.say.ready" };
-  // the live task gave no result: the same task finished earlier, said as such (none: nothing to show)
-  return d.done ? { key: "stage.say.earlier" } : null;
+  const w = walkOf(d);
+  if (!w) return null;
+  if (w.from === "live") return { key: d.earlier ? "stage.say.readyEarlier" : "stage.say.ready" };
+  // the live task is not done yet (or gave nothing): the same task finished earlier, said as such
+  return { key: "stage.say.earlier" };
 }
+
+/** the live task's own result, when it was sealed after the walk through the earlier one */
+const liveAfter = (d: TourData): VerdictFacts | null => (runEnd(d.live) === "sealed" && walkOf(d)?.from !== "live" ? d.own : null);
 
 function launch(d: TourData): Say {
   if (d.live.job) return { key: "stage.say.launched" };
@@ -228,7 +268,7 @@ const why = (f: VerdictFacts): Say | null => (f.verdict !== "VERIFIED" && f.why 
 
 /** the step's line; null: nothing to say (its task or its fact is not there — the step is skipped) */
 export function tourSay(step: TourStep, d: TourData): Say | null {
-  const shown = resultOf(d);
+  const shown = walkOf(d);
   switch (step.id) {
     case "page-home":
       return { key: "stage.say.page.home" };
@@ -279,7 +319,12 @@ export function tourSay(step: TourStep, d: TourData): Say | null {
     case "rule":
       return shown ? { key: "stage.say.rule" } : null;
     case "remains":
-      return shown ? { key: "stage.say.remains" } : null;
+      // the live task's own merge is asked of Simo; on the earlier task it is only named (nothing is asked there)
+      return shown ? { key: shown.from === "live" ? "stage.say.remains" : "stage.say.remainsShown" } : null;
+    case "live-verdict": {
+      const f = liveAfter(d);
+      return f ? verdict(f) : null;
+    }
     case "end":
       return { key: "stage.say.end" };
     default:
@@ -308,10 +353,15 @@ export function tourLinesAhead(d: TourData): string[] {
   if (launchStep) for (const o of [{}, { held: true }, { live: working }]) add(tourSay(launchStep, { ...idle, ...o }));
   // the caught task's lines, as they are said while the live one works
   for (const st of TOUR) if (st.path === "caught") add(tourSay(st, { ...idle, live: working }));
-  for (const status of ["planning", "running", "converging"]) add(runSay(status));
-  for (const key of ["stage.say.ready", "stage.say.readyEarlier", "stage.say.change", "stage.say.rule", "stage.say.remains"] as const) add({ key });
+  for (const status of ["planning", "running", "converging"]) {
+    add(runSay(status));
+    add(runMoreSay(status));
+  }
+  for (const key of ["stage.say.ready", "stage.say.readyEarlier", "stage.say.liveReady", "stage.say.change", "stage.say.rule", "stage.say.remains"] as const) add({ key });
   for (const end of ["none", "running", "parked", "failed"] as const) add(runEndSay(end));
-  // the result's lines for the task that would be shown if the live one gave nothing
-  for (const st of TOUR) if (st.path === "result") add(tourSay(st, idle));
+  // the walk through the earlier task (the live one is not done by then)
+  for (const st of TOUR) if (st.path === "result") add(tourSay(st, { ...idle, walked: d.done ? "done" : null }));
+  // the live task's own verdict, once it is known
+  if (d.own) add(verdict(d.own));
   return [...out].filter((l) => l.trim() !== "");
 }

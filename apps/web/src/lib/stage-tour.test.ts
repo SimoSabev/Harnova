@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { bg } from "../i18n/bg";
 import { translate } from "../i18n/t";
 import type { Key } from "../i18n/t";
-import { RUN_FIRST_MS, RUN_WAIT_MS, STAGE_PROMPT, TOUR, TOUR_ASK, TOUR_FIRST_LINES, TOUR_GO_AHEAD, TOUR_HEARD, TOUR_HELLO, TOUR_LINE_WORDS, TOUR_STARTED, TOUR_TYPED, hopMs, resultOf, runEnd, runEndSay, runSay, sayText, tourBudgetMs, tourLine, tourLinesAhead, tourSay, verdictFacts, wordsOf } from "./stage-tour";
+import { RUN_BACK_MS, RUN_MORE_MS, RUN_QUIET_MS, STAGE_PROMPT, TOUR, TOUR_ASK, TOUR_FIRST_LINES, TOUR_GO_AHEAD, TOUR_HEARD, TOUR_HELLO, TOUR_LINE_WORDS, TOUR_LIVE_READY, TOUR_STARTED, TOUR_TYPED, hopMs, resultOf, runEnd, runEndSay, runMoreSay, runSay, sayText, tourBudgetMs, tourLine, tourLinesAhead, tourSay, verdictFacts, wordsOf } from "./stage-tour";
 import type { TourData, VerdictFacts } from "./stage-tour";
 
 // D-870 (Simo 3.12.2026, after the rehearsal of D-869: "it is good, but you cannot understand how one task works"): the
@@ -11,6 +11,9 @@ import type { TourData, VerdictFacts } from "./stage-tour";
 // never the assistant — Simo, 3.12.2026) and says each step as it really happens; while the agent works she shows, for
 // a quarter of a minute, a task the check caught; (3) when it is done she says so by herself and shows the result — what was done, how the checks went
 // and why the verdict is what it is, what remains (the merge, which stays Simo's press); (4) she hands back to Simo.
+// After the rehearsal with a real run (Simo: "far too long a wait for the real task"): no dead waiting — right after
+// the start the caught task, then the walk through the same task finished earlier (said as such), then back to the
+// live run: sealed — "ours is done" and its verdict; else its new states, 10 s of silence at most, "still working".
 // Still D-868 / D-869: short plain lines, no analogies, every number from the screen, every step with a hard budget.
 const GATES = (pass: number, fail: number) => [
   ...Array.from({ length: pass }, (_, i) => ({ id: `P${i}`, status: "pass" })),
@@ -35,8 +38,9 @@ describe("the stage tour: the pages, then one task run by her, then its result (
     expect(TOUR.map((s) => s.id)).toEqual([
       "page-home", "page-research", "page-projects", "page-memory", "page-settings", "page-tasks",
       "ask", "interview", "spec", "exam-point", "exam-red", "launch", "run",
-      "caught", "caught-verdict", "caught-why", "run-on",
-      "ready", "change", "verdict", "why", "rule", "remains", "end",
+      "caught", "caught-verdict", "caught-why",
+      "ready", "change", "verdict", "why", "rule", "remains",
+      "run-on", "live-verdict", "end",
     ]);
     // every page of the side bar is shown once, the tasks page last: the task is given there
     expect(TOUR.filter((s) => s.id.startsWith("page-")).map((s) => s.path)).toEqual(["home", "research", "projects", "memory", "settings", "start"]);
@@ -53,7 +57,10 @@ describe("the stage tour: the pages, then one task run by her, then its result (
     expect(step("run-on").action).toBe("run_on");
     expect(step("run-on").path).toBe("live");
     // the result is walked in the order Simo asked for: what was done, how the checks went and why, what remains
-    expect(TOUR.filter((s) => s.path === "result").map((s) => s.id)).toEqual(["ready", "change", "verdict", "why", "rule", "remains", "end"]);
+    expect(TOUR.filter((s) => s.path === "result").map((s) => s.id)).toEqual(["ready", "change", "verdict", "why", "rule", "remains"]);
+    // …then back on the live run, and the hand-over on the screen she is on
+    expect(TOUR.slice(-3).map((s) => `${s.id}:${s.path}`)).toEqual(["run-on:live", "live-verdict:live", "end:here"]);
+    expect(step("live-verdict").action).toBe("live_verdict");
     expect(step("change").focus).toEqual(["diff"]);
     expect(step("verdict").focus).toEqual(["checks|gates"]);
     expect(step("why").focus).toEqual(["check-bad"]);
@@ -106,13 +113,18 @@ describe("the stage tour: the pages, then one task run by her, then its result (
     expect(sayText(runSay("converging")!)).toBe("Агентът казва, че е готов. Harnova сама проверява кода му — със скритите тестове.");
     // nothing is said for a state that is not work in progress
     for (const s of ["sealed", "approved", "delivered", "parked", "failed", "?"]) expect(runSay(s), s).toBeNull();
-    // the wait for a real run is long (it took 68–71 s when measured), but it has an end
-    expect(RUN_WAIT_MS).toBe(180_000);
-    expect(tourBudgetMs(step("run-on"))).toBeGreaterThan(RUN_WAIT_MS);
-    // the first look at the run ends when the agent writes (or after half a minute): then the caught task
-    expect(RUN_FIRST_MS).toBe(30_000);
-    expect(tourBudgetMs(step("run"))).toBeGreaterThan(RUN_FIRST_MS);
-    expect(tourBudgetMs(step("run"))).toBeLessThan(60_000);
+    // no dead waiting: right after the start one line and on; back on the live run at most 10 s of silence, 40 s in all
+    expect(RUN_QUIET_MS).toBe(10_000);
+    expect(RUN_BACK_MS).toBe(40_000);
+    // a state that lasts gets one more line of its own (what the job's card says of it), before the silence runs out
+    expect(sayText(runMoreSay("running")!)).toBe("Още пише. Всяка част се проверява с тестовете, щом е готова.");
+    expect(sayText(runMoreSay("converging")!)).toBe("Сега Harnova пуска всички тестове върху цялата работа.");
+    for (const s of ["planning", "sealed", "approved", "delivered", "parked", "failed", "?"]) expect(runMoreSay(s), s).toBeNull();
+    expect(RUN_MORE_MS).toBeGreaterThanOrEqual(5000);
+    expect(RUN_MORE_MS).toBeLessThan(RUN_QUIET_MS);
+    expect(tourBudgetMs(step("run"))).toBeLessThanOrEqual(12_000);
+    expect(tourBudgetMs(step("run-on"))).toBeGreaterThan(RUN_BACK_MS);
+    expect(tourBudgetMs(step("run-on"))).toBeLessThanOrEqual(RUN_BACK_MS + 15_000);
     // the steps themselves have no line of their own: their lines are the states
     expect(tourSay(step("run"), data())).toBeNull();
     expect(tourSay(step("run-on"), data())).toBeNull();
@@ -146,7 +158,7 @@ describe("the stage tour: the pages, then one task run by her, then its result (
     expect(runEnd({ criteria: 9, tests: 9, job: { status: "failed", verdict: "FAILED", gates: GATES(7, 3) } })).toBe("sealed");
   });
 
-  it("done: she says it by herself and shows the live task's own result", () => {
+  it("a live task already sealed when the walk-through begins: she says it by herself and shows its own result", () => {
     expect(line("ready", finished())).toBe("Симо, готово е. Ето, виж.");
     expect(resultOf(finished())).toEqual({ from: "live", facts: OWN });
     expect(line("change", finished())).toBe("Това е промяната — кодът, който агентът написа.");
@@ -156,6 +168,9 @@ describe("the stage tour: the pages, then one task run by her, then its result (
     expect(line("rule", finished())).toBe("Присъдата идва от тези проверки, а не от думите на агента.");
     expect(line("remains", finished())).toBe("Остава кодът да влезе в папката ти. Този бутон натискаш ти, Симо.");
     expect(line("end", finished())).toBe("Симо, сега си ти. Продължи — аз отивам да работя.");
+    // its verdict was in the walk-through: it is not said a second time
+    expect(tourSay(step("live-verdict"), finished())).toBeNull();
+    expect(tourSay(step("live-verdict"), finished({ walked: "live" }))).toBeNull();
     // a task that was already finished before the show is never passed off as done now
     expect(line("ready", finished({ earlier: true }))).toBe("Тази задача е свършена по-рано. Ето, виж.");
   });
@@ -173,22 +188,39 @@ describe("the stage tour: the pages, then one task run by her, then its result (
     for (const k of whys) expect(wordsOf(line("why", own({ verdict: "FAILED", why: k as Key }))), k).toBeLessThanOrEqual(TOUR_LINE_WORDS);
   });
 
-  it("honest when the live task gives no result in time: its state on its own screen, then the same task finished earlier", () => {
-    // said at the end of the wait, still on the live task
-    expect(sayText(runEndSay("running")!)).toBe("Още работи.");
+  it("while the live task works: the same task finished earlier is walked through, said as such; then back to the live one", () => {
+    const EARLIER = "Симо, същата задача, пусната по-рано, е готова. Ето, виж.";
+    // whatever the live task does meanwhile, the earlier one is said as earlier — and the numbers that follow are its own
+    for (const live of [job("planning"), job("running"), job("parked"), job("failed"), data().live]) expect(line("ready", data({ live }))).toBe(EARLIER);
+    const working = data({ live: job("running") });
+    expect(resultOf(working)).toEqual({ from: "done", facts: DONE });
+    expect(line("change", working)).toBe("Това е промяната — кодът, който агентът написа.");
+    expect(line("verdict", working)).toBe("Мина, с бележка: 8 от 10 проверки.");
+    expect(line("why", working)).toBe("Ето защо. Нарочно счупен ред — а тестовете не забелязаха.");
+    // nothing is asked on the earlier task: the merge is named as a person's button, not asked for
+    expect(line("remains", working)).toBe("Остава кодът да влезе в папката ти. Този бутон натиска само човек.");
+    // the choice made at the first step of the walk-through stays, even if the live task is sealed under her words
+    const sealedMeanwhile = data({ live: finished().live, own: OWN, walked: "done" });
+    expect(line("ready", sealedMeanwhile)).toBe(EARLIER);
+    expect(line("verdict", sealedMeanwhile)).toBe("Мина, с бележка: 8 от 10 проверки.");
+    expect(tourSay(step("why"), sealedMeanwhile)).not.toBeNull();
+    // back on the live run: sealed — she says so and gives its own verdict, with its own numbers
+    expect(TOUR_LIVE_READY).toBe("Симо, нашата е готова.");
+    expect(line("live-verdict", sealedMeanwhile)).toBe("Проверено: минаха 10 от 10 проверки.");
+    // not sealed (or its result could not be read): no verdict is said for it
+    expect(tourSay(step("live-verdict"), data({ live: job("running"), walked: "done" }))).toBeNull();
+    expect(tourSay(step("live-verdict"), data({ live: finished().live, own: null, walked: "done" }))).toBeNull();
+    // how it stands otherwise, said on its own screen
+    expect(sayText(runEndSay("running")!)).toBe("Още работи. Ще я видим след въпросите.");
     expect(sayText(runEndSay("none")!)).toBe("Не е пусната.");
     expect(sayText(runEndSay("parked")!)).toBe("Спря с въпрос към теб.");
     expect(sayText(runEndSay("failed")!)).toBe("Този път спря без резултат.");
     expect(runEndSay("sealed")).toBeNull();
-    // then the earlier task, said as such — and the numbers that follow are its own
-    for (const live of [job("running"), job("parked"), job("failed"), data().live]) expect(line("ready", data({ live }))).toBe("Ето същата задача, свършена по-рано.");
-    expect(resultOf(data({ live: job("running") }))).toEqual({ from: "done", facts: DONE });
-    expect(line("verdict", data({ live: job("running") }))).toBe("Мина, с бележка: 8 от 10 проверки.");
-    expect(line("why", data({ live: job("running") }))).toBe("Ето защо. Нарочно счупен ред — а тестовете не забелязаха.");
-    // no earlier task either: the result's steps have no line (they are skipped) and she hands over
+    // no earlier task either: the walk-through has no line (its steps are skipped) and she hands over
     const bare = data({ live: job("running"), done: null });
     expect(resultOf(bare)).toBeNull();
     for (const id of ["ready", "change", "verdict", "why", "rule", "remains"]) expect(tourSay(step(id), bare), id).toBeNull();
+    for (const id of ["ready", "change", "verdict", "why", "rule", "remains"]) expect(tourSay(step(id), data({ walked: null })), id).toBeNull();
     expect(line("end", bare)).toBe("Симо, сега си ти. Продължи — аз отивам да работя.");
     // a sealed live task whose result could not be read is not replaced by another task's numbers
     expect(resultOf(data({ live: finished().live, own: null }))).toBeNull();
@@ -225,15 +257,17 @@ describe("the stage tour: the pages, then one task run by her, then its result (
       "Докато работи — друга задача, от по-рано. Там агентът каза, че е готов.", "Harnova я провери сама: провал.", "Ето защо. Един тестов файл изобщо не е пуснат.",
       "Агентът първо разделя работата на части.", "Сега пише кода, част по част — отделно от твоя проект.", "Агентът казва, че е готов. Harnova сама проверява кода му — със скритите тестове.",
       "Симо, готово е. Ето, виж.", "Тази задача е свършена по-рано. Ето, виж.",
-      "Още работи.", "Не е пусната.", "Спря с въпрос към теб.", "Този път спря без резултат.", "Ето същата задача, свършена по-рано.",
+      "Още работи. Ще я видим след въпросите.", "Не е пусната.", "Спря с въпрос към теб.", "Този път спря без резултат.",
+      "Симо, същата задача, пусната по-рано, е готова. Ето, виж.", "Симо, нашата е готова.", "Остава кодът да влезе в папката ти. Този бутон натиска само човек.",
       "Това е промяната — кодът, който агентът написа.", "Мина, с бележка: 8 от 10 проверки.", "Ето защо. Нарочно счупен ред — а тестовете не забелязаха.",
       line("rule", finished()), line("remains", finished()), line("end"),
     ]) expect(idle, l).toContain(l);
     expect(tourLinesAhead(data({ caught: null }))).not.toContain("Докато работи — друга задача, от по-рано. Там агентът каза, че е готов.");
     // without an earlier task there is nothing to show in its place, and no line for it
-    expect(tourLinesAhead(data({ done: null }))).not.toContain("Ето същата задача, свършена по-рано.");
-    // once the live task is sealed, its own numbers
+    expect(tourLinesAhead(data({ done: null }))).not.toContain("Симо, същата задача, пусната по-рано, е готова. Ето, виж.");
+    // once the live task is sealed, its own numbers — also when the earlier task was the one walked through
     expect(tourLinesAhead(finished())).toContain("Проверено: минаха 10 от 10 проверки.");
+    expect(tourLinesAhead(finished({ walked: "done" }))).toContain("Проверено: минаха 10 от 10 проверки.");
     expect(all.every((l) => l.trim() !== "")).toBe(true);
     // a dash or a quote mark is not a word
     expect(wordsOf("Провал. Нарочно счупен ред — а тестовете не забелязаха.")).toBe(8);
@@ -243,10 +277,11 @@ describe("the stage tour: the pages, then one task run by her, then its result (
     for (const s of TOUR) expect(tourBudgetMs(s), s.id).toBeGreaterThanOrEqual(8000);
     // a page is a glance
     for (const s of TOUR.filter((x) => x.id.startsWith("page-"))) expect(tourBudgetMs(s), s.id).toBeLessThanOrEqual(10_000);
-    // the steps that wait for Simo (his task, his press) and the one that waits for the agent
-    expect(TOUR.filter((s) => tourBudgetMs(s) > 14_000).map((s) => s.id)).toEqual(["ask", "launch", "run", "run-on", "remains"]);
-    // without the agent's own time (and what is shown during it), the whole of her part fits the talk even when every step runs out
-    expect(TOUR.filter((s) => !["run", "run-on"].includes(s.id) && s.path !== "caught").reduce((n, s) => n + tourBudgetMs(s), 0)).toBeLessThanOrEqual(270_000);
+    // the steps that wait for Simo (his task, his press on the approval, a moment for the merge) and the short look
+    // back at the live run
+    expect(TOUR.filter((s) => tourBudgetMs(s) > 14_000).map((s) => s.id)).toEqual(["ask", "launch", "remains", "run-on"]);
+    // even when every step runs out, her whole part has an end; nothing in it waits for the agent longer than RUN_BACK_MS
+    expect(TOUR.reduce((n, s) => n + tourBudgetMs(s), 0)).toBeLessThanOrEqual(380_000);
   });
 
   it("the stage prompt: she speaks only a cue's words and never announces that she is silent or listening", () => {
