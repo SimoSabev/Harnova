@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../i18n/client";
 import { errorText, postJson } from "../lib/client/api";
 import type { Tone } from "../lib/status";
@@ -11,7 +11,7 @@ import { ChatThread, useConversation } from "./conversation";
 import { ProjectProfile } from "./project-profile";
 import { GROUP_LABEL, cleanTitle } from "../lib/task-groups";
 import type { GroupId } from "../lib/task-groups";
-import { rowNote, shortProject, sideSections } from "../lib/side-list";
+import { DONE_STEP, doneShown, filterOn, filterTasks, listProject, listProjects, rowNote, shortProject, sideSections, titleHit } from "../lib/side-list";
 import { AgentNames, whenShort } from "./agent-names";
 import { InterviewStep } from "./interview-step";
 import { openQuestions } from "../lib/interview";
@@ -53,6 +53,23 @@ function useFold(): [Record<string, boolean>, (id: string, open: boolean) => voi
   return [fold, set];
 }
 
+// D-881: the project the list is narrowed to, remembered on this device like the folds above (a per-viewer convenience)
+const PROJECT_KEY = "harnova.list.project";
+function useListProject(): [string | null, (id: string | null) => void] {
+  const [project, setProject] = useState<string | null>(null);
+  useEffect(() => {
+    try { setProject(localStorage.getItem(PROJECT_KEY) || null); } catch { /* nothing remembered */ }
+  }, []);
+  const set = (id: string | null) => {
+    setProject(id);
+    try {
+      if (id) localStorage.setItem(PROJECT_KEY, id);
+      else localStorage.removeItem(PROJECT_KEY);
+    } catch { /* kept for this page */ }
+  };
+  return [project, set];
+}
+
 /** D-874: one kind of row everywhere — the title with a short time beside it, the state and the project under it */
 export function ListRow({ x, selected, note, small = false }: { x: WsSub; selected: string | null; /** the line under the title; the state by default */ note?: string; small?: boolean }) {
   const title = cleanTitle(x.text);
@@ -72,12 +89,12 @@ export function ListRow({ x, selected, note, small = false }: { x: WsSub; select
   );
 }
 
-function SessionItem({ x, group, selected, fold, setFold }: { x: WsTask; group: GroupId; selected: string | null; fold: Record<string, boolean>; setFold: (id: string, open: boolean) => void }) {
+function SessionItem({ x, group, selected, fold, setFold, unfold = false }: { x: WsTask; group: GroupId; selected: string | null; fold: Record<string, boolean>; setFold: (id: string, open: boolean) => void; /** D-881: the search found it by one of its parts, so they are in sight */ unfold?: boolean }) {
   const t = useT();
   const subs = x.subs ?? [];
   const note = rowNote(x.label, group, shortProject(x.projectName), t);
   if (subs.length === 0) return <li className="flex"><ListRow x={x} selected={selected} note={note} /></li>;
-  const open = subs.some((s) => s.id === selected) || (fold[x.id] ?? false);
+  const open = unfold || subs.some((s) => s.id === selected) || (fold[x.id] ?? false);
   return (
     <li>
       <div className="relative flex">
@@ -89,20 +106,36 @@ function SessionItem({ x, group, selected, fold, setFold }: { x: WsTask; group: 
           <svg viewBox="0 0 24 24" aria-hidden="true" className={`size-3 transition ${open ? "rotate-90" : ""}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>
         </button>
       </div>
-      <ul hidden={!open} className="ml-3 border-l border-line pl-2">
-        {subs.map((s) => <li key={s.id} className="flex"><ListRow x={s} selected={selected} small /></li>)}
-      </ul>
+      {/* D-881: the parts of a folded session are not drawn, so a long list stays light */}
+      {open && (
+        <ul className="ml-3 border-l border-line pl-2">
+          {subs.map((s) => <li key={s.id} className="flex"><ListRow x={s} selected={selected} small /></li>)}
+        </ul>
+      )}
     </li>
   );
 }
 
 // D-874 (Simo 3.12.2026: "the side bar is very messy"): what waits for the person, then what runs, then what is done —
-// one calm heading each with its number; the project is a word under each title instead of a group of its own (D-633)
+// one calm heading each with its number; the project is a word under each title instead of a group of its own (D-633).
+// D-881 (Simo 3.12.2026: "how will I navigate with over 500 tasks?"): above the same three groups, a search by title and
+// a project picker narrow all of them; with a filter on the done group is not folded to its first few, and a long one
+// opens a page at a time. Without a filter the list is exactly D-874's.
 export function TaskList({ tasks, selected }: { tasks: WsTask[]; selected: string | null }) {
   const t = useT();
   const [fold, setFold] = useFold();
-  const [allDone, setAllDone] = useState(false);
-  const sections = sideSections(tasks, { allDone, selected });
+  const [q, setQ] = useState("");
+  const [stored, setStored] = useListProject();
+  // the pages of done rows the person opened; a new filter starts from the first
+  const [more, setMore] = useState(0);
+  const projects = useMemo(() => listProjects(tasks), [tasks]);
+  const project = listProject(stored, projects);
+  const on = filterOn({ q, project });
+  const found = useMemo(() => filterTasks(tasks, { q, project }, selected), [tasks, q, project, selected]);
+  const sections = sideSections(found.rows, { shown: doneShown(on, more), selected });
+  const empty = on && found.matched === 0;
+  const search = (v: string) => { setQ(v); setMore(0); };
+  const pick = (v: string) => { setStored(v === "" ? null : v); setMore(0); };
   return (
     <nav aria-label={t("ws.tasks")} className="flex min-h-0 flex-col gap-1">
       <Link href="/" aria-current={selected === null ? "page" : undefined}
@@ -111,24 +144,42 @@ export function TaskList({ tasks, selected }: { tasks: WsTask[]; selected: strin
         {t("ws.new")}
       </Link>
       {tasks.length === 0 && <p className="px-2 pt-3 text-sm text-mute">{t("ws.noTasks")}</p>}
+      {tasks.length > 0 && (
+        <div className="flex items-center gap-1.5 pt-1">
+          <div className="relative min-w-0 flex-1">
+            <svg viewBox="0 0 24 24" aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-mute" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg>
+            <input type="search" value={q} onChange={(e) => search(e.target.value)} aria-label={t("ws.search")} placeholder={t("ws.searchPlaceholder")} maxLength={200} autoComplete="off" spellCheck={false}
+              onKeyDown={(e) => { if (e.key === "Escape" && q !== "") { e.preventDefault(); search(""); } }}
+              className="block h-[30px] w-full rounded-lg border border-line bg-canvas pl-7 pr-2 text-[13px] text-ink transition placeholder:text-mute hover:border-accent-text/60 focus:border-accent-text" />
+          </div>
+          {projects.length > 1 && (
+            <Select size="sm" aria-label={t("ws.filterProject")} value={project ?? ""} onChange={pick} className="max-w-[46%] shrink-0"
+              options={[{ value: "", label: t("ws.allProjects") }, ...projects.map((p) => ({ value: p.id, label: p.label }))]} />
+          )}
+        </div>
+      )}
+      {/* what the filter found, said to a screen reader too; nothing found is one line in sight, with the way back */}
+      {tasks.length > 0 && (
+        <div className={empty ? "flex flex-wrap items-baseline gap-x-2 px-2 pt-3 text-sm" : "sr-only"}>
+          <p role="status" className="text-mute">{!on ? "" : empty ? t("ws.noMatch") : t("ws.found", { n: found.matched })}</p>
+          {empty && <button type="button" onClick={() => { search(""); pick(""); }} className="text-accent-text underline-offset-4 hover:underline">{t("ws.showAll")}</button>}
+        </div>
+      )}
       <div className="relative min-h-0 flex-1 overflow-y-auto">
-        {sections.map((s) => {
-          const total = s.items.length + s.hidden;
-          return (
-            <section key={s.id} aria-labelledby={`ws-g-${s.id}`} className="pt-3 first:pt-2">
-              <h2 id={`ws-g-${s.id}`} className="flex items-center gap-2 px-2 pb-1 text-xs font-medium text-mute">
-                <span className="min-w-0 flex-1 truncate">{t(GROUP_LABEL[s.id])}</span>
-                <span className={`tabular-nums ${s.id === "waiting" ? "text-warn" : "text-faint"}`}>{allDone || s.id !== "done" ? s.items.length : total}</span>
-              </h2>
-              <ul>{s.items.map((x) => <SessionItem key={x.id} x={x} group={s.id} selected={selected} fold={fold} setFold={setFold} />)}</ul>
-              {s.id === "done" && (s.hidden > 0 || allDone) && (
-                <button type="button" onClick={() => setAllDone(!allDone)} className="mt-0.5 w-full rounded-md px-2 py-1 text-left text-xs text-mute transition hover:bg-raised hover:text-ink">
-                  {s.hidden > 0 ? t("ws.showDone", { n: s.hidden }) : t("ws.fewerDone")}
-                </button>
-              )}
-            </section>
-          );
-        })}
+        {sections.map((s) => (
+          <section key={s.id} aria-labelledby={`ws-g-${s.id}`} className="pt-3 first:pt-2">
+            <h2 id={`ws-g-${s.id}`} className="flex items-center gap-2 px-2 pb-1 text-xs font-medium text-mute">
+              <span className="min-w-0 flex-1 truncate">{t(GROUP_LABEL[s.id])}</span>
+              <span className={`tabular-nums ${s.id === "waiting" ? "text-warn" : "text-faint"}`}>{s.items.length + s.hidden}</span>
+            </h2>
+            <ul>{s.items.map((x) => <SessionItem key={x.id} x={x} group={s.id} selected={selected} fold={fold} setFold={setFold} unfold={q.trim() !== "" && !titleHit(x, q)} />)}</ul>
+            {s.id === "done" && (s.hidden > 0 || more > 0) && (
+              <button type="button" onClick={() => setMore(s.hidden > 0 ? more + 1 : 0)} className="mt-0.5 w-full rounded-md px-2 py-1 text-left text-xs text-mute transition hover:bg-raised hover:text-ink">
+                {s.hidden > 0 ? t("ws.showDone", { n: Math.min(s.hidden, DONE_STEP) }) : t("ws.fewerDone")}
+              </button>
+            )}
+          </section>
+        ))}
       </div>
     </nav>
   );

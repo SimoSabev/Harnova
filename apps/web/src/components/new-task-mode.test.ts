@@ -75,6 +75,37 @@ describe("the list by what the person does (D-874)", () => {
     expect(html).not.toContain("ws.listNoProject");
     expect(html).toContain("aria-expanded=\"false\"");
   });
+  // D-881 (Simo 3.12.2026: "how will I navigate with over 500 tasks?"): a search by title and a project picker above
+  // the same three groups; the parts of a folded session are not drawn at all
+  it("a search field and, with two projects, a project picker stand above the groups", async () => {
+    const { TaskList } = await import("./workspace");
+    const html = renderToStaticMarkup(createElement(TaskList, { tasks, selected: null }));
+    expect(html).toContain('type="search"');
+    expect(html).toContain('aria-label="ws.search"');
+    expect(html).toContain("ws.filterProject");
+    expect(html).toContain("ws.allProjects");
+    expect(html.indexOf('type="search"')).toBeLessThan(html.indexOf("ws-g-waiting"));
+    expect(html).not.toContain("ws.noMatch");
+  });
+  it("with one project there is nothing to pick between: only the search", async () => {
+    const { TaskList } = await import("./workspace");
+    const html = renderToStaticMarkup(createElement(TaskList, { tasks: tasks.filter((x) => x.project !== "p1"), selected: null }));
+    expect(html).toContain('type="search"');
+    expect(html).not.toContain("ws.filterProject");
+  });
+  it("an empty list has no fields", async () => {
+    const { TaskList } = await import("./workspace");
+    const html = renderToStaticMarkup(createElement(TaskList, { tasks: [], selected: null }));
+    expect(html).not.toContain('type="search"');
+    expect(html).toContain("ws.noTasks");
+  });
+  it("the parts of a folded session are not drawn; the open task's session is unfolded", async () => {
+    const { TaskList } = await import("./workspace");
+    expect(renderToStaticMarkup(createElement(TaskList, { tasks, selected: null }))).not.toContain("/?task=t_u1");
+    const open = renderToStaticMarkup(createElement(TaskList, { tasks, selected: "t_u1" }));
+    expect(open).toContain("/?task=t_u1");
+    expect(open).toContain("aria-expanded=\"true\"");
+  });
 });
 
 // D-803 (Simo 28.11.2026): the interview's Close did nothing. It was a link to "/", but the interview is opened in the
