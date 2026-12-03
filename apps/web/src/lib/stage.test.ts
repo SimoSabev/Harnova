@@ -39,6 +39,10 @@ describe("where she types the task (D-824)", () => {
     expect(tourStartPath("6f1c0d2e-1a2b-4c3d-8e9f-0a1b2c3d4e5f")).toBe("/?repo=6f1c0d2e-1a2b-4c3d-8e9f-0a1b2c3d4e5f");
     expect(tourStartPath(null)).toBe("/");
     expect(tourStartPath("not a uuid")).toBe("/");
+    // D-835: the new conversation uses the live task's agent (the box reads agent=; without it, the box's own choice)
+    expect(tourStartPath("6f1c0d2e-1a2b-4c3d-8e9f-0a1b2c3d4e5f", "claude")).toBe("/?repo=6f1c0d2e-1a2b-4c3d-8e9f-0a1b2c3d4e5f&agent=claude");
+    expect(tourStartPath(null, "codex")).toBe("/?agent=codex");
+    expect(tourStartPath(null, "bad agent!")).toBe("/");
   });
 });
 
@@ -118,5 +122,23 @@ describe("the task in words (D-816)", () => {
     const r = pickStage([{ id: "c_t", feed: feed(), goal: "Добавяне на експортирана функция formatDual(amount: Cents)", words: "Двойно обозначаване на цените в евро и лева: нова функция formatDual. Още нещо." }]);
     expect(r.task).toBe("Двойно обозначаване на цените в евро и лева");
     expect(pickStage([{ id: "c_t", feed: feed(), goal: "Безплатна доставка над 50 €.", words: null }]).task).toBe("Безплатна доставка над 50 €");
+  });
+});
+
+// D-844 (night plan, part A 3.12.2026): the shop task cannot come out VERIFIED with its spec; its honest best is "Passed,
+// with a note" (UNKNOWN, clean policy: only changed lines no test checks) — the stage may show that as the finished task.
+describe("a finished task 'Passed, with a note' (D-844)", () => {
+  const noted: StageFeed["job"] = { status: "sealed", verdict: "UNKNOWN", gates: [], noted: true };
+  const c = (id: string, f: StageFeed) => ({ id, feed: f, goal: null });
+  it("the feed says it from the seal's policy; Prepare and the check keep it; a plain UNKNOWN still not", () => {
+    const f = (policy: string | null) => ({ conversation: {}, turns: [], oracle: null, job: { status: "sealed", seal: { verdict: "UNKNOWN", policy }, gates: [] } }) as unknown as ConversationFeed;
+    expect(stageFeedOf(f("clean")).job).toEqual({ status: "sealed", verdict: "UNKNOWN", gates: [], noted: true });
+    expect(stageFeedOf(f("decide")).job?.noted).toBeUndefined();
+    expect(keepDone(feed({ job: noted }))).toBe(true);
+    expect(stagePreflight({ task: "x", live: feed(), done: feed({ job: noted }) })).toEqual([]);
+  });
+  it("a VERIFIED one first, else the newest noted one", () => {
+    expect(pickStage([c("c_live", feed()), c("c_noted", feed({ job: noted })), c("c_ver", feed({ job: verified }))]).done).toBe("c_ver");
+    expect(pickStage([c("c_live", feed()), c("c_noted", feed({ job: noted })), c("c_unk", feed({ job: { status: "sealed", verdict: "UNKNOWN", gates: [] } }))]).done).toBe("c_noted");
   });
 });

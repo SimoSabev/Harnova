@@ -14,9 +14,12 @@ export function stageFeedOf(f: ConversationFeed | null): StageFeed {
   return {
     criteria: o ? o.red_on_base.length : 0,
     tests: o ? o.tests : 0,
-    job: j ? { status: j.status, verdict: j.seal?.verdict ?? null, gates: j.gates } : null,
+    job: j ? { status: j.status, verdict: j.seal?.verdict ?? null, gates: j.gates, ...(j.seal?.verdict === "UNKNOWN" && j.seal.policy === "clean" ? { noted: true } : {}) } : null,
   };
 }
+
+/** D-844: a finished task the stage may show — VERIFIED, or "Passed, with a note" (a clean UNKNOWN seal) */
+const showable = (f: StageFeed): boolean => f.job?.verdict === "VERIFIED" || f.job?.noted === true;
 
 /** before the show: what is not ready (empty: ready) */
 export function stagePreflight(d: { task: string; live: StageFeed | null; done: StageFeed | null; /** D-816: no finished task (one task on stage) */ single?: boolean; /** D-817: the voice key is set (false: Nova cannot speak) */ voice?: boolean }): Key[] {
@@ -28,7 +31,7 @@ export function stagePreflight(d: { task: string; live: StageFeed | null; done: 
   else if (d.live.tests === 0) out.push("stage.pre.liveOracle");
   if (d.single) return out;
   if (!d.done) out.push("stage.pre.done");
-  else if (d.done.job?.verdict !== "VERIFIED") out.push("stage.pre.doneVerified");
+  else if (!showable(d.done)) out.push("stage.pre.doneVerified");
   return out;
 }
 
@@ -36,7 +39,8 @@ export function stagePreflight(d: { task: string; live: StageFeed | null; done: 
  * first VERIFIED one (never the same); the live task in words is its approved goal's first sentence (at most 140 chars) */
 export function pickStage(cands: readonly { id: string; feed: StageFeed; goal: string | null; /** D-816: the person's first message */ words?: string | null }[]): { live: string | null; done: string | null; task: string; template: string | null } {
   const live = cands.find((x) => !jobStarted(x.feed) && x.feed.tests > 0) ?? null;
-  const done = cands.find((x) => x.id !== live?.id && x.feed.job?.verdict === "VERIFIED") ?? null;
+  // D-844: a VERIFIED one first, else "Passed, with a note"
+  const done = cands.find((x) => x.id !== live?.id && x.feed.job?.verdict === "VERIFIED") ?? cands.find((x) => x.id !== live?.id && showable(x.feed)) ?? null;
   const tpl = cands.find((x) => x.feed.tests > 0) ?? null;
   const pick = live ?? tpl;
   // D-816: the person's own words first (up to the first colon or sentence end), else the model's goal
@@ -51,7 +55,7 @@ export function pickStage(cands: readonly { id: string; feed: StageFeed; goal: s
 /** D-816: the live task was used (its job started) or is missing — the stage makes a fresh copy of the template */
 export const needsCopy = (live: StageFeed | null): boolean => live === null || jobStarted(live) || live.tests === 0;
 /** D-816: the finished task stays only while it is VERIFIED (it is optional: one task on stage without it) */
-export const keepDone = (done: StageFeed | null): boolean => done?.job?.verdict === "VERIFIED";
+export const keepDone = (done: StageFeed | null): boolean => done !== null && showable(done);
 
 /** D-814 / D-816: what Prepare says it could not find (null: the request itself failed); the finished task is optional */
 export function fillNotes(r: { live: string | null } | null): Key[] {
@@ -60,5 +64,13 @@ export function fillNotes(r: { live: string | null } | null): Key[] {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** D-824: the new-task screen of the tour, with the live task's project chosen (else the first project, as before) */
-export const tourStartPath = (repo: string | null): string => (repo && UUID.test(repo) ? `/?repo=${repo}` : "/");
+const AGENT = /^[a-z][a-z0-9_.-]{0,39}$/;
+/** D-824: the new-task screen of the tour, with the live task's project chosen (else the first project, as before);
+ * D-835: and the live task's agent (the box reads agent=; a box without it keeps its own choice) */
+export function tourStartPath(repo: string | null, agent: string | null = null): string {
+  const q = new URLSearchParams();
+  if (repo && UUID.test(repo)) q.set("repo", repo);
+  if (agent && AGENT.test(agent)) q.set("agent", agent);
+  const s = q.toString();
+  return s ? `/?${s}` : "/";
+}

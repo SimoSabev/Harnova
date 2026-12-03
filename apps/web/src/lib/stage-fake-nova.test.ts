@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FAKE_REPLY, FAKE_SIMO, fakeNova, fakeNovaWanted } from "./stage-fake-nova";
+import { FAKE_REPLY, FAKE_SIMO, FAKE_TASK, fakeNova, fakeNovaWanted } from "./stage-fake-nova";
 
 // D-820: a silent Nova for tests — the whole tour runs in a browser without ElevenLabs. She makes no sound (there is no
 // other voice, D-817): she shows her line as a caption and emits the mode events of a real session with realistic
@@ -52,6 +52,30 @@ describe("the fake Nova (D-820)", () => {
     expect(captions.at(-1)).toBe(FAKE_REPLY);
     nova.session.mute(true);
     expect(nova.log.muted).toBe(true);
+  });
+
+  it("D-835: after she asks for the task and the microphone opens, Simo says it and she answers with one short line", () => {
+    const { nova, heard, captions } = make();
+    vi.advanceTimersByTime(3000);
+    nova.session.mute(true);
+    nova.session.say("[СЦЕНА] Кажи: Кажи ми задачата.");
+    vi.advanceTimersByTime(4000);
+    expect(heard).toEqual([]);
+    nova.session.mute(false);
+    vi.advanceTimersByTime(6000);
+    expect(heard).toEqual([FAKE_TASK]);
+    expect(captions.at(-1)).toBe("Пускам я.");
+  });
+
+  it("D-835: a quiet Simo (the test of the key T) never says the task", () => {
+    const heard: string[] = [];
+    const nova = fakeNova({ onMode: () => undefined, onHeard: (x) => heard.push(x), onEnd: () => undefined }, { scale: 1, caption: () => undefined, quiet: true });
+    vi.advanceTimersByTime(3000);
+    nova.session.say("[СЦЕНА] Кажи: Кажи ми задачата.");
+    vi.advanceTimersByTime(3000);
+    nova.session.mute(false);
+    vi.advanceTimersByTime(8000);
+    expect(heard).toEqual([]);
   });
 
   it("D-822: connected ahead she is silent until the stage hands her a line", () => {

@@ -31,14 +31,32 @@ export function StageKicker({ word, n }: { word: string | null; n: number }) {
   );
 }
 
-/** the opening question and the closing slate: a dark card over everything, the words in big letters */
-export function StageCard({ card }: { card: { kind: "hook" | "slate"; title: string; line?: string } | null }) {
+/** the closing slate, and D-835 the "what it is" cards: one thought each on a dark screen (n of the story's steps) */
+export type StageCardData = { kind: "slate"; title: string; line?: string } | { kind: "idea"; title: string; n: number; of: number };
+export function StageCard({ card }: { card: StageCardData | null }) {
   if (!card) return null;
   return createPortal(
     <div aria-hidden="true" data-stage-card={card.kind} className="stage-card pointer-events-none fixed inset-0 z-[55] flex flex-col items-center justify-center gap-6 bg-[#06090b] px-8 text-center">
       {card.kind === "slate" && <span className="logo-mark stage-rise inline-block size-28" />}
-      <p className="stage-rise font-display font-semibold tracking-tight text-white" style={{ fontSize: card.kind === "hook" ? "clamp(40px, 5vw, 84px)" : "clamp(48px, 6vw, 104px)" }}>{card.title}</p>
-      {card.line && <p className="stage-rise text-accent-text [animation-delay:250ms]" style={{ fontSize: "clamp(22px, 2.4vw, 40px)" }}>{card.line}</p>}
+      <p key={card.title} className="stage-rise font-display font-semibold tracking-tight text-white" style={{ fontSize: card.kind === "idea" ? "clamp(44px, 6vw, 112px)" : "clamp(48px, 6vw, 104px)" }}>{card.title}</p>
+      {card.kind === "slate" && card.line && <p className="stage-rise text-accent-text [animation-delay:250ms]" style={{ fontSize: "clamp(22px, 2.4vw, 40px)" }}>{card.line}</p>}
+      {card.kind === "idea" && (
+        <div className="absolute bottom-[9vh] flex gap-3">
+          {Array.from({ length: card.of }, (_, i) => <span key={i} className={`h-1.5 rounded-full transition-all duration-500 ${i < card.n ? "w-10 bg-accent" : "w-4 bg-white/20"}`} />)}
+        </div>
+      )}
+    </div>,
+    document.body,
+  );
+}
+
+/** D-837: LIVE / PREPARED in the corner — which task is on the screen (never a lie) */
+export function StageBadge({ badge }: { badge: { kind: "live" | "prepared"; text: string } | null }) {
+  if (!badge) return null;
+  return createPortal(
+    <div aria-hidden="true" data-stage-badge={badge.kind} className="pointer-events-none fixed left-5 top-4 z-[57] flex items-center gap-2 rounded-full border px-4 py-1.5 font-semibold uppercase tracking-wider shadow-xl" style={{ fontSize: "clamp(13px, 1.1vw, 20px)", color: badge.kind === "live" ? "#fff" : "#e8edf0", background: badge.kind === "live" ? "#d92d2d" : "rgb(30 38 44 / 0.94)", borderColor: badge.kind === "live" ? "#ff6b6b" : "rgb(255 255 255 / 0.22)" }}>
+      {badge.kind === "live" && <span className="size-2.5 animate-pulse rounded-full bg-white" />}
+      {badge.text}
     </div>,
     document.body,
   );

@@ -1,107 +1,128 @@
 import { describe, expect, it } from "vitest";
-import { NOVA_STAGE_CONTEXT_BG, TOUR_APPROVE_BY_PERSON, TOUR_DEFAULT_PROMPT, TOUR_FILLERS, TOUR_HOOK, TOUR_SLATE, TOUR_STEPS, tourLine, tourLinesAhead } from "./stage-tour.js";
+import {
+  NOVA_STAGE_CONTEXT_BG, TOUR_ASK_TASK, TOUR_BIG_WORDS, TOUR_DEFAULT_PROMPT, TOUR_HEARD_REPLY, TOUR_INTERVIEW_ON, TOUR_LAUNCH_BY_STAGE,
+  TOUR_QUESTION, TOUR_SLATE, TOUR_STEPS, TOUR_TYPED, tourLine, tourLinesAhead,
+} from "./stage-tour.js";
 import type { StageFeed } from "./stage.js";
 import { stageCue, stageLineOf } from "./voice.js";
 
-// D-819 (Simo 1.12.2026): Nova shows Harnova — a short, quick tour where she works the app herself: Home, where a task
-// starts, she types the prompt and sends it, the real interview begins, research (marked and typed, not sent), the other
-// pages at a glance, then one prepared task to its verdict, started by her (no waiting for Simo). Every module she talks
-// about is outlined and the rest blurred. Lines are short and spoken; every number comes from the screen.
-const feed = (o: Partial<StageFeed> = {}): StageFeed => ({ criteria: 5, tests: 1, job: null, ...o });
-const data = (o: Partial<{ live: StageFeed }> = {}) => ({ task: "Двойно обозначаване на цените в евро и лева", project: "", live: feed(), done: feed(), ...o });
+// D-835 (night plan, Simo 3.12.2026, docs/reports/night-demo.md): Nova's part is about 4:30 — what Harnova is in seven
+// dark cards, the task in Simo's own voice, the project's built-in harness, the exam, Simo starts the agent, the proof
+// (a task the check caught, then the same shop task VERIFIED), back to the live task, the slate, "Симо, твой ред."
+const feed = (o: Partial<StageFeed> = {}): StageFeed => ({ criteria: 9, tests: 1, job: null, ...o });
+const data = (o: Partial<{ live: StageFeed }> = {}) => ({ task: "Малък онлайн магазин", project: "", live: feed(), done: feed(), ...o });
+const step = (id: string) => TOUR_STEPS.find((s) => s.id === id)!;
+const CLICHES = /революцион|представете си|бъдещето е тук|AI-powered|безпроблем|магически|невероятн/i;
 
-describe("Nova's tour of Harnova (D-819)", () => {
-  it("goes Home → a new task she types and sends → the real interview → research → other pages → one task to its verdict → hands over", () => {
+describe("Nova's tour (D-835)", () => {
+  it("what it is → the task by voice → the project's harness → the exam → Simo starts it → the proof twice → back → slate", () => {
     expect(TOUR_STEPS.map((s) => s.id)).toEqual([
-      "home", "home-next", "start", "type", "send", "interview", "thinking", "questions",
-      "final", "oracle", "approve", "working",
-      "research", "research-type", "projects", "memory", "models",
-      "waiting", "verdict", "change", "handover",
+      "idea-goal", "idea-interview", "idea-harness", "idea-exam", "idea-room", "idea-verdict", "idea-ledger",
+      "ask", "interview",
+      "project-brief", "project-rules", "project-plan",
+      "spec", "exam",
+      "launch", "working",
+      "caught", "done",
+      "back", "handover",
     ]);
-    // D-821: the other pages come while the agent works — one story, the clock running
-    expect(TOUR_STEPS.filter((s) => s.meanwhile).map((s) => s.id)).toEqual(["research", "research-type", "projects", "memory", "models"]);
-    expect(TOUR_STEPS.find((s) => s.id === "type")?.action).toBe("type_prompt");
-    expect(TOUR_STEPS.find((s) => s.id === "send")?.action).toBe("send");
-    expect(TOUR_STEPS.find((s) => s.id === "thinking")?.action).toBe("wait_turn");
-    expect(TOUR_STEPS.find((s) => s.id === "research-type")?.action).toBe("type_research");
-    expect(TOUR_STEPS.find((s) => s.id === "approve")?.action).toBe("approve");
-    expect(TOUR_STEPS.find((s) => s.id === "waiting")?.action).toBe("wait_sealed");
-    for (const id of ["verdict", "change"]) expect(TOUR_STEPS.find((s) => s.id === id)?.needs).toBe("sealed");
-    // D-820: the research form itself, not the latest report
-    expect(TOUR_STEPS.find((s) => s.id === "research")?.path).toBe("/research?new=1");
+    expect(step("ask").action).toBe("ask_task");
+    expect(step("interview").action).toBe("wait_turn");
+    expect(step("launch").action).toBe("launch");
+    for (const id of ["caught", "done"]) expect(step(id).action).toBe("proof");
+    expect(step("back").action).toBe("back");
+    // no research, projects list, memory, models or Home tiles in the tour any more
+    expect(TOUR_STEPS.some((s) => /research|memory|models|home/.test(`${s.id} ${s.focus ?? ""}`))).toBe(false);
   });
-  it("every module she talks about is outlined; every line is short and spoken", () => {
-    for (const s of TOUR_STEPS) {
-      if (s.id !== "handover") expect(s.focus, s.id).not.toBeNull();
-      const line = tourLine(s, data({ live: feed({ job: { status: "sealed", verdict: "VERIFIED", gates: [{ id: "D5.hidden", status: "pass" }, { id: "D1.base_tests", status: "pass" }] } }) }));
-      expect(line.length, s.id).toBeGreaterThan(5);
-      expect(line.split(/\s+/).length, s.id).toBeLessThanOrEqual(26);
-      expect(line, s.id).not.toMatch(/c_[a-z0-9]|t_[a-z0-9]|\bVERIFIED\b/);
+  it("the seven cards are one thought each, in the order of the story; the phrase on the screen is short", () => {
+    const cards = TOUR_STEPS.filter((s) => s.path === "card");
+    expect(cards.map((s) => s.id)).toEqual(["idea-goal", "idea-interview", "idea-harness", "idea-exam", "idea-room", "idea-verdict", "idea-ledger"]);
+    for (const c of cards) {
+      expect(c.card, c.id).toBeTruthy();
+      expect(c.card!.split(/\s+/).length, c.id).toBeLessThanOrEqual(5);
+      expect(c.focus).toBeNull();
     }
   });
-  it("the numbers come from the task on the screen; a missing one drops its clause", () => {
-    const spec = TOUR_STEPS.find((s) => s.id === "final")!;
-    const oracle = TOUR_STEPS.find((s) => s.id === "oracle")!;
-    expect(tourLine(spec, data())).toContain("5 проверими критерия");
-    // D-820: 1 and 2 as words, in the noun's gender (a voice reads "2" as "две")
-    expect(tourLine(oracle, data())).toBe("Ето един скрит тест. Агентът не го вижда, а старият код не го минава.");
-    expect(tourLine(oracle, data({ live: feed({ tests: 2 }) }))).toContain("два скрити теста");
-    expect(tourLine(spec, data({ live: feed({ criteria: 2 }) }))).toContain("два проверими критерия");
-    expect(tourLine(spec, data({ live: feed({ criteria: 0 }) }))).not.toMatch(/\b0\b/);
-    expect(tourLine(oracle, data({ live: feed({ tests: 0 }) }))).not.toMatch(/\b0\b/);
+  it("only three big words: ЗАДАЧА, ИЗПИТ, ПРИСЪДА", () => {
+    expect(TOUR_BIG_WORDS).toEqual(["ЗАДАЧА", "ИЗПИТ", "ПРИСЪДА"]);
+    expect(TOUR_STEPS.filter((s) => s.kicker).map((s) => [s.id, s.kicker])).toEqual([["ask", "ЗАДАЧА"], ["spec", "ИЗПИТ"], ["caught", "ПРИСЪДА"]]);
   });
-  it("D-824: she types a brand-new project's first task — a small online shop, built from nothing", () => {
+  it("the project's harness: its brief, rules, profile and plan, with the old fallbacks when a marker is missing", () => {
+    expect(step("project-brief").focus).toMatch(/^project-brief\|/);
+    expect(step("project-rules").focus).toMatch(/^project-rules\|/);
+    expect(step("project-plan").focus).toMatch(/^project-plan\|project-profile\|/);
+    for (const id of ["project-brief", "project-rules", "project-plan"]) expect(step(id).focus).toContain("css:");
+    expect(step("exam").focus).toMatch(/^oracle-red\|oracle$/);
+    expect(step("spec").focus).toBe("spec");
+  });
+  it("every line is short and spoken, with plain verbs and no clichés or ids", () => {
+    const sealed = data({ live: feed({ job: { status: "sealed", verdict: "VERIFIED", gates: [{ id: "D5.hidden", status: "pass" }] } }) });
+    for (const s of TOUR_STEPS) {
+      if (s.action === "proof") continue;
+      for (const d of [data(), sealed]) {
+        const line = tourLine(s, d);
+        expect(line.length, s.id).toBeGreaterThan(5);
+        expect(line.split(/\s+/).length, `${s.id}: ${line}`).toBeLessThanOrEqual(18);
+        expect(line, s.id).not.toMatch(/c_[a-z0-9]|t_[a-z0-9]|\bVERIFIED\b/);
+        expect(line, s.id).not.toMatch(CLICHES);
+      }
+    }
+    for (const l of [TOUR_ASK_TASK, TOUR_HEARD_REPLY, TOUR_TYPED, TOUR_QUESTION, TOUR_INTERVIEW_ON, TOUR_LAUNCH_BY_STAGE]) {
+      expect(l.split(/\s+/).length, l).toBeLessThanOrEqual(18);
+      expect(l).not.toMatch(CLICHES);
+    }
+  });
+  it("the task in Simo's voice: she asks for it, says one short line when she has it, honest when the interview is slow", () => {
+    expect(TOUR_ASK_TASK).toBe("Кажи ми задачата.");
+    expect(TOUR_QUESTION).toBe("Пита само това, което кодът не казва.");
+    expect(TOUR_INTERVIEW_ON).toMatch(/^Интервюто продължава\. Същата задача съм подготвила по-рано\.$/);
+    expect(NOVA_STAGE_CONTEXT_BG).toContain(`„${TOUR_HEARD_REPLY}“`);
+    expect(NOVA_STAGE_CONTEXT_BG).toContain(`„${TOUR_ASK_TASK}“`);
+  });
+  it("the exam: the points from the screen, red today, unseen by the agent; a missing number drops out", () => {
+    expect(tourLine(step("exam"), data())).toBe("Ето изпита: 9 точки, всички червени днес. Като изпит с непознати задачи — агентът не го вижда.");
+    expect(tourLine(step("exam"), data({ live: feed({ criteria: 1 }) }))).toContain("една точка, червена днес");
+    expect(tourLine(step("exam"), data({ live: feed({ criteria: 2 }) }))).toContain("две точки");
+    expect(tourLine(step("exam"), data({ live: feed({ criteria: 0 }) }))).not.toMatch(/\b0\b/);
+  });
+  it("Simo starts the agent; if the job already runs she says so; the stage's own press is said as such", () => {
+    expect(tourLine(step("launch"), data())).toBe("Симо, пусни го.");
+    expect(tourLine(step("launch"), data({ live: feed({ job: { status: "running", verdict: null, gates: [] } }) }))).toBe("Агентът вече работи.");
+    expect(TOUR_LAUNCH_BY_STAGE).toBe("Тогава го пускам аз.");
+  });
+  it("back on the live task: its verdict if it is there, otherwise the clock and the verdict after the questions", () => {
+    const back = step("back");
+    // D-843: nobody started it (the start was held for a person) — said as such, never "still running"
+    expect(tourLine(back, data())).toBe("Нашата задача още не е пусната. Ще я пуснем след въпросите.");
+    expect(tourLine(back, data({ live: feed({ job: { status: "running", verdict: null, gates: [] } }) }))).toBe("Нашата задача още върви. Ще видим присъдата след въпросите.");
+    const v = tourLine(back, data({ live: feed({ job: { status: "sealed", verdict: "VERIFIED", gates: [{ id: "D5.hidden", status: "pass" }, { id: "D1.base_tests", status: "pass" }] } }) }));
+    expect(v).toBe("Нашата задача е готова. Проверено: две от две проверки минаха.");
+    const f = tourLine(back, data({ live: feed({ job: { status: "sealed", verdict: "FAILED", gates: [{ id: "D5.hidden", status: "pass" }, { id: "D1.base_tests", status: "fail" }] } }) }));
+    expect(f).toBe("Нашата задача е готова. Провал: една проверка не мина.");
+  });
+  it("the slate and the hand-over", () => {
+    expect(TOUR_SLATE.line).toBe("Агентите пишат. Harnova доказва.");
+    expect(tourLine(step("handover"), data())).toBe("Агентите пишат. Harnova доказва. Симо, твой ред.");
+  });
+  it("D-824: the default task is the shop of an empty project (the key T types it when the voice fails)", () => {
     expect(TOUR_DEFAULT_PROMPT).toBe("Направи малък онлайн магазин: продукти, търсене и количка с обща сума");
-    expect(TOUR_DEFAULT_PROMPT.split(/\s+/).length).toBeLessThanOrEqual(12);
   });
-  it("D-823: the task shown to the end is the one she just typed, prepared earlier — said as such", () => {
-    const spec = TOUR_STEPS.find((s) => s.id === "final")!;
-    expect(tourLine(spec, data({ live: feed({ criteria: 3 }) }))).toBe("Тази задача я подготвих по-рано, за да я видим докрай. Спецификацията има 3 проверими критерия.");
-    expect(tourLine(spec, data({ live: feed({ criteria: 0 }) }))).toBe("Тази задача я подготвих по-рано, за да я видим докрай. Ето спецификацията с проверимите критерии.");
-  });
-  it("the verdict is said as it is, with the checks that ran; still working is said too", () => {
-    const v = TOUR_STEPS.find((s) => s.id === "verdict")!;
-    const sealed = (verdict: "VERIFIED" | "FAILED" | "UNKNOWN") => data({ live: feed({ job: { status: "sealed", verdict, gates: [{ id: "D5.hidden", status: "pass" }, { id: "D1.base_tests", status: verdict === "FAILED" ? "fail" : "pass" }] } }) });
-    // D-820: the verdict word in small letters (a voice shouts or spells capitals), the counts as words
-    expect(tourLine(v, sealed("VERIFIED"))).toBe("Присъдата — проверено. Две от две независими проверки минаха.");
-    expect(tourLine(v, sealed("FAILED"))).toBe("Присъдата — провал. Една проверка не мина, и това стига.");
-    expect(tourLine(v, sealed("UNKNOWN"))).toMatch(/^Присъдата — неясно\. Две от две/);
-    for (const k of ["VERIFIED", "FAILED", "UNKNOWN"] as const) expect(tourLine(v, sealed(k))).not.toMatch(/[А-Я]{3,}/);
-    const w = TOUR_STEPS.find((s) => s.id === "waiting")!;
-    expect(tourLine(w, data({ live: feed({ job: { status: "running", verdict: null, gates: [] } }) }))).toMatch(/не вярва на думата/);
-  });
-  it("while the agent works she fills the wait with short facts, never the same one twice", () => {
-    expect(TOUR_FILLERS.length).toBeGreaterThanOrEqual(3);
-    expect(new Set(TOUR_FILLERS).size).toBe(TOUR_FILLERS.length);
-    for (const f of TOUR_FILLERS) expect(f.split(/\s+/).length).toBeLessThanOrEqual(22);
-  });
-  it("the stage context: lines word for word, no tools while the tour runs, short answers if Simo asks", () => {
+  it("the stage context: lines word for word, no tools while the tour runs, quiet in a silence", () => {
     expect(NOVA_STAGE_CONTEXT_BG).toContain("[СЦЕНА]");
     expect(NOVA_STAGE_CONTEXT_BG).toMatch(/дословно/);
     expect(NOVA_STAGE_CONTEXT_BG).toMatch(/не викаш инструменти/);
-  });
-  it("D-820: a cue's line comes back out of it whole", () => {
-    expect(stageLineOf(stageCue("Пиша задачата."))).toBe("Пиша задачата.");
-    expect(stageLineOf("без реплика")).toBe("без реплика");
-  });
-  it("D-820: she answers Simo's go-ahead herself with the short line, and stays silent in a silence", () => {
     expect(NOVA_STAGE_CONTEXT_BG).toContain("„С удоволствие. Гледайте екрана.“");
     expect(NOVA_STAGE_CONTEXT_BG).toMatch(/не питаш дали някой е там/);
   });
-  it("D-821: one story with a hook, big words on the key beats and a closing slate — short, spoken, no ids", () => {
-    expect(TOUR_HOOK.split(/\s+/).length).toBeLessThanOrEqual(8);
-    expect(TOUR_SLATE.line).toBe("Агентите пишат. Harnova доказва.");
-    const kicked = TOUR_STEPS.filter((s) => s.kicker).map((s) => [s.id, s.kicker]);
-    expect(kicked).toEqual([["type", "ЗАДАЧА"], ["interview", "ИНТЕРВЮ"], ["final", "СПЕЦИФИКАЦИЯ"], ["oracle", "СКРИТИ ТЕСТОВЕ"], ["working", "ПЯСЪЧНИК"], ["research", "ПРОУЧВАНЕ"], ["memory", "ПАМЕТ"], ["verdict", "ПРИСЪДА"]]);
-    for (const [, k] of kicked) expect(String(k).length).toBeLessThanOrEqual(16);
+  it("a cue's line comes back out of it whole", () => {
+    expect(stageLineOf(stageCue("Кажи ми задачата."))).toBe("Кажи ми задачата.");
   });
-  it("D-821: every line the tour may say before the verdict, to be made in her voice before she says it", () => {
+  it("every line the tour may say, to be made in her voice ahead (the proof's lines are added by the caller)", () => {
     const lines = tourLinesAhead(data());
-    expect(lines).toContain(tourLine(TOUR_STEPS.find((s) => s.id === "home")!, data()));
-    expect(lines).toContain(TOUR_APPROVE_BY_PERSON);
-    expect(lines).toContain("Ето точно какво е променено, ред по ред. Последната дума е на човека.");
-    for (const f of TOUR_FILLERS) expect(lines).toContain(f);
-    expect(lines.some((l) => l.startsWith("Присъдата"))).toBe(false);
+    for (const s of TOUR_STEPS) if (s.action !== "proof") expect(lines, s.id).toContain(tourLine(s, data()));
+    for (const l of [TOUR_ASK_TASK, TOUR_HEARD_REPLY, TOUR_TYPED, TOUR_QUESTION, TOUR_INTERVIEW_ON, TOUR_LAUNCH_BY_STAGE]) expect(lines).toContain(l);
+    expect(lines).toContain(tourLine(step("back"), data({ live: feed({ job: { status: "running", verdict: null, gates: [] } }) })));
+    expect(lines).toContain(tourLine(step("working"), data()));
+    expect(tourLinesAhead(data(), ["едно", "две"])).toEqual(expect.arrayContaining(["едно", "две"]));
     expect(new Set(lines).size).toBe(lines.length);
   });
 });
