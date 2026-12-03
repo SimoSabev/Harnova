@@ -43,6 +43,10 @@ describe("where she types the task (D-824)", () => {
     expect(tourStartPath("6f1c0d2e-1a2b-4c3d-8e9f-0a1b2c3d4e5f", "claude")).toBe("/?repo=6f1c0d2e-1a2b-4c3d-8e9f-0a1b2c3d4e5f&agent=claude");
     expect(tourStartPath(null, "codex")).toBe("/?agent=codex");
     expect(tourStartPath(null, "bad agent!")).toBe("/");
+    // D-863: a subscription account's agent id carries "@" (claude@<account>) — the night run dropped it, and the new
+    // conversation went to the box's first agent (a local model); the same shape as the box's askedAgent (D-851)
+    expect(tourStartPath(null, "claude@moy")).toBe("/?agent=claude%40moy");
+    expect(tourStartPath(null, "conn:llamacpp-2")).toBe("/?agent=conn%3Allamacpp-2");
   });
 });
 

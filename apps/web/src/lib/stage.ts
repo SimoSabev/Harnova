@@ -64,7 +64,8 @@ export function fillNotes(r: { live: string | null } | null): Key[] {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const AGENT = /^[a-z][a-z0-9_.-]{0,39}$/;
+/** D-863: the shape the box itself accepts (askedAgent, D-851): a subscription account is claude@<name> */
+const AGENT = /^[a-z0-9][a-z0-9@+:._-]{0,63}$/;
 /** D-824: the new-task screen of the tour, with the live task's project chosen (else the first project, as before);
  * D-835: and the live task's agent (the box reads agent=; a box without it keeps its own choice) */
 export function tourStartPath(repo: string | null, agent: string | null = null): string {
