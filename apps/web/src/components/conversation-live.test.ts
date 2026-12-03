@@ -6,7 +6,7 @@ import type { ConversationRow } from "../lib/conversation-types";
 
 // D-808 (live test 29.11.2026): a local model thought for minutes and the screen said only "Harnova is answering". While
 // the worker answers, the thread shows what the model is thinking, or the words of its answer as they are written.
-vi.mock("../i18n/client", () => ({ useT: () => Object.assign((k: string, p?: Record<string, string>) => (p ? `${k}(${Object.values(p).join("|")})` : k), { lang: "en" }) }));
+vi.mock("../i18n/client", () => ({ useT: () => Object.assign((k: string, p?: Record<string, string>) => (p ? `${k}(${Object.values(p).join("|")})` : k), { lang: "en", usd: (n: number) => "$" + n, num: (n: number) => String(n) }) }));
 vi.mock("./agent-names", () => ({ useAgentName: () => () => ({ label: "Claude", limitedUntil: null }), whenShort: () => "" }));
 
 const at = "2026-11-30T10:00:00.000Z";

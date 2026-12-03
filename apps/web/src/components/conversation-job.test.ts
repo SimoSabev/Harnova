@@ -9,7 +9,7 @@ import type { JobActions } from "./job-card";
 // D-535: the job card in the thread — the plan with each unit's criteria, status and verdict, the current unit, a
 // parked question, the seal (checked / not checked) and the approve-merge button only on a sealed job for a person
 // who may approve. Never a test's name or content (the view has none).
-vi.mock("../i18n/client", () => ({ useT: () => Object.assign((k: string, p?: Record<string, string>) => (p ? `${k}(${Object.values(p).join("|")})` : k), { lang: "en" }) }));
+vi.mock("../i18n/client", () => ({ useT: () => Object.assign((k: string, p?: Record<string, string>) => (p ? `${k}(${Object.values(p).join("|")})` : k), { lang: "en", usd: (n: number) => "$" + n, num: (n: number) => String(n) }) }));
 
 const row: ConversationRow = { id: "c_x", agent: "claude", model: null, phase: "work", status: "idle", usd: 0, budget_usd: 0.5, error: null, task_id: null, repo: null, profile: "feature", unknown_axes: [], spec_hash: null, spec_ready: true, approved_spec_hash: null, purpose: "task", project_approved: false };
 type UnitIn = Omit<JobView["units"][number], "wave" | "pilot" | "copy"> & Partial<Pick<JobView["units"][number], "wave" | "pilot" | "copy">>;
@@ -182,7 +182,7 @@ describe("the job in the thread (D-535)", () => {
 // D-540: "Bring into my folder" on a delivered job — only for a person who may approve; the result says what happened
 // or exactly why not, with the command the person can run themselves
 describe("bring into my folder (D-540)", () => {
-  const t = Object.assign((k: string, p?: Record<string, string | number>) => (p ? `${k}(${Object.values(p).join("|")})` : k), { lang: "en" }) as unknown as T;
+  const t = Object.assign((k: string, p?: Record<string, string | number>) => (p ? `${k}(${Object.values(p).join("|")})` : k), { lang: "en", usd: (n: number) => "$" + n, num: (n: number) => String(n) }) as unknown as T;
   const delivered = job({ status: "delivered", current: null, merged_sha: "c".repeat(40) });
   const card = async (a: Partial<JobActions>) => {
     const { JobCard } = await import("./job-card");
@@ -221,7 +221,7 @@ describe("bring into my folder (D-540)", () => {
 // button — approving merges the seal's commit into main, a change the person never saw. A seal whose change the card
 // cannot show is not merged on a tap; the one thing offered is to check it again, so the change is stored and shown.
 describe("a seal whose change the card cannot show", () => {
-  const t = Object.assign((k: string, p?: Record<string, string | number>) => (p ? `${k}(${Object.values(p).join("|")})` : k), { lang: "en" }) as unknown as T;
+  const t = Object.assign((k: string, p?: Record<string, string | number>) => (p ? `${k}(${Object.values(p).join("|")})` : k), { lang: "en", usd: (n: number) => "$" + n, num: (n: number) => String(n) }) as unknown as T;
   const hash = `sha256:${"a".repeat(64)}`;
   it("the step: no change stored, or not the one judged → Check it again, with the reason, whatever the seal or the computer", async () => {
     const { approveStep } = await import("./job-card");
