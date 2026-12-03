@@ -122,7 +122,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
           <span className="font-display text-base font-semibold">{t("projects.technical")}</span>
           <span className="mt-0.5 block text-sm text-mute">{t("projects.technicalLead")}</span>
         </summary>
-        <div className="mt-4"><ProjectTechnical t={t} r={r} profile={profile} hidden={hidden} trials={trials[id] ?? []} owner={c.role === "owner"} /></div>
+        <div className="mt-4"><ProjectTechnical t={t} r={r} profile={profile} hidden={hidden} trials={trials[id] ?? []} owner={c.role === "owner"} showStatus /></div>
       </details>
       <Live topic={`org:${c.org}:board`} since={new Date().toISOString()} realtime={c.realtime} />
     </Shell>

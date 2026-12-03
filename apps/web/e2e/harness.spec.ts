@@ -31,7 +31,8 @@ test("rules: scan → a proposal with sources → approve with a code → draft 
   worker();
   await page.reload();
   await technical(page);
-  await expect(page.getByText("Awaiting approval")).toBeVisible();
+  // D-878: where the rules proposal stands is said beside the rules version (the task rows above use the same words for tasks)
+  await expect(page.getByText(/^Rules version:/).getByText("Awaiting approval")).toBeVisible();
   await expect(page.getByRole("row", { name: /Install command.*from the lockfile/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /CI workflow.*from the CI configuration/ })).toBeVisible();
   await page.getByLabel("Code from the authenticator app (6 digits)").fill(totpNow(TOTP));
@@ -42,9 +43,12 @@ test("rules: scan → a proposal with sources → approve with a code → draft 
   await technical(page);
   await expect(page.getByText(/draft PR #\d+/)).toBeVisible();
   await expect(page.getByText(/Rules version: 1/)).toBeVisible();
+  await expect(page.getByText(/^Rules version:/).getByText("Approved")).toBeVisible();
   // E8b (AC-2.1, AC-2.5): the scan also proposed the full profile — 8 layers with sources, the compiled preview, approve
   // D-384: the profile and the hidden tests sit under "Advanced" on the project
-  await page.getByText("Advanced: agent profile and hidden tests").click();
+  // D-539: a profile that waits for approval is said at the top and "Advanced" is already open (a click would close it)
+  await expect(page.getByRole("status").filter({ hasText: "Agent profile version 1 is waiting for your approval." })).toBeVisible();
+  await expect(page.getByText("Advanced: agent profile and hidden tests")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Agent profile" })).toBeVisible();
   await page.getByText("C · Permissions (allow, ask, deny)").click();
   await expect(page.getByText(/bash:git push \*/).first()).toBeVisible();
