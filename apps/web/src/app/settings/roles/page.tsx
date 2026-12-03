@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Capability, DANGEROUS } from "@mandat/contract";
-import { Shell } from "../../../components/shell";
+import { SettingsFrame } from "../../../components/settings-frame";
 import { RolesManager } from "../../../components/roles-manager";
 import { card } from "../../../components/ui";
 import { getT } from "../../../i18n/server";
@@ -32,14 +32,12 @@ export default async function RolesPage() {
     return parts.length ? parts.join(" · ") : t("roles.scopeAll");
   };
   return (
-    <Shell current="settings" waiting={c.waiting}>
-      <h1 className="font-display text-2xl font-semibold tracking-tight">{t("roles.title")}</h1>
-      <p className="mt-1 text-sm text-mute">{t("roles.intro")}</p>
+    <SettingsFrame current="roles" title={t("roles.title")} intro={t("roles.intro")} waiting={c.waiting}>
       {r.status !== 200 ? (
-        <p role="note" className={`${card} mt-6 p-5 text-sm`}>{t("roles.noAccess")}</p>
+        <p role="note" className={`${card} p-5 text-sm`}>{t("roles.noAccess")}</p>
       ) : (
         <>
-          <ul className="mt-6 grid gap-3 lg:grid-cols-2" aria-label={t("roles.title")}>
+          <ul className="grid gap-3 lg:grid-cols-2" aria-label={t("roles.title")}>
             {roles.map((role) => (
               <li key={role.id} className={`${card} p-4`}>
                 <p className="flex items-center gap-2 font-medium">
@@ -61,6 +59,6 @@ export default async function RolesPage() {
           <RolesManager capabilities={[...Capability.options]} dangerous={[...DANGEROUS]} roles={roles.map((x) => ({ id: x.id, name: x.name }))} members={members} />
         </>
       )}
-    </Shell>
+    </SettingsFrame>
   );
 }

@@ -43,6 +43,18 @@ describe("the waiting count is the list's (D-624)", () => {
   });
 });
 
+// D-874: the side bar puts a short time beside each title; the server writes it once with the list
+describe("the short time of each row (D-874)", () => {
+  it("every session and every sub-session carries it", async () => {
+    const rows = await workspaceList(db, DEMO_OWNER_ID, DEMO_ORG_ID, translator("en"));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) {
+      expect(r.when, r.id).toMatch(/^(now|\d+[mhd]|\d+\/\d+)$/);
+      for (const s of r.subs ?? []) expect(s.when, s.id).toMatch(/^(now|\d+[mhd]|\d+\/\d+)$/);
+    }
+  });
+});
+
 // D-627: a task its subscription's limit holds (D-607) is in work, with the reset time; the worker runs it again by itself
 describe("a task waiting for its subscription's limit (D-627)", () => {
   it("is not waiting for the person; the row carries the reset time from the ledger", async () => {

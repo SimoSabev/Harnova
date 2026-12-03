@@ -9,12 +9,13 @@ import { Hex, Tip, btn } from "./ui";
 import { Select } from "./select";
 import { ChatThread, useConversation } from "./conversation";
 import { ProjectProfile } from "./project-profile";
-import { cleanTitle } from "../lib/task-groups";
+import { GROUP_LABEL, cleanTitle } from "../lib/task-groups";
+import type { GroupId } from "../lib/task-groups";
+import { rowNote, shortProject, sideSections } from "../lib/side-list";
 import { AgentNames, whenShort } from "./agent-names";
 import { InterviewStep } from "./interview-step";
 import { openQuestions } from "../lib/interview";
 import { NEW_PROJECT, boxAgent, boxRepo, canStartWork, carryText, listStale, projectChoices, sendsOnEnter, shouldBring, withAdded } from "../lib/chat";
-import { byProject } from "../lib/task-list";
 import { AddProject } from "./local-access";
 import type { AddedProject } from "./add-project-form";
 import { isAnswering } from "../lib/conversation-types";
@@ -27,13 +28,13 @@ import { usePresenting } from "../lib/client/presenting";
 
 
 // The workspace's left column (the tasks, like the chats of an assistant) and the empty state: one box to start a task.
-export interface WsSub { id: string; href: string; text: string; tone: Tone; label: string; ago: string }
+export interface WsSub { id: string; href: string; text: string; tone: Tone; label: string; ago: string; /** D-874: the short time beside the title (5 min, 6 h) */ when?: string }
 /** D-633: a session of the list — a conversation (its tasks are `subs`) or a task on its own — and its project */
 export interface WsTask extends WsSub { project: string | null; projectName: string; subs?: WsSub[]; /** D-709: a sealed job waits for the person's review */ review?: boolean; /** D-827: a project's interview */ interview?: boolean }
 /** D-393: an agent of the task box with the models it can use (lib/agents.ts taskAgents) */
 export interface WsAgent { id: string; label: string; models: string[]; defaultModel: string | null; /** D-612 */ limitedUntil?: string | null | undefined }
 
-// D-633: what is folded in the list, remembered in this browser (a per-viewer convenience): projects start open,
+// D-633: what is folded in the list, remembered in this browser (a per-viewer convenience; D-874: no project groups),
 // sessions with sub-sessions start folded; the session holding the open task is always unfolded
 const FOLD_KEY = "harnova.list.fold";
 function useFold(): [Record<string, boolean>, (id: string, open: boolean) => void] {
@@ -52,68 +53,79 @@ function useFold(): [Record<string, boolean>, (id: string, open: boolean) => voi
   return [fold, set];
 }
 
-function RowLink({ x, selected, small = false }: { x: WsSub; selected: string | null; small?: boolean }) {
+/** D-874: one kind of row everywhere — the title with a short time beside it, the state and the project under it */
+export function ListRow({ x, selected, note, small = false }: { x: WsSub; selected: string | null; /** the line under the title; the state by default */ note?: string; small?: boolean }) {
   const title = cleanTitle(x.text);
   return (
-    <Link href={x.href} aria-current={selected === x.id ? "page" : undefined} title={title}
-      className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-1.5 transition hover:bg-raised aria-[current=page]:bg-raised">
-      <Hex tone={x.tone} className={small ? "size-1.5" : "size-2"} />
+    <Link href={x.href} aria-current={selected === x.id ? "page" : undefined} title={`${title} · ${x.ago}`}
+      className="flex min-w-0 flex-1 items-start gap-2.5 rounded-md px-2 py-1.5 transition hover:bg-raised aria-[current=page]:bg-raised">
+      <Hex tone={x.tone} className={`mt-1.5 ${small ? "size-1.5" : "size-2"}`} />
       <span className="min-w-0 flex-1">
-        <span className={`block truncate leading-5 ${small ? "text-xs text-ink/90" : "text-[13px] text-ink"}`}>{title}</span>
-        <span className="block truncate text-xs leading-4 text-mute">{x.label} · {x.ago}</span>
+        <span className="flex items-baseline gap-2">
+          <span className={`min-w-0 flex-1 truncate leading-5 ${small ? "text-xs text-ink/90" : "text-[13px] text-ink"}`}>{title}</span>
+          {x.when && <span className="shrink-0 text-[11px] leading-5 tabular-nums text-faint">{x.when}</span>}
+        </span>
+        <span className="block truncate text-xs leading-4 text-mute">{note ?? x.label}</span>
       </span>
     </Link>
   );
 }
 
-function SessionItem({ x, selected, fold, setFold }: { x: WsTask; selected: string | null; fold: Record<string, boolean>; setFold: (id: string, open: boolean) => void }) {
+function SessionItem({ x, group, selected, fold, setFold }: { x: WsTask; group: GroupId; selected: string | null; fold: Record<string, boolean>; setFold: (id: string, open: boolean) => void }) {
   const t = useT();
   const subs = x.subs ?? [];
-  if (subs.length === 0) return <li className="flex"><RowLink x={x} selected={selected} /></li>;
+  const note = rowNote(x.label, group, shortProject(x.projectName), t);
+  if (subs.length === 0) return <li className="flex"><ListRow x={x} selected={selected} note={note} /></li>;
   const open = subs.some((s) => s.id === selected) || (fold[x.id] ?? false);
   return (
     <li>
-      <div className="flex items-center">
+      <div className="relative flex">
+        <ListRow x={x} selected={selected} note={note} />
+        {/* D-874: the parts of a conversation fold from the row's right edge, so every row starts at the same place */}
         <button type="button" aria-expanded={open} aria-label={t(open ? "ws.foldSession" : "ws.unfoldSession", { n: subs.length })} onClick={() => setFold(x.id, !open)}
-          className="flex size-6 shrink-0 items-center justify-center rounded text-faint transition hover:bg-raised hover:text-ink">
-          <svg viewBox="0 0 24 24" aria-hidden="true" className={`size-3.5 transition ${open ? "rotate-90" : ""}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>
+          className="absolute right-1 bottom-1 flex h-5 items-center gap-0.5 rounded px-1 text-[11px] tabular-nums text-faint transition hover:bg-panel hover:text-ink">
+          {subs.length}
+          <svg viewBox="0 0 24 24" aria-hidden="true" className={`size-3 transition ${open ? "rotate-90" : ""}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>
         </button>
-        <RowLink x={x} selected={selected} />
       </div>
       <ul hidden={!open} className="ml-3 border-l border-line pl-2">
-        {subs.map((s) => <li key={s.id} className="flex"><RowLink x={s} selected={selected} small /></li>)}
+        {subs.map((s) => <li key={s.id} className="flex"><ListRow x={s} selected={selected} small /></li>)}
       </ul>
     </li>
   );
 }
 
+// D-874 (Simo 3.12.2026: "the side bar is very messy"): what waits for the person, then what runs, then what is done —
+// one calm heading each with its number; the project is a word under each title instead of a group of its own (D-633)
 export function TaskList({ tasks, selected }: { tasks: WsTask[]; selected: string | null }) {
   const t = useT();
   const [fold, setFold] = useFold();
+  const [allDone, setAllDone] = useState(false);
+  const sections = sideSections(tasks, { allDone, selected });
   return (
     <nav aria-label={t("ws.tasks")} className="flex min-h-0 flex-col gap-1">
-      {/* D-602: a quiet list like a product's sidebar — one line per conversation, its state under it */}
       <Link href="/" aria-current={selected === null ? "page" : undefined}
         className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-ink transition hover:bg-raised aria-[current=page]:bg-raised">
         <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4 text-mute" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
         {t("ws.new")}
       </Link>
       {tasks.length === 0 && <p className="px-2 pt-3 text-sm text-mute">{t("ws.noTasks")}</p>}
-      {/* D-633: by project only; each project folds, and a conversation folds its sub-sessions */}
       <div className="relative min-h-0 flex-1 overflow-y-auto">
-        {byProject(tasks).map((g) => {
-          const key = `p:${g.id ?? "none"}`;
-          const waiting = g.items.filter((x) => x.tone === "amber" || x.tone === "red").length;
+        {sections.map((s) => {
+          const total = s.items.length + s.hidden;
           return (
-            <details key={key} open={fold[key] ?? true} onToggle={(e) => { const o = e.currentTarget.open; if (o !== (fold[key] ?? true)) setFold(key, o); }} className="group/p pt-2">
-              <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md px-2 py-1 text-xs font-medium text-mute hover:text-ink [&::-webkit-details-marker]:hidden">
-                <svg viewBox="0 0 24 24" aria-hidden="true" className="size-3 transition group-open/p:rotate-90" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>
-                <span className="min-w-0 flex-1 truncate">{g.id === null ? t("ws.listNoProject") : g.name}</span>
-                {waiting > 0 && <span className="tabular-nums text-warn" title={t("ws.projectWaiting", { n: waiting })}>{waiting}</span>}
-                <span className="tabular-nums text-faint">{g.items.length}</span>
-              </summary>
-              <ul>{g.items.map((x) => <SessionItem key={x.id} x={x} selected={selected} fold={fold} setFold={setFold} />)}</ul>
-            </details>
+            <section key={s.id} aria-labelledby={`ws-g-${s.id}`} className="pt-3 first:pt-2">
+              <h2 id={`ws-g-${s.id}`} className="flex items-center gap-2 px-2 pb-1 text-xs font-medium text-mute">
+                <span className="min-w-0 flex-1 truncate">{t(GROUP_LABEL[s.id])}</span>
+                <span className={`tabular-nums ${s.id === "waiting" ? "text-warn" : "text-faint"}`}>{allDone || s.id !== "done" ? s.items.length : total}</span>
+              </h2>
+              <ul>{s.items.map((x) => <SessionItem key={x.id} x={x} group={s.id} selected={selected} fold={fold} setFold={setFold} />)}</ul>
+              {s.id === "done" && (s.hidden > 0 || allDone) && (
+                <button type="button" onClick={() => setAllDone(!allDone)} className="mt-0.5 w-full rounded-md px-2 py-1 text-left text-xs text-mute transition hover:bg-raised hover:text-ink">
+                  {s.hidden > 0 ? t("ws.showDone", { n: s.hidden }) : t("ws.fewerDone")}
+                </button>
+              )}
+            </section>
           );
         })}
       </div>

@@ -31,7 +31,7 @@ const EDITORS: readonly { id: EditorKind; name: string }[] = [
 ];
 
 /** The bridge, found after mount (the server render has none, so the first paint matches); undefined until then. */
-function useDesktop(): DesktopClient | null | undefined {
+export function useDesktop(): DesktopClient | null | undefined {
   const [b, setB] = useState<DesktopClient | null | undefined>(undefined);
   useEffect(() => setB(desktopBridge()), []);
   return b;
@@ -63,19 +63,6 @@ function useMessage() {
 }
 
 /** Settings: a link to the Local access page, only in the desktop app. */
-export function LocalAccessLink() {
-  const t = useT();
-  const b = useDesktop();
-  if (!b) return null;
-  return (
-    <section aria-labelledby="s-local" className={`${card} mt-4 p-5`}>
-      <h2 id="s-local" className="font-display text-base font-semibold">{t("local.title")}</h2>
-      <p className="mt-1 mb-3 text-sm text-mute">{t("local.settingsHint")}</p>
-      <Link href="/settings/local" className="text-sm text-accent underline-offset-4 hover:underline">{t("local.settingsLink")}</Link>
-    </section>
-  );
-}
-
 /** Settings → Local access: the granted folders, revoke a scope or the folder, the editor choice. */
 export function LocalAccessPanel() {
   const t = useT();

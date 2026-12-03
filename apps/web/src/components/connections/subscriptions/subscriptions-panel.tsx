@@ -22,9 +22,9 @@ const STATUS: Record<SubscriptionStatus, { label: Key; tone: "green" | "amber" |
 };
 const WHY: Record<ProviderChoice["why"], Key> = { ready: "subs.why.ready", untested: "subs.why.untested", terms: "subs.why.terms", planned: "subs.why.planned" };
 
-type Props = { cards: SubscriptionCard[]; canManage: boolean };
+type Props = { cards: SubscriptionCard[]; canManage: boolean; /** D-873: false inside the settings frame, which already shows the title and the intro */ titled?: boolean };
 
-export function SubscriptionsPanel({ cards, canManage }: Props) {
+export function SubscriptionsPanel({ cards, canManage, titled = true }: Props) {
   const t = useT();
   const [adding, setAdding] = useState(false);
   const [picked, setPicked] = useState<SubscriptionId | null>(null);
@@ -38,10 +38,10 @@ export function SubscriptionsPanel({ cards, canManage }: Props) {
   return (
     <section aria-labelledby="subs-h" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="subs-h" className="font-display text-lg font-semibold">{t("subs.title")}</h2>
+        <h2 id="subs-h" className={titled ? "font-display text-lg font-semibold" : "sr-only"}>{t("subs.title")}</h2>
         {canManage && !adding && <button type="button" className={btn.primary} onClick={() => setAdding(true)}>{t("subs.add")}</button>}
       </div>
-      <p className="max-w-2xl text-sm text-mute">{t("subs.intro")}</p>
+      {titled && <p className="max-w-2xl text-sm text-mute">{t("subs.intro")}</p>}
 
       {cards.length === 0 && !adding && <p className={`${card} p-5 text-sm text-mute`}>{t("subs.empty")}</p>}
       {cards.length > 0 && (

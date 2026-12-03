@@ -66,7 +66,7 @@ test("browser: no bridge → Local access is not in Settings; Add project takes 
   await login(page, EMAIL.owner);
   await page.goto("/settings");
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Local access" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Local access" })).toHaveCount(0);
   await page.goto("/projects/add");
   await page.getByLabel("Full path of the project folder").fill("/Users/simo/shop");
   await page.getByRole("button", { name: "Add the project" }).click();
