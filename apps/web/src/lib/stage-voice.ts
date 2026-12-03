@@ -109,18 +109,23 @@ const WORDS_PER_SEC = 3;
 const LEAD_MS = 150;
 
 /** D-868: hang — a line that holds this text never ends by itself (the test of the step budget); "" or absent: none */
-export function fakePlayer(log: FakeLog, o: { caption(text: string): void; now?: () => number; hang?: () => string }): LinePlayer {
+/** D-869: fail — the voice cannot make lines at all (every line answers "failed": the live agent says it) */
+export function fakePlayer(log: FakeLog, o: { caption(text: string): void; now?: () => number; hang?: () => string; fail?: () => boolean }): LinePlayer {
   const now = o.now ?? (() => Date.now());
   let current: { line: FakeLine; finish(r: PlayResult): void } | null = null;
   return {
     kind: "fake",
     prepare: () => undefined,
     play: (text) => new Promise<PlayResult>((resolve) => {
+      if (o.fail?.()) {
+        resolve("failed");
+        return;
+      }
       if (current && current.line.end === null) {
         log.cut.push({ line: current.line.text, by: text });
         current.finish("stopped");
       }
-      const line: FakeLine = { text, sent: now(), start: null, end: null };
+      const line: FakeLine = { text, sent: now(), start: null, end: null, loud: true, via: "ready", own: false };
       log.lines.push(line);
       const dur = (text.split(/\s+/).filter(Boolean).length / WORDS_PER_SEC) * 1000 + 300;
       const timers = [

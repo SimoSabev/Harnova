@@ -5,7 +5,7 @@ import type { FakeLog } from "./stage-fake-nova";
 // D-821 (Simo 1.12.2026: "slow, and the voice is not natural"): the tour's lines are made in Nova's voice ahead (the TTS,
 // no LLM turn) and played the moment their screen is ready; one line at a time, never over another. A line that could
 // not be made says so ("failed") and the stage hands it to the live agent instead.
-const log = (): FakeLog => ({ lines: [], cut: [], muted: false, ended: false, activity: 0 });
+const log = (): FakeLog => ({ lines: [], cut: [], muted: false, ended: false, activity: 0, volume: 1 });
 
 describe("the tour's lines in her voice (D-821)", () => {
   beforeEach(() => vi.useFakeTimers());
@@ -165,5 +165,12 @@ describe("the tour's lines in her voice (D-821)", () => {
     void p.play("Две.");
     await vi.advanceTimersByTimeAsync(5000);
     expect(l.cut).toEqual([{ line: "Едно.", by: "Две." }]);
+  });
+
+  it("D-869: a test voice that cannot make lines answers failed at once (the live agent then says the line)", async () => {
+    const l = log();
+    const p = fakePlayer(l, { caption: () => undefined, fail: () => true });
+    expect(await p.play("Пращам я на Harnova.")).toBe("failed");
+    expect(l.lines).toEqual([]);
   });
 });

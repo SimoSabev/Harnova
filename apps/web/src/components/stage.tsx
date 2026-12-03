@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { NOVA_STAGE_CONTEXT_BG, STAGE_GO_AHEAD_BG, TOUR_ASK_TASK, TOUR_DEFAULT_PROMPT, TOUR_HEARD_REPLY, jobSealed, jobStarted, stageCue } from "@mandat/contract";
+import { TOUR_DEFAULT_PROMPT, jobSealed, jobStarted, stageCue } from "@mandat/contract";
 import type { StageFeed, StageProofKind } from "@mandat/contract";
 import { useT } from "../i18n/client";
 import type { Key } from "../i18n/t";
@@ -12,7 +12,7 @@ import type { ClapState } from "../lib/stage-clap";
 import { fillNotes, keepDone, needsCopy, stageFeedOf, stagePreflight, tourStartPath } from "../lib/stage";
 import { postJson } from "../lib/client/api";
 import { typeVisibly } from "../lib/voice-dom";
-import { LONG_QUIET_MS, VOICE_IDLE, QUIET_MS, lineCapMs, lineState, markOf, quietFor, voiceStep } from "../lib/stage-say";
+import { VOICE_IDLE, lineState, markOf, voiceStep } from "../lib/stage-say";
 import type { LineMark, LineState, VoiceTrack } from "../lib/stage-say";
 import { scrollBlock, settled } from "../lib/stage-spot";
 import type { Box } from "../lib/stage-spot";
@@ -23,10 +23,13 @@ import { proofView } from "../lib/stage-proof";
 import type { ProofJob, ProofTask, ProofView } from "../lib/stage-proof";
 import { NO_DEADLINE, clipMs, deadlineIn, expired } from "../lib/stage-budget";
 import type { Deadline } from "../lib/stage-budget";
-import { TOUR, TOUR_HELLO, TOUR_TYPED, hopMs, tourBudgetMs, tourLine, tourLinesAhead, verdictFacts } from "../lib/stage-tour";
+import { STAGE_PROMPT, TOUR, TOUR_ASK, TOUR_FIRST_LINES, TOUR_GO_AHEAD, TOUR_HEARD, TOUR_HELLO, TOUR_STARTED, TOUR_TYPED, hopMs, tourBudgetMs, tourLine, tourLinesAhead, verdictFacts } from "../lib/stage-tour";
 import type { TourData, TourStep } from "../lib/stage-tour";
 import { badgeKindOf, stageBadge } from "../lib/stage-badge";
-import { browserSynth, browserVoiceSession } from "../lib/stage-browser-voice";
+import { muteSession } from "../lib/stage-mute-session";
+import { GATE_SHUT, OPEN_AFTER_CUE_MS, pingDue } from "../lib/stage-gate";
+import type { Gate } from "../lib/stage-gate";
+import { lineCache } from "../lib/stage-line-cache";
 import { fakePlayer, voicePlayer } from "../lib/stage-voice";
 import type { LinePlayer } from "../lib/stage-voice";
 import { stageSound } from "../lib/stage-sound";
@@ -47,9 +50,11 @@ import { btn, input, label } from "./ui";
 // browser's Bulgarian voice said the rest. D-817 replaced the director: the clap wakes the real Nova in demo mode (below).
 
 /** D-813: onStuck — her start passed its limit at this step; the stage goes on with the browser's voice and says why */
-export interface StageHooks { onMode(m: "speaking" | "listening"): void; onHeard(text: string): void; onEnd(): void; onStuck?(step: NovaStep): void }
+/** D-869: closed — the live agent may not be heard now (her words are not shown either); onStray — what she said then */
+export interface StageHooks { onMode(m: "speaking" | "listening"): void; onHeard(text: string): void; onEnd(): void; onStuck?(step: NovaStep): void; closed(): boolean; onStray(text: string): void }
 /** D-820: activity — the person is there (no re-engage in a silence); fake — the silent test Nova (?nova=fake) */
-export interface StageSession { say(cue: string): void; mute(on: boolean): void; activity(): void; end(): Promise<void>; fake?: boolean }
+/** D-869: volume — the live agent's sound (0: nothing of hers is heard); deaf — no live agent at all (lib/stage-mute-session.ts) */
+export interface StageSession { say(cue: string): void; mute(on: boolean): void; volume(v: number): void; activity(): void; end(): Promise<void>; fake?: boolean; deaf?: true }
 /** D-821: listening — her ribbon back to listening after a line the stage played in her voice */
 /** D-822: silent — connect her ahead (Arm) without her first message; the clap then goes straight to the greeting */
 export interface NovaStageApi { start(h: StageHooks, context?: string, opts?: { silent?: boolean }): Promise<StageSession | null>; caption(text: string): void; idle(): void; listening(): void }
@@ -62,22 +67,19 @@ export interface NovaStageApi { start(h: StageHooks, context?: string, opts?: { 
 
 // D-816: template — the demo task each run copies (its spec and oracle); done is optional (one task on stage); autoArm —
 // the stage prepares and arms itself when Harnova opens, so a clap is all that is left
-// D-821: music — the bed under the tour (made in the app; ducks under her voice)
+// D-869: no music — the bed of D-821 (sawtooth pad made in code) was the "buzzing" of the rehearsal
 // D-836: caught — the task the final check caught (FAILED while its agent said "passed"), shown on its own page; optional
-interface Settings { live: string; done: string; caught: string; task: string; project: string; wait: number; template: string; autoArm: boolean; music: boolean }
-const EMPTY: Settings = { live: "", done: "", caught: "", task: "", project: "", wait: 60, template: "", autoArm: false, music: true };
+interface Settings { live: string; done: string; caught: string; task: string; project: string; wait: number; template: string; autoArm: boolean }
+const EMPTY: Settings = { live: "", done: "", caught: "", task: "", project: "", wait: 60, template: "", autoArm: false };
 /** Simo's answer to her greeting */
 const GREETING_WAIT_MS = 15_000;
-/** her greeting, and her own reply to his answer: each at most this long */
+/** her greeting, and her reply to his answer: each at most this long */
 const HELLO_BUDGET_MS = 12_000;
-const REPLY_WAIT_MS = 4000;
 const NAV_WAIT_MS = 5000;
 const SETTLE_MS = 200;
 const FADE_MS = 140;
 const FOCUS_WAIT_MS = 1500;
 const SCROLL_WAIT_MS = 800;
-/** before a line, at most this long for her to fall silent (a line of her own is never cut; the new one is left out) */
-const IDLE_WAIT_MS = 3000;
 /** a feed read inside a step */
 const FEED_WAIT_MS = 2500;
 /** a ready-made line may never play longer than this */
@@ -97,12 +99,11 @@ const SEND_WAIT_MS = 6000;
 const LAUNCH_WAIT_MS = 8000;
 /** after his press, a moment for the job to show (the tour goes on either way; the badge says LIVE only once it runs) */
 const PERSON_START_WAIT_MS = 2000;
-/** D-838: the browser's voice hears nothing — the stage goes on after its greeting */
-const BROWSER_REPLY_MS = 1500;
+/** D-869: without a live Nova nobody hears Simo — the stage goes on after its greeting */
+const DEAF_REPLY_MS = 1500;
 const TYPE_PROMPT_MS = 1400;
-const ACTIVITY_EVERY_MS = 4000;
-const ACTIVITY_QUIET_MS = 1500;
-const ACTIVITY_AFTER_LINE_MS = 3000;
+/** D-869: how often the stage looks whether a presence signal is due (lib/stage-gate.ts pingDue: every three seconds) */
+const PING_TICK_MS = 500;
 /** D-822: how long Nova stays connected ahead after Arm without a clap */
 const ARM_LIVE_MS = 10 * 60_000;
 // D-868: the show's timing — quick moves
@@ -119,8 +120,14 @@ const clockText = (ms: number): string => {
 /** D-820: one run of the tour — its voice track, Simo's answer, whether a line is out and how the last one ended */
 /** D-835: asking — the microphone is open for Simo's task: what he says goes to words; taskKey — T pressed (type the prepared task) */
 /** D-868: d — the deadline of the step that runs now: every wait is clipped to it */
-interface Run { aborted: boolean; track: VoiceTrack; heard: LineMark | null; pending: boolean; lastDone: boolean; lineEnd: number; touring: boolean; asking: boolean; words: string[]; lastWord: number; taskKey: boolean; d: Deadline }
-const newRun = (): Run => ({ aborted: false, track: VOICE_IDLE, heard: null, pending: false, lastDone: false, lineEnd: 0, touring: false, asking: false, words: [], lastWord: 0, taskKey: false, d: NO_DEADLINE() });
+/** D-869: gate — whether the live agent may be heard now (only while the stage waits for a line it handed her) */
+interface Run { aborted: boolean; track: VoiceTrack; heard: LineMark | null; touring: boolean; asking: boolean; words: string[]; lastWord: number; taskKey: boolean; d: Deadline; gate: Gate }
+const newRun = (): Run => ({ aborted: false, track: VOICE_IDLE, heard: null, touring: false, asking: false, words: [], lastWord: 0, taskKey: false, d: NO_DEADLINE(), gate: { ...GATE_SHUT } });
+/** D-869: the audio of the stage's lines, kept for the tab (made at Arm; a second rehearsal asks for nothing again) */
+const LINES = lineCache(async (line) => {
+  const r = await postJson("/api/voice/say", { text: line }).catch(() => null);
+  return r && r.status === 200 && typeof r.body.audio === "string" ? r.body.audio : null;
+});
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 const STORE = "harnova.stage";
 const CID = /^c_[a-z0-9_]{1,40}$/;
@@ -366,7 +373,13 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     onMode: (m) => {
       if (liveToken.current !== token) return;
       const c = ctl.current;
+      // D-869: what she says by herself with her sound off does not hold the tour
+      if (!c.gate.open) return;
       c.track = voiceStep(c.track, m, Date.now());
+    },
+    closed: () => liveToken.current !== token || !ctl.current.gate.open,
+    onStray: (text) => {
+      if (liveToken.current === token) stageTestLog()?.stray.push(text);
     },
     onHeard: (text) => {
       if (liveToken.current !== token) return;
@@ -439,24 +452,20 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     return false;
   }, []);
 
-  /** she says the line in her own voice: handed over only while she is silent; done when she has really finished it.
-   * After a line she finished, a short pause is enough; after one she did not start in time, never ended, or her own
-   * words, a long one (a late start or a dry buffer is never talked over). */
+  /** D-869: the live agent says the line — only when its audio could not be made (the stage's lines are played
+   * ready-made, lib/stage-voice.ts). Her sound opens for this one line and shuts again when she has really finished it
+   * (lib/stage-say.ts); whatever she was saying by herself is cut by the cue first. */
   const say = useCallback(async (c: Run, line: string): Promise<LineState | "aborted"> => {
     const s0 = session.current;
-    if (c.aborted || !s0 || !line.trim()) return "aborted";
-    const gap = c.lastDone ? QUIET_MS : LONG_QUIET_MS;
-    c.pending = true;
-    const quiet = await waitFor(c, () => quietFor(c.track, Date.now()) >= gap, IDLE_WAIT_MS, 60);
-    // still talking after the limit (her own long answer), or the step's time is up: the line is left out rather than
-    // said over her or into the next step
-    if (c.aborted || (!quiet && c.track.mode === "speaking") || expired(c.d, Date.now())) {
-      c.pending = false;
-      c.lastDone = false;
-      return "aborted";
-    }
+    if (c.aborted || !s0 || !line.trim() || expired(c.d, Date.now())) return "aborted";
+    // nothing of hers before the cue counts for it: the track starts quiet
+    c.track = { ...c.track, mode: "listening", since: Number.NEGATIVE_INFINITY };
+    c.gate = { ...c.gate, open: true };
     const m = markOf(c.track, Date.now());
     s0.say(stageCue(line));
+    const opened = window.setTimeout(() => {
+      if (c.gate.open && session.current === s0) s0.volume(1);
+    }, OPEN_AFTER_CUE_MS);
     let st: LineState = "wait";
     while (!c.aborted && (st = lineState(c.track, m, line, Date.now())) === "wait") {
       // D-868: the step's deadline ends the wait for her (the line itself has its own cap, lineCapMs)
@@ -466,11 +475,11 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       }
       await sleep(60);
     }
-    c.pending = false;
-    c.lastDone = st === "done";
-    c.lineEnd = Date.now();
+    window.clearTimeout(opened);
+    s0.volume(0);
+    c.gate = { ...c.gate, open: false, cueEnd: Date.now() };
     return c.aborted ? "aborted" : st;
-  }, [waitFor]);
+  }, []);
 
   /** the module is outlined and scrolled smoothly into view; done when it stands still */
   const focus = useCallback(async (c: Run, name: string | null): Promise<HTMLElement | null> => {
@@ -503,17 +512,20 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     return found;
   }, [target, waitFor]);
 
-  // while the tour runs her microphone is muted: the stage tells ElevenLabs the person is there, so she does not
-  // re-engage with "are you there?" in a silence (turn_timeout, D-820) — only in a long wait, never around a line
+  // D-869: while Nova is on stage and her sound is off, the stage tells ElevenLabs the person is there every three
+  // seconds, so she is never asked to re-engage in a silence (turn_timeout, 7 s) — not only in a long wait, as D-820 had
+  // it: with ready-made lines she is silent for the whole tour. Never around a line she says herself.
   useEffect(() => {
-    if (!running) return;
+    if (!onAir) return;
     const id = window.setInterval(() => {
       const c = ctl.current;
       const now = Date.now();
-      if (c.touring && !c.pending && now - c.lineEnd > ACTIVITY_AFTER_LINE_MS && quietFor(c.track, now) >= ACTIVITY_QUIET_MS) session.current?.activity();
-    }, ACTIVITY_EVERY_MS);
+      if (c.aborted || !session.current || !pingDue(c.gate, now)) return;
+      c.gate = { ...c.gate, lastPing: now };
+      session.current.activity();
+    }, PING_TICK_MS);
     return () => window.clearInterval(id);
-  }, [running]);
+  }, [onAir]);
 
   const run = useCallback(async (st: Settings) => {
     ctl.current.aborted = true;
@@ -543,14 +555,12 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     if (!s0) {
       const token = {};
       liveToken.current = token;
-      s0 = await nova.start(relay(token), NOVA_STAGE_CONTEXT_BG, { silent: true });
-      // D-838: her voice is dead — the browser's Bulgarian voice says the tour (no microphone: the task comes from T)
+      s0 = await nova.start(relay(token), STAGE_PROMPT, { silent: true });
+      // D-869: the live Nova is dead — no other voice stands in (D-838's browser voice is gone). The stage's lines still
+      // play in her voice when they can be made; else they are her captions only. No microphone: the task comes from T
       if (!s0 && !c.aborted && ctl.current === c) {
-        const b = browserSynth();
-        if (b) {
-          const hooks = relay(token);
-          s0 = browserVoiceSession({ onMode: hooks.onMode, onEnd: hooks.onEnd }, b);
-        }
+        const hooks = relay(token);
+        s0 = muteSession({ onMode: hooks.onMode, onEnd: hooks.onEnd }, { caption: (text) => nova.caption(text) });
       }
     } else if (pre) {
       liveToken.current = pre.token;
@@ -566,7 +576,10 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       setOpen(true);
       return;
     }
-    const browserVoice = "browser" in s0;
+    const deaf = s0.deaf === true;
+    // D-869: from the first moment nothing of the live agent is heard and she hears nothing
+    s0.volume(0);
+    s0.mute(true);
     void desktopBridge()?.call("stageFront", {});
     session.current = s0;
     setOnAir(true);
@@ -598,29 +611,22 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       CID.test(caughtId) && caughtId !== liveId ? readProof(caughtId, "caught") : Promise.resolve(null),
       CID.test(doneId) && doneId !== liveId ? readProof(doneId, "done") : Promise.resolve(null),
     ]);
-    // D-821: her lines in her own voice, made while she greets Simo; the music and the effects on one audio context
+    // D-821: her lines in her own voice, made ahead; the effects on the same audio context (D-869: no music)
     const ctx = audioContext();
     const sound = stageSound(ctx);
     const player: LinePlayer = s0.fake && log
-      ? fakePlayer(log.fake, { caption: (text) => nova.caption(text), hang: () => (window as unknown as { __harnovaFakeHang?: string }).__harnovaFakeHang ?? "" })
+      ? fakePlayer(log.fake, { caption: (text) => nova.caption(text), hang: () => (window as unknown as { __harnovaFakeHang?: string }).__harnovaFakeHang ?? "", fail: () => (window as unknown as { __harnovaFakeNoReady?: boolean }).__harnovaFakeNoReady === true })
       : voicePlayer({
-          fetchAudio: async (line) => {
-            const r = await postJson("/api/voice/say", { text: line }).catch(() => null);
-            return r && r.status === 200 && typeof r.body.audio === "string" ? r.body.audio : null;
-          },
+          fetchAudio: (line) => LINES.get(line),
           decode: (b) => decodeMp3(ctx, b),
           play: (buf) => playBuffer(ctx, buf, sound.voice),
           ready: () => ctx.state === "running",
-          onStart: (line) => {
-            nova.caption(line);
-            sound.duck(true);
-          },
-          onEnd: () => {
-            nova.listening();
-            sound.duck(false);
-          },
+          onStart: (line) => nova.caption(line),
+          onEnd: () => nova.listening(),
         });
     show.current = { player, sound };
+    // the greeting and the lines around Simo's task first (made at Arm already; else now, before anything else)
+    player.prepare(TOUR_FIRST_LINES);
     // D-824 / D-835: the task is said in the live task's own project, with its agent (the box otherwise opens on the first project)
     const liveConvP = readConversation(liveId, (f) => ({ repo: f.conversation.repo ?? null, agent: f.conversation.agent ?? null }));
     const preparedAtP = readConversation(liveId, (f) => f.turns.at(-1)?.at ?? null, -1);
@@ -634,21 +640,15 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       if (c.aborted) return;
       player.prepare(tourLinesAhead({ live: f ?? idle, caught: verdictFacts(pc), done: verdictFacts(pd) }));
     });
-    /** a line in her voice — made ahead and played now; if it is not ready, the live agent says it. Never over the live
-     * agent, never past the step's deadline: a line that cannot be said in time is left out and logged */
+    /** a line in her voice — made ahead and played now; if its audio is not there, the live agent says it (her sound
+     * opens for that one line, D-869). Never past the step's deadline: a line that cannot be said in time is left out
+     * and logged */
     const speak = async (line: string): Promise<void> => {
       if (c.aborted || !line.trim()) return;
       if (expired(c.d, Date.now())) {
         shown("line:late");
         return;
       }
-      if (!c.lastDone || c.track.mode === "speaking") await waitFor(c, () => quietFor(c.track, Date.now()) >= LONG_QUIET_MS, IDLE_WAIT_MS, 60);
-      if (c.aborted) return;
-      if (c.track.mode === "speaking") {
-        shown("line:skipped");
-        return;
-      }
-      c.pending = true;
       let timer: number | undefined;
       const r = await Promise.race([player.play(line), new Promise<"late">((resolve) => {
         timer = window.setTimeout(() => resolve("late"), clipMs(c.d, LINE_MAX_MS, Date.now()));
@@ -659,41 +659,36 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         expired(c.d, Date.now());
         shown("line:cut");
       }
-      c.pending = false;
-      c.lineEnd = Date.now();
       if (r === "failed" && !c.aborted) {
+        shown("line:live");
         const how = await say(c, line);
         if (how !== "done" && how !== "aborted") shown(`line:${how}`);
-      } else c.lastDone = r === "done";
+      }
     };
     const conv = await within(liveConvP, FEED_WAIT_MS, null);
     const startAt = tourStartPath(conv?.repo ?? null, conv?.agent ?? null);
     // the new-task box waits under her greeting (the tour's first screen)
     router.push(startAt);
-    // her short greeting, Simo's answer, her reply (by herself; the stage's own only if she is silent); then her
-    // microphone is muted so the hall cannot cut her off
-    s0.mute(false);
-    c.lastDone = true;
+    // D-869: her short greeting, Simo's answer, her reply — each the stage's own line, in its one voice. The live agent
+    // only listens: her microphone is open just while the stage waits for Simo's words (never while a line plays, so
+    // she does not hear her own voice), and whatever she answers by herself is not heard
     c.heard = null;
     c.d = deadlineIn(HELLO_BUDGET_MS, Date.now());
-    await say(c, TOUR_HELLO);
-    c.d = deadlineIn(GREETING_WAIT_MS, Date.now());
-    await waitFor(c, () => c.heard !== null, browserVoice ? BROWSER_REPLY_MS : GREETING_WAIT_MS);
-    c.d = deadlineIn(HELLO_BUDGET_MS, Date.now());
-    const heard = c.heard as LineMark | null;
-    if (heard && (await waitFor(c, () => c.track.starts > heard.starts, REPLY_WAIT_MS, 60))) {
-      await waitFor(c, () => lineState(c.track, heard, STAGE_GO_AHEAD_BG, Date.now()) !== "wait", lineCapMs(STAGE_GO_AHEAD_BG), 60);
-      c.lastDone = false;
-    } else {
-      await say(c, STAGE_GO_AHEAD_BG);
-    }
+    await speak(TOUR_HELLO);
     if (c.aborted) return;
+    c.heard = null;
+    s0.mute(false);
+    shown("mic:open");
+    c.d = deadlineIn(GREETING_WAIT_MS, Date.now());
+    await waitFor(c, () => c.heard !== null, deaf ? DEAF_REPLY_MS : GREETING_WAIT_MS);
     s0.mute(true);
+    shown("mic:closed");
+    if (c.aborted) return;
+    c.d = deadlineIn(HELLO_BUDGET_MS, Date.now());
+    await speak(TOUR_GO_AHEAD);
+    if (c.aborted) return;
     c.touring = true;
-    // the agent is quiet from here on: wait until her reply has really ended before the first line in her voice
-    await waitFor(c, () => quietFor(c.track, Date.now()) >= LONG_QUIET_MS, IDLE_WAIT_MS, 60);
     c.d = NO_DEADLINE();
-    if (st.music) sound.musicStart();
 
     let path = where();
     let newChat: string | null = null;
@@ -886,15 +881,15 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
 
       if (step.action === "ask_task") {
         // D-835: she asks; the microphone opens only for Simo's answer; T (or no words in time) types the prepared task
-        await say(c, TOUR_ASK_TASK);
+        await speak(TOUR_ASK);
         if (c.aborted) return;
         c.words = [];
         c.taskKey = false;
         c.asking = true;
         c.heard = null;
-        if (!browserVoice) s0.mute(false);
+        s0.mute(false);
         shown("mic:open");
-        const got = await waitFor(c, () => c.taskKey || c.words.length > 0, browserVoice ? 0 : ASK_WAIT_MS, 100);
+        const got = await waitFor(c, () => c.taskKey || c.words.length > 0, deaf ? 0 : ASK_WAIT_MS, 100);
         // he may say it in two breaths: a moment more for the rest
         if (got && !c.taskKey) await waitFor(c, () => c.taskKey || Date.now() - c.lastWord > TASK_MORE_MS, TASK_MORE_MAX_MS, 100);
         c.asking = false;
@@ -906,17 +901,8 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         const box = el?.querySelector<HTMLElement>("textarea") ?? null;
         if (words) {
           shown("task:voice");
-          const mark = c.heard as LineMark | null;
-          await Promise.all([
-            typing(box, words, TYPE_PROMPT_MS),
-            (async () => {
-              // her own short reply (TOUR_HEARD_REPLY; the stage says it only if she stays silent)
-              if (mark && (await waitFor(c, () => c.track.starts > mark.starts, REPLY_WAIT_MS, 60))) {
-                await waitFor(c, () => lineState(c.track, mark, TOUR_HEARD_REPLY, Date.now()) !== "wait", lineCapMs(TOUR_HEARD_REPLY), 60);
-                c.lastDone = false;
-              } else await speak(TOUR_HEARD_REPLY);
-            })(),
-          ]);
+          // D-869: "starting it" is the stage's line (the live agent's own answer is not heard)
+          await Promise.all([typing(box, words, TYPE_PROMPT_MS), speak(TOUR_HEARD)]);
         } else {
           shown("task:typed");
           await Promise.all([speak(TOUR_TYPED), typing(box, TOUR_DEFAULT_PROMPT, TYPE_PROMPT_MS)]);
@@ -981,6 +967,8 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
         if (running) startClock();
         else shown("start:none");
         badgeFor(running ? "live" : "prepared", running ? null : preparedAt);
+        // D-869: once it really runs — where the agent works (never said over a start that did not happen)
+        if (running) await speak(TOUR_STARTED);
         return;
       }
       if (step.action === "back") {
@@ -1007,8 +995,8 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     }
     c.d = NO_DEADLINE();
     if (c.aborted) return;
-    // the tour is over: the outline fades out; the app stays as it is, and Nova stays, as herself, for Simo's questions;
-    // Esc ends her
+    // the tour is over: the outline fades out and the app stays as it is until Esc. D-869: Nova stays connected but
+    // silent and with her microphone off — in the hall Simo goes on talking, and she must not answer him or the room
     setMark(null);
     camera(IDENTITY);
     setCursor(null);
@@ -1018,8 +1006,6 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     await sleep(FADE_MS);
     if (c.aborted) return;
     c.touring = false;
-    sound.musicStop(1);
-    if (!browserVoice) s0.mute(false);
     if (log) log.done = true;
     setRunning(false);
     setArmed("off");
@@ -1068,10 +1054,13 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     if (ahead.current || woken.current) return;
     const token = {};
     liveToken.current = token;
-    const p = nova.start(relay(token), NOVA_STAGE_CONTEXT_BG, { silent: true }).then((x) => {
+    const p = nova.start(relay(token), STAGE_PROMPT, { silent: true }).then((x) => {
       x?.mute(true);
+      x?.volume(0);
       return x;
     });
+    // D-869: the greeting and the lines around Simo's task are made now, minutes before the clap
+    if (!fakeNovaWanted(window.location.search, safeSession())) void LINES.warm(TOUR_FIRST_LINES);
     const timer = window.setTimeout(() => dropAhead(true), ARM_LIVE_MS);
     ahead.current = { p, token, timer };
   };
@@ -1111,7 +1100,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
 
   // D-816: Arm prepares first (a fresh copy of the demo task when the last one was used), then listens
   const armReady = async (): Promise<void> => {
-    // D-821: the audio context of her lines and the music opens inside the person's gesture (a clap is not one)
+    // D-821: the audio context of her lines opens inside the person's gesture (a clap is not one)
     audioContext();
     await prepare();
     await arm();
@@ -1136,7 +1125,7 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
   // while armed and connected ahead: she is told someone is there, so she never speaks first
   useEffect(() => {
     if (armed === "off") return;
-    const id = window.setInterval(() => void ahead.current?.p.then((x) => x?.activity()), ACTIVITY_EVERY_MS);
+    const id = window.setInterval(() => void ahead.current?.p.then((x) => x?.activity()), 3000);
     return () => window.clearInterval(id);
   }, [armed]);
 
@@ -1194,10 +1183,6 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       <label className="flex items-center gap-2 text-xs">
         <input type="checkbox" checked={s.autoArm} onChange={(e) => update({ autoArm: e.target.checked })} />
         {t("stage.autoArm")}
-      </label>
-      <label className="flex items-center gap-2 text-xs">
-        <input type="checkbox" checked={s.music} onChange={(e) => update({ music: e.target.checked })} />
-        {t("stage.music")}
       </label>
       {fakeWanted && <p className="text-xs text-warn">{t("stage.fakeNova")}</p>}
       {(failed || stuck) && <p className="text-xs text-warn">{stuck ? t(`voice.err.stuck.${stuck}`) : t("stage.novaFailed")}</p>}
