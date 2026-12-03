@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { VOICE_IDLE, lineState, markOf, quietFor, voiceStep } from "./stage-say";
+import { LONG_QUIET_MS, STALL_MS, VOICE_IDLE, lineState, markOf, quietFor, voiceStep } from "./stage-say";
 import type { VoiceTrack } from "./stage-say";
 
 // D-820 (Simo 1.12.2026: "she does not finish her sentences"): ElevenLabs says "listening" whenever its playback buffer
@@ -39,7 +39,25 @@ describe("when a line of Nova's is over (D-820)", () => {
     const t = play([[500, "speaking"], [1200, "listening"]]);
     expect(lineState(t, mark, "Пиша задачата.", 2200)).toBe("done");
     expect(lineState(t, mark, LINE, 2200)).toBe("wait");
-    expect(lineState(t, mark, LINE, 4000)).toBe("done");
+    // D-867: too little of a long line said — a stall of a slow network, not its end: she gets STALL_MS
+    expect(lineState(t, mark, LINE, 4000)).toBe("wait");
+    expect(lineState(t, mark, LINE, 1200 + STALL_MS)).toBe("done");
+  });
+  it("D-867 (Simo 3.12.2026, slow internet): a 2.5 s stall in the middle of a line does not end it and cut her off", () => {
+    const mark = markOf(VOICE_IDLE, 0);
+    const t = play([[700, "speaking"], [2500, "listening"]]);
+    expect(lineState(t, mark, LINE, 2500 + 2500)).toBe("wait");
+    const back = voiceStep(t, "speaking", 5200);
+    const end = voiceStep(back, "listening", 8500);
+    // she finished the line after the stall: over after the short pause as before
+    expect(lineState(end, mark, LINE, 8500 + 800)).toBe("done");
+  });
+  it("D-867: once she has said enough of the line, a long quiet ends it as before", () => {
+    const mark = markOf(VOICE_IDLE, 0);
+    const t = play([[500, "speaking"], [4500, "listening"]]);
+    expect(lineState(t, mark, LINE, 4500 + LONG_QUIET_MS)).toBe("done");
+    expect(STALL_MS).toBeGreaterThan(LONG_QUIET_MS);
+    expect(STALL_MS).toBeLessThanOrEqual(4000);
   });
   it("speech that started before the cue does not count for it", () => {
     const before = play([[0, "speaking"]]);

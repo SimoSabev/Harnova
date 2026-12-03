@@ -16,6 +16,9 @@ export const VOICE_IDLE: VoiceTrack = { mode: "listening", since: Number.NEGATIV
 export const QUIET_MS = 700;
 /** a pause this long ends any line */
 export const LONG_QUIET_MS = 1500;
+/** D-867 (Simo 3.12.2026, slow internet: she stopped mid-line and the tour went on): a pause this long ends a line she has
+ * said too little of — a stall of a slow network is not its end, and the next cue would cut the rest of it off */
+export const STALL_MS = 4000;
 /** no speech this long after the cue: she is not saying it */
 export const START_LIMIT_MS = 8000;
 /** Bulgarian at her speed (tts.speed 1.1): about three words a second */
@@ -47,5 +50,6 @@ export function lineState(t: VoiceTrack, m: LineMark, line: string, now: number)
   if (t.mode === "speaking") return "wait";
   const q = quietFor(t, now);
   const spoken = spokenAt(t, now) - m.spoken;
-  return q >= LONG_QUIET_MS || (q >= QUIET_MS && spoken >= ENOUGH * expectedMs(line)) ? "done" : "wait";
+  const enough = spoken >= ENOUGH * expectedMs(line);
+  return (enough && q >= QUIET_MS) || (q >= (enough ? LONG_QUIET_MS : STALL_MS)) ? "done" : "wait";
 }
