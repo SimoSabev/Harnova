@@ -5,12 +5,13 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { CHAT_LIVE_MAX, CHAT_TOOLS, ChatTurn, MandatError, subscriptionLimitError } from "@mandat/contract";
+import { CHAT_LIVE_MAX, CHAT_SAY_MAX, CHAT_TOOLS, ChatTurn, MandatError, subscriptionLimitError } from "@mandat/contract";
 import { fakeModel } from "@mandat/research";
 import type { ModelClient, ModelRequest, RouterChannel } from "@mandat/research";
 import { pgliteDb } from "./pglite-db.test-helper.js";
 import { DEMO_OWNER_ID, DEMO_ORG_ID, DEMO_REPO_ID, seedMinimal } from "./seed.js";
-import { CHAT_SYSTEM, HARNOVA_GLOSSARY, MAX_STEPS, PROJECT_SYSTEM, answerTurn, checkAxes, checkSpec, claimConversation, conversationLoop, loadTurns, parseReply, processConversation, readReply, reapStaleConversations, runConversationOnce } from "./conversation.js";
+import { VISUAL_FENCE } from "@mandat/contract";
+import { CHAT_SYSTEM, HARNOVA_GLOSSARY, chatSystemFor, MAX_STEPS, PROJECT_SYSTEM, answerTurn, checkAxes, checkSpec, claimConversation, conversationLoop, loadTurns, parseReply, processConversation, readReply, reapStaleConversations, runConversationOnce } from "./conversation.js";
 import { unavailableReader } from "./repo-tools.js";
 import type { RepoReader } from "./repo-tools.js";
 import type { ChatDeps, NewTurn } from "./conversation.js";
@@ -249,6 +250,23 @@ describe("a reply that is not one clean JSON object (D-533, live test)", () => {
     expect(parseReply('{"say": "Let me look.", "tool": "list_dir", "path": "src"}')).toEqual({ kind: "reply", reply: { say: "Let me look.", call: { tool: "list_dir", path: "src" } } });
     expect(parseReply('{"tool": "read_file"}')).toMatchObject({ kind: "badcall", tool: "read_file" });
     expect(parseReply('{"tool": "rm_rf", "path": "/"}')).toEqual({ kind: "garbled" });
+  });
+  // D-902, live test 3.12.2026 (Sonnet 5.5 through the subscription): the model drew the diagram as a fenced block
+  // BESIDE the JSON reply, then said "I showed the diagram above" — the drawing was lost
+  it("a harnova-visual block beside the JSON reply is kept: it goes before the words, once, within the say limit", () => {
+    const block = `\`\`\`${VISUAL_FENCE}\n{"kind":"diagram","title":"Cart","nodes":[{"id":"a","label":"A"}],"edges":[]}\n\`\`\``;
+    const r = parseReply(`${block}\n${say({ say: "I showed the diagram above.", call: { tool: "ask_user", questions: ["Which rate?"] } })}`);
+    expect(r).toMatchObject({ kind: "reply", reply: { say: `${block}\n\nI showed the diagram above.`, call: { tool: "ask_user" } } });
+    // already inside say: not twice
+    const inside = parseReply(say({ say: `${block}\nHere.`, call: null }));
+    expect(inside).toMatchObject({ kind: "reply", reply: { say: `${block}\nHere.` } });
+    // a block that does not fit next to the words is dropped, the words stay whole
+    const big = `\`\`\`${VISUAL_FENCE}\n{"kind":"doc","title":"x","markdown":"${"y".repeat(CHAT_SAY_MAX - 10)}"}\n\`\`\``;
+    expect(parseReply(`${big}\n${say({ say: "Words.", call: null })}`)).toMatchObject({ kind: "reply", reply: { say: "Words." } });
+    // D-903: a widget of 10 000 characters (over the old 8 000) still fits
+    const widget = `\`\`\`${VISUAL_FENCE}\n{"kind":"html","title":"Calc","html":"${"<b>1</b>".repeat(1250)}"}\n\`\`\``;
+    expect(widget.length).toBeGreaterThan(10000);
+    expect(parseReply(`${widget}\n${say({ say: "Try it.", call: null })}`)).toMatchObject({ kind: "reply", reply: { say: `${widget}\n\nTry it.` } });
   });
   it("the live reply: the list_dir call runs, the loop goes on, and the thread shows only say and the tool line", async () => {
     const calls: string[] = [];
@@ -704,5 +722,20 @@ describe("D-811: several conversations at once, one at a time per agent", () => 
     await open("c_a", "codex");
     expect(await claimConversation(db, ["codex"])).toBeNull();
     expect((await claimConversation(db, []))?.id).toBe("c_a");
+  });
+});
+
+// D-901: with MANDAT_VISUALS=1 the interviewer is told it may draw (a fenced visual block inside "say"); off by default
+describe("chatSystemFor (D-901)", () => {
+  it("is today's prompt unless visuals are on", () => {
+    expect(chatSystemFor("task", false)).toBe(CHAT_SYSTEM);
+    expect(chatSystemFor("project", false)).toBe(PROJECT_SYSTEM);
+  });
+  it("with visuals: the same prompt plus the hint, and how to put the block inside the JSON string", () => {
+    const s = chatSystemFor("task", true);
+    expect(s.startsWith(CHAT_SYSTEM)).toBe(true);
+    expect(s).toContain(VISUAL_FENCE);
+    expect(s).toMatch(/inside "say"/);
+    expect(chatSystemFor("project", true).startsWith(PROJECT_SYSTEM)).toBe(true);
   });
 });

@@ -259,7 +259,7 @@ export async function workerCommand(io: Io, o: { home: string; once: boolean; po
   const chatWindows = (r: { id: string; agent: string }, windows: LimitWindow[]) => {
     recordChatWindows(db, { conversation: r.id, agent: r.agent, windows, at: new Date().toISOString() }).catch(() => io.stderr("[chat] could not record the subscription's limit windows\n"));
   };
-  const chat = env.MANDAT_CHAT === "0" ? Promise.resolve() : conversationLoop({ db, log: (l) => io.stderr(`${l}
+  const chat = env.MANDAT_CHAT === "0" ? Promise.resolve() : conversationLoop({ db, visuals: env.MANDAT_VISUALS === "1", log: (l) => io.stderr(`${l}
 `), modelFor: (r) => chatModelFor({ proxy: existsSync(secretPath) ? chatProxy : null, profileExec: chatExec, onWindows: chatWindows }, r) }, { once: o.once, pollMs: 500, ...(o.signal ? { signal: o.signal } : {}) });
   // D-535: the jobs' planner answers through the conversation's model paths (proxy, connection, subscription, demo)
   const jobs = jobTicker({ env, now: () => Date.now(), log: (l) => io.stderr(`${l}

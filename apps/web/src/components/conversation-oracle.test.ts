@@ -8,7 +8,7 @@ import type { Chat } from "./conversation";
 
 // D-534 (М1 Х3): under an approved spec that needs one, the oracle: building, not ready with the reasons, ready with
 // red/green per criterion on the current code and Approve oracle; never a test's name or content.
-vi.mock("../i18n/client", () => ({ useT: () => Object.assign((k: string, p?: Record<string, string>) => (p ? `${k}(${Object.values(p).join("|")})` : k), { lang: "en" }) }));
+vi.mock("../i18n/client", () => ({ useT: () => Object.assign((k: string, p?: Record<string, string>) => (p ? `${k}(${Object.values(p).join("|")})` : k), { lang: "en", usd: (n: number) => "$" + n, num: (n: number) => String(n) }) }));
 
 const spec: Spec = { goal: "Round half up", product: "", criteria: [{ id: "AC-1", when: "a discount ends in .5", shall: "round it up", proof: "tests" }, { id: "AC-2", when: "x", shall: "y", proof: "tests" }], unchanged: [], out_of_scope: [], profile: "feature" };
 const hash = specHash(spec);

@@ -10,11 +10,12 @@ import { causeLine, noticeLine, notedLine, outcomeTone, phaseLine, statusOf } fr
 import type { Tone } from "../lib/status";
 import { reasonText, shownCauses } from "../lib/verdict-view";
 import { splitDiff } from "../lib/diff-view";
+import { taskArtifacts } from "../lib/run-artifacts";
+import { ArtifactGrid, ModelText, RunFlow } from "./artifacts";
 import { AskCards } from "./ask-cards";
 import type { AskView } from "./ask-cards";
 import { FileViewer } from "./file-viewer";
 import { LocalActions } from "./local-access";
-import { Markdown } from "./markdown";
 import { TaskActions } from "./task-actions";
 import { TwinBox } from "./twin-box";
 import type { TwinView } from "../lib/twin-view";
@@ -52,7 +53,8 @@ const ICON: Record<ToolIcon, string> = { read: "◎", edit: "✎", run: "$", sea
 const BOX: Record<Tone, string> = { red: "bg-bad-soft text-bad", green: "bg-ok-soft text-ok", amber: "bg-warn-soft text-warn", blue: "bg-raised text-ink", gray: "bg-raised text-ink" };
 
 function Item({ it, t }: { it: ChatItem; t: T }) {
-  if (it.kind === "say") return <Markdown src={it.text} className="max-w-[46rem] text-[15px]" />;
+  // D-900: the agent may draw: a fenced visual object in its words is drawn with the app's parts
+  if (it.kind === "say") return <ModelText src={it.text} t={t} className="max-w-[46rem] text-[15px]" />;
   if (it.kind === "steer")
     return (
       <div className="ml-auto max-w-[80%] rounded-2xl rounded-br-sm border border-accent-text/30 bg-accent-soft px-4 py-2 text-sm">
@@ -146,7 +148,9 @@ export function LiveTask({ id, initial, canAct, agentName, view, shots, details,
     const h = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(h);
   }, []);
-  if (!task) return null;
+  // D-900: the seven steps and the artifacts each step leaves, from the same stream and checks (every second while it runs)
+  const run = useMemo(() => (task ? taskArtifacts({ task, lines: feed?.lines ?? [], evidence: view.evidence, now, contextPct: feed?.context_pct ?? null }, t) : null), [task, feed?.lines, feed?.context_pct, view.evidence, now, t]);
+  if (!task || !run) return null;
 
   const s = statusOf(task, t.lang);
   const active = s.key === "queued" || s.key === "running" || s.key === "checking";
@@ -181,12 +185,15 @@ export function LiveTask({ id, initial, canAct, agentName, view, shots, details,
         <span>{agentName}</span>
         {active && !online && <span className="ml-auto text-xs">{t("ws.offline")}</span>}
       </div>
+      {/* D-900: what is being done now and what comes next, always in view above the conversation */}
+      <div className="border-b border-line py-3"><RunFlow run={run} t={t} /></div>
 
       <div ref={scroller} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}
         className="relative min-h-0 flex-1 space-y-4 overflow-y-auto py-5 pr-1" aria-live="polite" aria-relevant="additions">
         {active ? (
           <>
             {conversation}
+            <ArtifactGrid artifacts={run.artifacts} t={t} />
             <p className="flex items-center gap-2 text-sm text-mute">
               <span aria-hidden="true" className="inline-flex gap-1"><span className="size-1.5 animate-bounce rounded-full bg-mute" /><span className="size-1.5 animate-bounce rounded-full bg-mute [animation-delay:150ms]" /><span className="size-1.5 animate-bounce rounded-full bg-mute [animation-delay:300ms]" /></span>
               {s.key === "checking" ? t("ws.checking") : s.key === "running" ? (live.phase ? phaseLine(live.phase, t.lang) : t("ws.typing")) : t("ws.waiting")}
@@ -197,7 +204,7 @@ export function LiveTask({ id, initial, canAct, agentName, view, shots, details,
           </>
         ) : (
           <>
-            {reply !== null && <Markdown src={reply} className="max-w-[46rem] text-[15px]" />}
+            {reply !== null && <ModelText src={reply} t={t} className="max-w-[46rem] text-[15px]" />}
             <section aria-label={t("ws.outcome")} className={`rounded-xl px-4 py-3 text-sm ${BOX[outcomeTone(task.last_result, s.tone)]}`}>
               <p className="font-medium">{s.key === "noted" && (view.untested?.length ?? 0) > 0 ? notedLine(view.untested ?? [], t.lang) : s.headline}</p>
               {s.key === "noted" && <p className="mt-1">{t("status.noted.hint")}</p>}
@@ -217,6 +224,7 @@ export function LiveTask({ id, initial, canAct, agentName, view, shots, details,
                 </ul>
               )}
             </section>
+            <ArtifactGrid artifacts={run.artifacts} t={t} />
             {files.length > 0 && (
               <section aria-label={t("task.change")} className="space-y-2">
                 <p className="text-xs font-medium text-mute">{t("task.change")} · {t("res.files", { n: files.length })}</p>

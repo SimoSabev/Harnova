@@ -7,7 +7,7 @@ import type { ConversationRow } from "../lib/conversation-types";
 
 // D-533 (М1 Х2): the thread shows the profile and the axes still unclear, the proposed spec with its criteria, what does
 // not change and what is out of scope, and an Approve button only on the current ready spec for a person who may approve.
-vi.mock("../i18n/client", () => ({ useT: () => Object.assign((k: string, p?: Record<string, string>) => (p ? `${k}(${Object.values(p).join("|")})` : k), { lang: "en" }) }));
+vi.mock("../i18n/client", () => ({ useT: () => Object.assign((k: string, p?: Record<string, string>) => (p ? `${k}(${Object.values(p).join("|")})` : k), { lang: "en", usd: (n: number) => "$" + n, num: (n: number) => String(n) }) }));
 
 const spec: Spec = {
   goal: "Round discounts half up",
