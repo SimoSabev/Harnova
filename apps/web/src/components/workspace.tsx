@@ -57,7 +57,8 @@ function useFold(): [Record<string, boolean>, (id: string, open: boolean) => voi
 const PROJECT_KEY = "harnova.list.project";
 function useListProject(): [string | null, (id: string | null) => void] {
   const [project, setProject] = useState<string | null>(null);
-  useEffect(() => {
+  // before the first paint, so the whole list does not flash ahead of the narrowed one
+  useLayoutEffect(() => {
     try { setProject(localStorage.getItem(PROJECT_KEY) || null); } catch { /* nothing remembered */ }
   }, []);
   const set = (id: string | null) => {
