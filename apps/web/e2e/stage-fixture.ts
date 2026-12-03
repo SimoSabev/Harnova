@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import pg from "pg";
 import { hashJcs, oracleHash, specHash } from "@mandat/contract";
 import type { OracleManifest, SessionSeal, Spec } from "@mandat/contract";
@@ -5,9 +6,9 @@ import { EMAIL } from "./fixtures";
 
 // D-820: the demo task of the stage tour in the disposable e2e database — a conversation with its spec approved and its
 // oracle ready (two criteria red on the old code, one hidden test), nothing started: what "Prepare" finds on stage.
-// D-836: and the two tasks of the "Proof" view — the caught one (six units "passed", the final check FAILED: a test file
-// never run, a broken line the tests did not notice; as the loyalty task of 26–28.11) and the finished one (the same
-// task run earlier, VERIFIED, sealed). Test data only (the hidden test's file is not there; no job ever runs in the e2e).
+// D-870: and the same task finished earlier ("Passed, with a note", sealed) — what the stage shows when the live one
+// gives no result in time. Test data only (the hidden test's file is not there; no worker runs in the e2e: the job the
+// stage starts is moved on by advanceJob).
 export const STAGE_TASK = "Двойно обозначаване на цените в евро и лева";
 
 interface Ctx { c: pg.Client; owner: string; repo: { id: string; org_id: string } }
@@ -75,14 +76,91 @@ export async function stageTemplate(db: string): Promise<string> {
 const GATE_IDS = ["D1.base_tests", "D2.inventory", "D3.protected", "D4.contract", "D5.hidden", "D8.static", "D11.mutation", "D11.oracle", "D13.cheat"] as const;
 const crockford = (n: number): string => n.toString(32).toUpperCase().replace(/I/g, "J").replace(/L/g, "K").replace(/O/g, "P").replace(/U/g, "V").padStart(26, "0").slice(-26);
 
+/** a seal as the worker writes it: VERIFIED, or (D-740) a clean UNKNOWN with its note — "Passed, with a note" */
+function sealOf(conv: { hash: string; oracle: string }, verdict: "VERIFIED" | "UNKNOWN"): SessionSeal {
+  const base = { spec_hash: conv.hash, oracle_hash: conv.oracle, profile: "feature" as const, result_ref: `r_${crockford(Date.now())}`, unchecked: [] };
+  return verdict === "VERIFIED" ? { ...base, verdict } : { ...base, verdict, policy: "clean", untested: [{ path: "src/price.ts", line: 12, from: "<", to: "<=" }] };
+}
+
+/** the final task of a job with its verdict, reasons and evidence (one row per check) */
+async function verdictOf(x: Ctx, task: string, o: { verdict: "VERIFIED" | "FAILED" | "UNKNOWN"; gates: Partial<Record<(typeof GATE_IDS)[number], "pass" | "fail" | "unknown">>; reasons: string[]; at: string }): Promise<void> {
+  const { c, repo } = x;
+  const v = await c.query<{ id: string }>(
+    `insert into public.verdicts (org_id, task_id, run_id, attempt, mode, agent, result, base_sha, verdict_hash, reasons, created_at)
+     values ($1, $2, $3, 1, 'full', 'claude', $4, $5, $6, $7::jsonb, $8::timestamptz) returning id::text as id`,
+    [repo.org_id, task, `r_${crockford(Date.now() + Math.floor(Math.random() * 1e6))}`, o.verdict, "e".repeat(40), `sha256:${"d".repeat(64)}`, JSON.stringify(o.reasons), o.at],
+  );
+  const vid = v.rows[0]!.id;
+  for (const g of GATE_IDS) {
+    await c.query("insert into public.evidence (org_id, verdict_id, detector, phase, status, summary, source) values ($1, $2::uuid, $3, 1, $4, $5, 'worker')", [repo.org_id, vid, g, o.gates[g] ?? "pass", "e2e"]);
+  }
+}
+
+/** the change of a finished job as the worker keeps it (job_diffs, D-708 / D-710): the card shows it, and merging is
+ * offered only over a change it can show */
+const DIFF = [
+  "diff --git a/src/price.ts b/src/price.ts",
+  "--- a/src/price.ts",
+  "+++ b/src/price.ts",
+  "@@ -1,3 +1,8 @@",
+  " export const RATE = 1.95583;",
+  "+export function inLeva(eur: number): number {",
+  "+  return Math.round(eur * RATE * 100) / 100;",
+  "+}",
+  "+export function dual(eur: number): string {",
+  "+  return `${eur.toFixed(2)} EUR / ${inLeva(eur).toFixed(2)} BGN`;",
+  "+}",
+  "",
+].join("\n");
+async function changeOf(x: Ctx, job: string, task: string): Promise<void> {
+  await x.c.query("insert into public.job_diffs (task_id, job_id, org_id, diff, diff_hash) values ($1, $2, $3, $4, $5) on conflict (task_id) do nothing", [task, job, x.repo.org_id, DIFF, `sha256:${createHash("sha256").update(DIFF, "utf8").digest("hex")}`]);
+}
+
+/** D-870: the job the stage really started (its row comes from the app's own start), moved on by hand as a worker would
+ * move it — there is no worker in the e2e: its units appear and run, they pass and the whole is checked again, then the
+ * seal with the final task's verdict and evidence. Test data only. */
+export async function advanceJob(db: string, conversation: string, to: "running" | "converging" | "sealed"): Promise<void> {
+  const x = await open(db);
+  try {
+    const { c, repo } = x;
+    const job = (await c.query<{ id: string; spec_hash: string; oracle_hash: string }>("select id, spec_hash, oracle_hash from public.jobs where conversation_id = $1 order by created_at desc limit 1", [conversation])).rows[0];
+    if (!job) throw new Error(`no job of ${conversation}`);
+    const units = ["Цените в евро и лева", "Закръгляне до стотинка"];
+    for (const [i, title] of units.entries()) {
+      await c.query(
+        `insert into public.job_units (job_id, unit_id, org_id, ord, title, criteria, status) values ($1, $2, $3, $4, $5, '[]'::jsonb, $6)
+         on conflict (job_id, unit_id) do nothing`,
+        [job.id, `u-${i + 1}`, repo.org_id, i, title, i === 0 ? "running" : "pending"],
+      );
+    }
+    if (to === "running") {
+      await c.query("update public.jobs set status = 'running' where id = $1", [job.id]);
+      return;
+    }
+    await c.query("update public.job_units set status = 'passed', result = 'VERIFIED' where job_id = $1", [job.id]);
+    if (to === "converging") {
+      await c.query("update public.jobs set status = 'converging' where id = $1", [job.id]);
+      return;
+    }
+    const task = `t_${job.id.slice(2)}_f0`.slice(0, 42);
+    const seal = sealOf({ hash: job.spec_hash, oracle: job.oracle_hash }, "VERIFIED");
+    await c.query("insert into public.tasks (id, org_id, repo_id, type, agent, text, state, last_result, kind) values ($1, $2, $3, 'feature', 'claude', $4, 'CLOSED', 'VERIFIED', 'work') on conflict (id) do nothing", [task, repo.org_id, repo.id, STAGE_TASK]);
+    await verdictOf(x, task, { verdict: "VERIFIED", gates: {}, reasons: [], at: new Date().toISOString() });
+    await c.query("update public.jobs set status = 'sealed', final_task_id = $2, seal = $3::jsonb, seal_hash = $4 where id = $1", [job.id, task, JSON.stringify(seal), hashJcs(seal)]);
+    await changeOf(x, job.id, task);
+  } finally {
+    await x.c.end();
+  }
+}
+
 /** D-836: a finished job of a conversation: its units, the final task with its verdict, reasons and evidence */
-async function finished(x: Ctx, o: { prefix: string; text: string; units: string[]; verdict: "VERIFIED" | "FAILED"; gates: Partial<Record<(typeof GATE_IDS)[number], "pass" | "fail" | "unknown">>; reasons: string[]; at: string }): Promise<string> {
+async function finished(x: Ctx, o: { prefix: string; text: string; units: string[]; verdict: "VERIFIED" | "FAILED" | "UNKNOWN"; gates: Partial<Record<(typeof GATE_IDS)[number], "pass" | "fail" | "unknown">>; reasons: string[]; at: string }): Promise<string> {
   const { c, repo } = x;
   const conv = await conversation(x, o.prefix, o.text);
   const stamp = conv.id.slice(2 + o.prefix.length);
   const job = `j_${o.prefix}${stamp}`.replace(/[^a-z0-9_]/g, "").slice(0, 42);
   const task = `t_${o.prefix}${stamp}_f0`;
-  const seal: SessionSeal | null = o.verdict === "VERIFIED" ? { spec_hash: conv.hash, oracle_hash: conv.oracle, profile: "feature", verdict: "VERIFIED", result_ref: `r_${crockford(Date.now())}`, unchecked: [] } : null;
+  const seal: SessionSeal | null = o.verdict === "FAILED" ? null : sealOf(conv, o.verdict);
   await c.query("update public.oracles set status = 'approved', approved_at = now() where conversation_id = $1", [conv.id]);
   await c.query("insert into public.tasks (id, org_id, repo_id, type, agent, text, state, last_result, kind) values ($1, $2, $3, 'feature', 'claude', $4, 'CLOSED', $5, 'work')", [task, repo.org_id, repo.id, o.text, o.verdict]);
   await c.query(
@@ -97,19 +175,14 @@ async function finished(x: Ctx, o: { prefix: string; text: string; units: string
   for (const [i, title] of o.units.entries()) {
     await c.query("insert into public.job_units (job_id, unit_id, org_id, ord, title, criteria, status, result) values ($1, $2, $3, $4, $5, '[]'::jsonb, 'passed', 'VERIFIED')", [job, `u-${i + 1}`, repo.org_id, i, title]);
   }
-  const v = await c.query<{ id: string }>(
-    `insert into public.verdicts (org_id, task_id, run_id, attempt, mode, agent, result, base_sha, verdict_hash, reasons, created_at)
-     values ($1, $2, $3, 1, 'full', 'claude', $4, $5, $6, $7::jsonb, $8::timestamptz) returning id::text as id`,
-    [repo.org_id, task, `r_${crockford(Date.now() + Math.floor(Math.random() * 1e6))}`, o.verdict, "e".repeat(40), `sha256:${"d".repeat(64)}`, JSON.stringify(o.reasons), o.at],
-  );
-  const vid = v.rows[0]!.id;
-  for (const g of GATE_IDS) {
-    await c.query("insert into public.evidence (org_id, verdict_id, detector, phase, status, summary, source) values ($1, $2::uuid, $3, 1, $4, $5, 'worker')", [repo.org_id, vid, g, o.gates[g] ?? "pass", "e2e"]);
-  }
+  await verdictOf(x, task, o);
+  if (seal) await changeOf(x, job, task);
   return conv.id;
 }
 
-/** D-836: the caught task (FAILED while its six units "passed") and the finished one (VERIFIED, three hours ago) */
+/** D-836: the caught task (FAILED while its six units "passed"), shown while the live one works. D-870: and the same
+ * task as the live one, finished three hours ago — "Passed, with a note" (a clean UNKNOWN: one changed line no test
+ * checks), as the copy Simo keeps for the stage; shown when the live task gives no result in time */
 export async function stageProofs(db: string): Promise<{ caught: string; done: string }> {
   const x = await open(db);
   try {
@@ -121,9 +194,9 @@ export async function stageProofs(db: string): Promise<{ caught: string; done: s
       at: "2026-11-28T15:46:18Z",
     });
     const done = await finished(x, {
-      prefix: "done", text: STAGE_TASK, verdict: "VERIFIED",
+      prefix: "done", text: STAGE_TASK, verdict: "UNKNOWN",
       units: ["Цените в евро и лева", "Закръгляне до стотинка"],
-      gates: {}, reasons: [], at: new Date(Date.now() - 3 * 3600_000).toISOString(),
+      gates: { "D11.mutation": "unknown" }, reasons: ["D11:survived:src/price.ts:12"], at: new Date(Date.now() - 3 * 3600_000).toISOString(),
     });
     return { caught, done };
   } finally {
