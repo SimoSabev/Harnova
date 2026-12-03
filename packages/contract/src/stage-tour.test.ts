@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  NOVA_STAGE_CONTEXT_BG, TOUR_ASK_TASK, TOUR_BIG_WORDS, TOUR_DEFAULT_PROMPT, TOUR_HEARD_REPLY, TOUR_INTERVIEW_ON, TOUR_LAUNCH_BY_STAGE,
+  NOVA_STAGE_CONTEXT_BG, TOUR_ASK_TASK, TOUR_BIG_WORDS, TOUR_DEFAULT_PROMPT, TOUR_HEARD_REPLY, TOUR_INTERVIEW_ON, TOUR_LAUNCH_BY_STAGE, TOUR_LAUNCH_HELD,
   TOUR_QUESTION, TOUR_SLATE, TOUR_STEPS, TOUR_TYPED, tourLine, tourLinesAhead,
 } from "./stage-tour.js";
 import type { StageFeed } from "./stage.js";
@@ -66,7 +66,7 @@ describe("Nova's tour (D-835)", () => {
         expect(line, s.id).not.toMatch(CLICHES);
       }
     }
-    for (const l of [TOUR_ASK_TASK, TOUR_HEARD_REPLY, TOUR_TYPED, TOUR_QUESTION, TOUR_INTERVIEW_ON, TOUR_LAUNCH_BY_STAGE]) {
+    for (const l of [TOUR_ASK_TASK, TOUR_HEARD_REPLY, TOUR_TYPED, TOUR_QUESTION, TOUR_INTERVIEW_ON, TOUR_LAUNCH_BY_STAGE, TOUR_LAUNCH_HELD]) {
       expect(l.split(/\s+/).length, l).toBeLessThanOrEqual(18);
       expect(l).not.toMatch(CLICHES);
     }
@@ -79,7 +79,7 @@ describe("Nova's tour (D-835)", () => {
     expect(NOVA_STAGE_CONTEXT_BG).toContain(`„${TOUR_ASK_TASK}“`);
   });
   it("the exam: the points from the screen, red today, unseen by the agent; a missing number drops out", () => {
-    expect(tourLine(step("exam"), data())).toBe("Ето изпита: 9 точки, всички червени днес. Като изпит с непознати задачи — агентът не го вижда.");
+    expect(tourLine(step("exam"), data())).toBe("Ето изпита: 9 точки, всички червени днес. Червено значи: кодът още не го прави. Агентът не вижда въпросите.");
     expect(tourLine(step("exam"), data({ live: feed({ criteria: 1 }) }))).toContain("една точка, червена днес");
     expect(tourLine(step("exam"), data({ live: feed({ criteria: 2 }) }))).toContain("две точки");
     expect(tourLine(step("exam"), data({ live: feed({ criteria: 0 }) }))).not.toMatch(/\b0\b/);
@@ -88,6 +88,8 @@ describe("Nova's tour (D-835)", () => {
     expect(tourLine(step("launch"), data())).toBe("Симо, пусни го.");
     expect(tourLine(step("launch"), data({ live: feed({ job: { status: "running", verdict: null, gates: [] } }) }))).toBe("Агентът вече работи.");
     expect(TOUR_LAUNCH_BY_STAGE).toBe("Тогава го пускам аз.");
+    // D-864: a held start (the second reader's note) is said as such — a person decides over the note, not the stage
+    expect(TOUR_LAUNCH_HELD).toBe("Втори модел има бележка към изпита. Решението е на човек: Симо, пусни го.");
   });
   it("back on the live task: its verdict if it is there, otherwise the clock and the verdict after the questions", () => {
     const back = step("back");
@@ -119,7 +121,7 @@ describe("Nova's tour (D-835)", () => {
   it("every line the tour may say, to be made in her voice ahead (the proof's lines are added by the caller)", () => {
     const lines = tourLinesAhead(data());
     for (const s of TOUR_STEPS) if (s.action !== "proof") expect(lines, s.id).toContain(tourLine(s, data()));
-    for (const l of [TOUR_ASK_TASK, TOUR_HEARD_REPLY, TOUR_TYPED, TOUR_QUESTION, TOUR_INTERVIEW_ON, TOUR_LAUNCH_BY_STAGE]) expect(lines).toContain(l);
+    for (const l of [TOUR_ASK_TASK, TOUR_HEARD_REPLY, TOUR_TYPED, TOUR_QUESTION, TOUR_INTERVIEW_ON, TOUR_LAUNCH_BY_STAGE, TOUR_LAUNCH_HELD]) expect(lines).toContain(l);
     expect(lines).toContain(tourLine(step("back"), data({ live: feed({ job: { status: "running", verdict: null, gates: [] } }) })));
     expect(lines).toContain(tourLine(step("working"), data()));
     expect(tourLinesAhead(data(), ["едно", "две"])).toEqual(expect.arrayContaining(["едно", "две"]));

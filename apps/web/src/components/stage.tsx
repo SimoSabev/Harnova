@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { NOVA_STAGE_CONTEXT_BG, NOVA_STAGE_FIRST_MESSAGE_BG, STAGE_GO_AHEAD_BG, TOUR_ASK_TASK, TOUR_DEFAULT_PROMPT, TOUR_HEARD_REPLY, TOUR_INTERVIEW_ON, TOUR_LAUNCH_BY_STAGE, TOUR_QUESTION, TOUR_SLATE, TOUR_STEPS, TOUR_TYPED, jobSealed, jobStarted, proofLines, proofLinesAll, stageCue, tourLine, tourLinesAhead } from "@mandat/contract";
+import { NOVA_STAGE_CONTEXT_BG, NOVA_STAGE_FIRST_MESSAGE_BG, STAGE_GO_AHEAD_BG, TOUR_ASK_TASK, TOUR_DEFAULT_PROMPT, TOUR_HEARD_REPLY, TOUR_INTERVIEW_ON, TOUR_LAUNCH_BY_STAGE, TOUR_LAUNCH_HELD, TOUR_QUESTION, TOUR_SLATE, TOUR_STEPS, TOUR_TYPED, jobSealed, jobStarted, proofLines, proofLinesAll, stageCue, tourLine, tourLinesAhead } from "@mandat/contract";
 import type { StageFeed, StageProofKind, TourStep } from "@mandat/contract";
 import { useT } from "../i18n/client";
 import type { Key } from "../i18n/t";
@@ -954,7 +954,8 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
           if (e.isTrusted && b && e.target instanceof Node && b.contains(e.target)) byHand = true;
         };
         document.addEventListener("click", onClick, true);
-        await speak(line);
+        // D-864: over a held start she says why the person decides (the note is on the screen)
+        await speak(held ? TOUR_LAUNCH_HELD : line);
         let ok = await waitFor(c, async () => byHand || (await started()), LAUNCH_WAIT_MS, 500);
         document.removeEventListener("click", onClick, true);
         if (byHand) {

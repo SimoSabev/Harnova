@@ -79,6 +79,8 @@ export const TOUR_QUESTION = "Пита само това, което кодът 
 export const TOUR_INTERVIEW_ON = "Интервюто продължава. Същата задача съм подготвила по-рано.";
 /** Simo did not press in time: the stage presses (said as such) */
 export const TOUR_LAUNCH_BY_STAGE = "Тогава го пускам аз.";
+/** D-864: the start is held by the second reader's note — said as such: a person decides over it, never the stage */
+export const TOUR_LAUNCH_HELD = "Втори модел има бележка към изпита. Решението е на човек: Симо, пусни го.";
 /** D-822/D-824: the task the key T types (the first task of an empty project: a small shop from nothing) */
 export const TOUR_DEFAULT_PROMPT = "Направи малък онлайн магазин: продукти, търсене и количка с обща сума";
 /** D-820: what "Simo" answers her greeting with in a test run (the silent test Nova, ?nova=fake) */
@@ -93,7 +95,7 @@ const IDEAS: Readonly<Record<string, string>> = {
   "idea-exam": "От целта Harnova прави изпит. Агентът не вижда въпросите.",
   "idea-room": "Агентът работи в затворена стая — без истинския ключ и без свободен интернет.",
   "idea-verdict": "Когато каже „готово“, Harnova не му вярва. Пуска всичко наново, в нова стая.",
-  "idea-ledger": "Присъдата се записва в дневник с хешове. Никой не я променя тихо.",
+  "idea-ledger": "Всяка присъда се записва. Ако някой я пипне после, проверката го показва.",
 };
 
 export function tourLine(step: TourStep, d: StageData): string {
@@ -111,16 +113,16 @@ export function tourLine(step: TourStep, d: StageData): string {
     case "project-plan":
       return "Одобрени веднъж от човек. Важат за всеки агент и за проверката.";
     case "spec":
-      return "Тази задача е подготвена по-рано. Целта стана проверими критерии.";
+      return "Тази задача е подготвена по-рано. Целта е превърната в точки, които се проверяват.";
     case "exam": {
       const n = live.criteria;
       const points = n > 0 ? `${counted(n, "f", "точка", "точки")}, ${n === 1 ? "червена" : "всички червени"} днес` : "точките са червени днес";
-      return `Ето изпита: ${points}. Като изпит с непознати задачи — агентът не го вижда.`;
+      return `Ето изпита: ${points}. Червено значи: кодът още не го прави. Агентът не вижда въпросите.`;
     }
     case "launch":
       return live.job ? "Агентът вече работи." : "Симо, пусни го.";
     case "working":
-      return "Агентът тръгна — в затворена стая. Часовникът в ъгъла е истинското му време.";
+      return "Агентът тръгна — в затворена стая. Часовникът показва истинското му време, нищо не е ускорено.";
     case "back": {
       const j = live.job;
       // D-843: nobody started it (the start was held for a person): said as such
@@ -145,7 +147,7 @@ export function tourLinesAhead(d: StageData, extra: readonly string[] = []): str
   const working = { ...d, live: { ...d.live, job: null } };
   for (const s of TOUR_STEPS) if (s.action !== "proof") out.add(tourLine(s, working));
   out.add(tourLine({ id: "back", path: "live", focus: null, action: "back" }, { ...d, live: { ...d.live, job: { status: "running", verdict: null, gates: [] } } }));
-  for (const l of [TOUR_ASK_TASK, TOUR_HEARD_REPLY, TOUR_TYPED, TOUR_QUESTION, TOUR_INTERVIEW_ON, TOUR_LAUNCH_BY_STAGE, "Агентът вече работи.", ...extra]) out.add(l);
+  for (const l of [TOUR_ASK_TASK, TOUR_HEARD_REPLY, TOUR_TYPED, TOUR_QUESTION, TOUR_INTERVIEW_ON, TOUR_LAUNCH_BY_STAGE, TOUR_LAUNCH_HELD, "Агентът вече работи.", ...extra]) out.add(l);
   return [...out].filter((l) => l.trim() !== "");
 }
 
