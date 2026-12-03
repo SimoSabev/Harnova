@@ -449,7 +449,7 @@ export const en = {
   "settings.keysLink": "Open accounts",
   "settings.advanced": "Advanced",
   // D-865: settings grouped by what a person wants to do
-  "settings.intro": "Pick what you want to change. Each group is one kind of task.",
+  "settings.intro": "Pick what you want to change.",
   "settings.group.ai": "Accounts and models",
   "settings.group.agents": "What agents may use",
   "settings.group.you": "Look and voice",

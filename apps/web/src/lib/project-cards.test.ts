@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectCards, projectState } from "./project-cards";
+import { projectCards, projectState, projectTitle } from "./project-cards";
 
 // D-867 (Simo 3.12.2026): the projects as cards with short info — the name, the state, the last task and its verdict, one
 // line of what the project is — each opening the project's own page.
@@ -33,5 +33,12 @@ describe("projectCards", () => {
   });
   it("the most recently active project first (the list is newest first); a project without tasks last, by name", () => {
     expect(cards.map((c) => c.id)).toEqual(["b", "a", "c"]);
+  });
+});
+
+describe("projectTitle", () => {
+  it("the browser tab names the project first, then the section (a tab of bakery-shop is not one of five tabs called Projects)", () => {
+    expect(projectTitle("local/bakery-shop", "Projects")).toBe("bakery-shop · Projects");
+    expect(projectTitle("shop", "Projects")).toBe("shop · Projects");
   });
 });

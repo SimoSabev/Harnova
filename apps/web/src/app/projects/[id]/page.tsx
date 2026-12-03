@@ -12,7 +12,7 @@ import { getT } from "../../../i18n/server";
 import type { Key } from "../../../i18n/t";
 import { pageName } from "../../../lib/brand";
 import { memoryHref } from "../../../lib/memory-view";
-import { projectCards } from "../../../lib/project-cards";
+import { projectCards, projectTitle } from "../../../lib/project-cards";
 import { rowNote, sideSections } from "../../../lib/side-list";
 import { GROUP_LABEL } from "../../../lib/task-groups";
 import { projectBriefs } from "../../../lib/server/conversation";
@@ -27,8 +27,10 @@ import { projectFrame } from "../../../lib/server/project-frame";
 import { UUID } from "../../../lib/server/sql";
 
 export const dynamic = "force-dynamic";
-export async function generateMetadata(): Promise<Metadata> {
-  return { title: pageName((await getT())("nav.projects")) };
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const [{ id }, c, t] = await Promise.all([params, pageCtx(), getT()]);
+  const r = UUID.test(id) ? (await harnessView(db(), c.uid, c.org)).repos.find((x) => x.id === id) : undefined;
+  return { title: pageName(r ? projectTitle(r.full_name, t("nav.projects")) : t("nav.projects")) };
 }
 
 const MEMORY_SHOWN = 12;

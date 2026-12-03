@@ -434,7 +434,7 @@ export const bg: Record<Key, string> = {
   "settings.keysLink": "Отвори акаунтите",
   "settings.advanced": "Разширени",
   // D-865: settings grouped by what a person wants to do
-  "settings.intro": "Избери какво искаш да промениш. Всяка група е един вид работа.",
+  "settings.intro": "Избери какво искаш да промениш.",
   "settings.group.ai": "Акаунти и модели",
   "settings.group.agents": "Какво ползват агентите",
   "settings.group.you": "Вид и глас",

@@ -16,7 +16,7 @@ export function ProjectCardView({ c, t }: { c: ProjectCard; t: T }) {
       className="group flex h-full flex-col gap-3 rounded-xl border border-line bg-panel p-5 transition-colors hover:border-accent focus-visible:border-accent focus-visible:outline-none">
       <span className="flex items-start justify-between gap-3">
         <span className="min-w-0">
-          <span className="block truncate font-display text-lg font-semibold text-ink">{c.name}</span>
+          <span title={c.fullName} className="block truncate font-display text-lg font-semibold text-ink">{c.name}</span>
           <span className="block truncate font-mono text-xs text-faint">{c.fullName}</span>
         </span>
         <StatusBadge tone={STATE_TONE[c.state]} label={stateLabel(t, c.state)} />

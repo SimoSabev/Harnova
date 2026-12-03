@@ -23,6 +23,11 @@ export function projectState(r: CardRepo, briefApproved: boolean): ProjectState 
   return "ready";
 }
 
+/** the browser tab of a project's page: the project first, then the section (people read beginnings) */
+export function projectTitle(fullName: string, section: string): string {
+  return `${shortProject(fullName) || fullName} · ${section}`;
+}
+
 export function projectCards(repos: readonly CardRepo[], about: ReadonlyMap<string, string | null>, briefs: ReadonlySet<string>, tasks: readonly CardTask[]): ProjectCard[] {
   const order = new Map<string, number>();
   tasks.forEach((x, i) => { if (x.project && !order.has(x.project)) order.set(x.project, i); });
