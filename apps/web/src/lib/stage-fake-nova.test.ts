@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FAKE_REPLY, FAKE_SIMO, FAKE_STRAY, FAKE_TASK, fakeNova, fakeNovaWanted } from "./stage-fake-nova";
+import { TOUR_HEARD } from "./stage-tour";
 
 // D-820: a silent Nova for tests — the whole tour runs in a browser without ElevenLabs. She makes no sound (there is no
 // other voice, D-817): she shows her line as a caption and emits the mode events of a real session with realistic
@@ -55,7 +56,7 @@ describe("the fake Nova (D-820)", () => {
     nova.session.mute(false);
     vi.advanceTimersByTime(6000);
     expect(heard).toEqual([FAKE_SIMO, FAKE_TASK]);
-    expect(captions.at(-1)).toBe("Пращам я на Harnova.");
+    expect(captions.at(-1)).toBe(TOUR_HEARD);
     expect(nova.log.lines.slice(-2).map((l) => l.own)).toEqual([true, true]);
   });
 

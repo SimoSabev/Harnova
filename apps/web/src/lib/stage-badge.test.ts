@@ -7,16 +7,18 @@ import { badgeKindOf, stageBadge } from "./stage-badge";
 const NOW = new Date(2026, 11, 4, 10, 30);
 
 describe("the LIVE / PREPARED badge (D-837)", () => {
-  it("which screens are live: the task Simo just said, the project as it is now, the live task once its agent runs", () => {
-    expect(badgeKindOf({ path: "start", jobStarted: false })).toBe("live");
-    expect(badgeKindOf({ path: "new_chat", jobStarted: false })).toBe("live");
-    expect(badgeKindOf({ path: "project", jobStarted: false })).toBe("live");
-    expect(badgeKindOf({ path: "live", jobStarted: false })).toBe("prepared");
-    expect(badgeKindOf({ path: "live", jobStarted: true })).toBe("live");
-    expect(badgeKindOf({ path: "caught", jobStarted: true })).toBe("prepared");
-    expect(badgeKindOf({ path: "done", jobStarted: true })).toBe("prepared");
-    expect(badgeKindOf({ path: "card", jobStarted: false })).toBeNull();
-    expect(badgeKindOf({ path: "slate", jobStarted: true })).toBeNull();
+  it("which screens are live: the app's pages as they are now, the task Simo just said, the live task once its agent runs", () => {
+    // D-870: the quick pass shows the app as it is now
+    for (const path of ["home", "research", "projects", "memory", "settings", "start", "new_chat"] as const) expect(badgeKindOf({ path, ranHere: false }), path).toBe("live");
+    expect(badgeKindOf({ path: "live", ranHere: false })).toBe("prepared");
+    expect(badgeKindOf({ path: "live", ranHere: true })).toBe("live");
+    // the result is live only when it is the live task's own, from the run started in the show; the same task finished
+    // earlier is prepared
+    expect(badgeKindOf({ path: "result", ranHere: true })).toBe("live");
+    expect(badgeKindOf({ path: "result", ranHere: false })).toBe("prepared");
+    // the task the check caught is another task, from before: prepared, whatever runs now
+    expect(badgeKindOf({ path: "caught", ranHere: true })).toBe("prepared");
+    expect(badgeKindOf({ path: "caught", ranHere: false })).toBe("prepared");
   });
   it("prepared carries its time: today with the hour, another day with the date; no time known: the word alone", () => {
     expect(stageBadge({ kind: "live", at: null, now: NOW })).toEqual({ kind: "live", key: "stage.badge.live", vars: {} });
