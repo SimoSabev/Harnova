@@ -9,7 +9,9 @@ import type { Box } from "../lib/stage-spot";
 // old one sat inside Nova's dock, and the global .clamp rule — position: relative — beat its `fixed`, so its dimming
 // shadow landed off-screen and stayed). One blur layer with a hole and one ring, moved every animation frame straight
 // from the module's box (no React render, no CSS transition on the position, so scrolling never lags), gliding to the
-// next module; with no module it fades out. Only the fade is a transition.
+// next module; with no module it fades out. Only the fade is a transition. D-868 (Simo 3.12.2026: "on the real screens";
+// the critic: "the heavy blur is what makes it a presentation layer"): the layer only dims, it does not blur — the rest of
+// the app stays readable around the outlined module (and a full-screen backdrop blur was the costliest thing to draw).
 const FADE_MS = 260;
 
 export function StageSpot({ mark, find }: { mark: string | null; find(name: string): HTMLElement | null }) {
@@ -82,7 +84,7 @@ export function StageSpot({ mark, find }: { mark: string | null; find(name: stri
 
   return createPortal(
     <div ref={root} aria-hidden="true" data-stage-spot="" data-visible="false" className="pointer-events-none fixed inset-0 z-[45]" style={{ opacity: 0, transition: `opacity ${FADE_MS}ms ease` }}>
-      <div ref={blur} className="absolute inset-0 bg-black/40 backdrop-blur-[3px]" />
+      <div ref={blur} className="absolute inset-0 bg-black/45" />
       <div ref={ring} className="absolute left-0 top-0 border-[3px] border-accent shadow-[0_0_0_4px_rgb(0_0_0/0.25),0_0_28px_rgb(0_0_0/0.35)]" />
     </div>,
     document.body,
