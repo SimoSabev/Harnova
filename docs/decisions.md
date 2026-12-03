@@ -8319,3 +8319,20 @@ customization/personalization/overrides, 3.12.2026). Същият агент, г
 Тестове: `packages/contract/src/visual.test.ts`, `apps/web/src/lib/diagram-layout.test.ts`,
 `apps/web/src/components/visual-live.test.ts`, `apps/web/src/lib/visual-examples.test.ts`,
 `apps/worker/src/online/conversation.test.ts`. Статус: в клон `claude/live-artifacts`, не е слят и не е инсталиран.
+
+## D-902 — жива проба на визуалните отговори със Sonnet 5.5 и две поправки (3.12.2026)
+Проба: `answerTurn` на работника с `visuals: true`, абонамент `claude@lichno-2`, `claude-sonnet-5-5`, проектът
+online-shop (огледалото само за четене), задача „сумата в количката и в евро; първо схема как работи и как ще
+провериш в браузъра“. Без базата на Harnova и без втори работник (Harnova и сцената ползват същата база).
+Находки и решения:
+1. Първият отговор сложи блока ```` ```harnova-visual ```` ДО JSON отговора и каза „показах схемата горе“; парсерът
+   пази само JSON-а → схемата се губеше. Поправка (`apps/worker/src/online/conversation.ts`, `withVisuals`): такива
+   блокове отиват пред думите, по веднъж, само докато всичко е ≤ 8000 знака (думите не се режат). Вторият отговор
+   сложи блока вътре в `say` — и двата начина работят.
+2. Схемата на модела (7 кутии, 7 стрелки, 5 стъпки) мина zod проверката, но стрелка към долната от две кутии в един
+   слой минаваше през горната. Поправка (`apps/web/src/lib/diagram-layout.ts`): стрелка, чийто прав път пресича друга
+   кутия, излиза отдясно, заобикаля и влиза отдясно.
+3. `/visuals` има поле „Постави отговор на модел“ (`visual-try.tsx`): цял отговор се рисува както в разговора; нищо не
+   се праща и не се пази.
+Тестове: `conversation.test.ts` (блок до отговора), `diagram-layout.test.ts` (стрелка около кутия),
+`visual-try.test.ts`. Статус: в клон `claude/live-artifacts`, не е слят и не е инсталиран.
