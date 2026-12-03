@@ -1,5 +1,5 @@
 import type { QuestionChoices } from "@mandat/contract";
-import { ACCOUNT_NOT_RESPONDING, AXIS_NAMES, CHAT_TOOLS, ChatModelReply, ChatToolCall, ChatTurn, MandatError, ProjectBrief, ProjectNote, Spec, TaskAxes, TaskProfileId, briefText, capQuestions, limitResetsAt, liveTail, parseAgentRef, partialSay, projectBriefHash, projectBriefMissing, projectBriefText, specHash, subscriptionLimitError, untestableCriteria, visualPromptHint } from "@mandat/contract";
+import { ACCOUNT_NOT_RESPONDING, AXIS_NAMES, CHAT_TOOLS, ChatModelReply, ChatToolCall, ChatTurn, MandatError, ProjectBrief, ProjectNote, Spec, TaskAxes, TaskProfileId, briefText, capQuestions, limitResetsAt, liveTail, parseAgentRef, partialSay, projectBriefHash, projectBriefMissing, projectBriefText, specHash, subscriptionLimitError, untestableCriteria, VISUAL_FENCE, visualPromptHint } from "@mandat/contract";
 import type { AxisName, Brief, ChatLive, ConversationStatus, Sha256 } from "@mandat/contract";
 import { axesKey, deriveProfile, unknownAxes } from "@mandat/core";
 import { addMemory, loadMemory, rememberLines, searchMemory } from "@mandat/memory";
@@ -223,6 +223,21 @@ const toolOf = (o: unknown): string | null => {
   return typeof t === "string" ? t : null;
 };
 const cleanSay = (s: string): string => stripTags(s).trim().slice(0, 8000);
+const VISUAL_BLOCK = new RegExp(`\`\`\`${VISUAL_FENCE}[ \\t]*\\n[\\s\\S]*?\\n\`\`\``, "g");
+/**
+ * D-902 (live test 3.12.2026): a model draws its picture as a fenced block BESIDE the JSON reply and then says "see
+ * the diagram above". Such blocks go before its words — once each, and only while the whole stays within the say limit
+ * (the words are never cut for a picture). The web checks every block (zod) before it draws it.
+ */
+function withVisuals(raw: string, say: string): string {
+  let out = say;
+  const blocks = (raw.match(VISUAL_BLOCK) ?? []).filter((b) => !say.includes(b));
+  for (const b of [...blocks].reverse()) {
+    const next = out === "" ? b : `${b}\n\n${out}`;
+    if (next.length <= 8000) out = next;
+  }
+  return out;
+}
 
 /** the model's answer: one protocol reply, plain words without any protocol, or nothing readable */
 export function parseReply(text: string): ParsedReply {
@@ -232,7 +247,7 @@ export function parseReply(text: string): ParsedReply {
     return r.success ? [r.data] : [];
   });
   const last = valid.at(-1);
-  if (last) return { kind: "reply", reply: { ...last, say: cleanSay(last.say) } };
+  if (last) return { kind: "reply", reply: { ...last, say: withVisuals(text, cleanSay(last.say)) } };
   const fixable = objects.findLast((o) => FIXABLE.includes(toolOf(o) ?? ""));
   if (fixable) {
     const bad = ChatToolCall.safeParse((fixable as { call: unknown }).call);

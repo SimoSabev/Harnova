@@ -251,6 +251,19 @@ describe("a reply that is not one clean JSON object (D-533, live test)", () => {
     expect(parseReply('{"tool": "read_file"}')).toMatchObject({ kind: "badcall", tool: "read_file" });
     expect(parseReply('{"tool": "rm_rf", "path": "/"}')).toEqual({ kind: "garbled" });
   });
+  // D-902, live test 3.12.2026 (Sonnet 5.5 through the subscription): the model drew the diagram as a fenced block
+  // BESIDE the JSON reply, then said "I showed the diagram above" — the drawing was lost
+  it("a harnova-visual block beside the JSON reply is kept: it goes before the words, once, within the say limit", () => {
+    const block = `\`\`\`${VISUAL_FENCE}\n{"kind":"diagram","title":"Cart","nodes":[{"id":"a","label":"A"}],"edges":[]}\n\`\`\``;
+    const r = parseReply(`${block}\n${say({ say: "I showed the diagram above.", call: { tool: "ask_user", questions: ["Which rate?"] } })}`);
+    expect(r).toMatchObject({ kind: "reply", reply: { say: `${block}\n\nI showed the diagram above.`, call: { tool: "ask_user" } } });
+    // already inside say: not twice
+    const inside = parseReply(say({ say: `${block}\nHere.`, call: null }));
+    expect(inside).toMatchObject({ kind: "reply", reply: { say: `${block}\nHere.` } });
+    // a block that does not fit next to the words is dropped, the words stay whole
+    const big = `\`\`\`${VISUAL_FENCE}\n{"kind":"doc","title":"x","markdown":"${"y".repeat(7990)}"}\n\`\`\``;
+    expect(parseReply(`${big}\n${say({ say: "Words.", call: null })}`)).toMatchObject({ kind: "reply", reply: { say: "Words." } });
+  });
   it("the live reply: the list_dir call runs, the loop goes on, and the thread shows only say and the tool line", async () => {
     const calls: string[] = [];
     const repo = { ...unavailableReader, listDir: async (p: string) => (calls.push(p), { ok: true as const, text: "vec3.test.ts (120 B)", note: "1 entries" }), readFile: async () => ({ ok: true as const, text: "1| export {}", note: "lines 1-1 of 1" }) };
