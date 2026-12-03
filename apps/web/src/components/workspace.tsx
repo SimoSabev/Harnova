@@ -58,12 +58,13 @@ export function ListRow({ x, selected, note, small = false }: { x: WsSub; select
   const title = cleanTitle(x.text);
   return (
     <Link href={x.href} aria-current={selected === x.id ? "page" : undefined} title={`${title} · ${x.ago}`}
-      className="flex min-w-0 flex-1 items-start gap-2.5 rounded-md px-2 py-1.5 transition hover:bg-raised aria-[current=page]:bg-raised">
+      className="group/row flex min-w-0 flex-1 items-start gap-2.5 rounded-md px-2 py-1.5 transition hover:bg-raised aria-[current=page]:bg-raised">
       <Hex tone={x.tone} className={`mt-1.5 ${small ? "size-1.5" : "size-2"}`} />
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
           <span className={`min-w-0 flex-1 truncate leading-5 ${small ? "text-xs text-ink/90" : "text-[13px] text-ink"}`}>{title}</span>
-          {x.when && <span className="shrink-0 text-[11px] leading-5 tabular-nums text-faint">{x.when}</span>}
+          {/* D-879: on the raised row (open or under the pointer) the faint time fell under 4.5:1; there it is the muted colour */}
+          {x.when && <span className="shrink-0 text-[11px] leading-5 tabular-nums text-faint group-hover/row:text-mute group-aria-[current=page]/row:text-mute">{x.when}</span>}
         </span>
         <span className="block truncate text-xs leading-4 text-mute">{note ?? x.label}</span>
       </span>
