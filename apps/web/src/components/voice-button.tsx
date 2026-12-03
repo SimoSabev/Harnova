@@ -12,6 +12,7 @@ import { domUi } from "../lib/voice-dom";
 import { actionLine, NOVA_START, novaReducer } from "../lib/nova-line";
 import { NOVA_START_MS, startWithin } from "../lib/nova-start";
 import type { NovaStep } from "../lib/nova-start";
+import { novaOverrides } from "../lib/nova-overrides";
 import { NovaRibbon } from "./nova-ribbon";
 import { Stage } from "./stage";
 import { fakeNova, fakeNovaWanted, safeSession, setStageTestLog } from "../lib/stage-fake-nova";
@@ -62,7 +63,7 @@ export function VoiceButton() {
   // D-813: a start the stage gave up on (past its limit) ends its session as soon as it comes, never speaks
   const given = useRef(0);
   // D-822: firstMessage — "" connects her silent (Arm): not her usual first words, she waits for the stage's greeting
-  const start = async (stage?: StageHooks, step: (s: NovaStep) => void = () => undefined, firstMessage?: string): Promise<Session | null> => {
+  const start = async (stage?: StageHooks, step: (s: NovaStep) => void = () => undefined, firstMessage?: string, stageContext?: string): Promise<Session | null> => {
     const mine = ++given.current;
     send({ type: "connecting" });
     step("session");
@@ -112,10 +113,12 @@ export function VoiceButton() {
       probe.getTracks().forEach((x) => x.stop());
       step("connect");
       const { Conversation } = await import("@elevenlabs/client");
+      const overrides = novaOverrides({ ...(firstMessage !== undefined ? { firstMessage } : {}), ...(stageContext !== undefined ? { stageContext } : {}) });
       const s = await Conversation.startSession({
         signedUrl: url,
         connectionType: "websocket",
-        ...(firstMessage !== undefined ? { overrides: { agent: { firstMessage } } } : {}),
+        // D-866: on stage the conversation carries the stage prompt itself, not only a contextual update
+        ...(overrides ? { overrides } : {}),
         clientTools,
         onModeChange: ({ mode }) => {
           const m = mode === "speaking" ? "speaking" : "listening";
@@ -156,7 +159,8 @@ export function VoiceButton() {
 
   // D-807: what the stage may do with Nova — start her on stage, hand her lines, mute her microphone, show a caption
   const stageApi: NovaStageApi = {
-    // D-817 / D-819: the same Nova as "Talk to Nova" — no override; on stage the stage's rules come as context
+    // D-817 / D-819: the same Nova as "Talk to Nova" (her agent, voice and tools); D-866: on stage the stage's rules are
+    // her system prompt for this conversation (an override), and still come as context
     start: async (hooks, context, opts): Promise<StageSession | null> => {
       await stop();
       const silent = opts?.silent === true;
@@ -174,7 +178,7 @@ export function VoiceButton() {
         }, fake: true };
       }
       // D-813: past NOVA_START_MS the stage goes on without her voice, and says at which step she was stuck
-      const r = await startWithin((step) => start(hooks, step, silent ? "" : undefined), NOVA_START_MS);
+      const r = await startWithin((step) => start(hooks, step, silent ? "" : undefined, context), NOVA_START_MS);
       if (!r.ok) {
         given.current += 1;
         send({ type: "error", key: `voice.err.stuck.${r.step}` });
