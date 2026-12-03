@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { SPOT_PAD, glide, holePath, inView, ringRadius } from "../lib/stage-spot";
+import { SPOT_PAD, dockShift, glide, holePath, inView, ringRadius } from "../lib/stage-spot";
 import type { Box } from "../lib/stage-spot";
 
 // D-820 (Simo 1.12.2026: "choppy, and the outline does not go away"): the stage's outline, in a portal on <body> (the
@@ -37,6 +37,16 @@ export function StageSpot({ mark, find }: { mark: string | null; find(name: stri
     let frame = 0;
     let radiusOf = "";
     let radius = 14;
+    // D-882: Nova's bubble steps below the outlined module when it would cover it. Its own place is its layout box
+    // (offset*: fixed to the screen, and the step — a CSS translate — is not in it, so a step in motion never feeds back)
+    let dockDy = 0;
+    const stepDock = (mod: DOMRect | undefined) => {
+      const d = document.querySelector<HTMLElement>(".nova-dock");
+      const dy = d && mod && d.offsetHeight > 0 ? dockShift({ top: d.offsetTop, left: d.offsetLeft, width: d.offsetWidth, height: d.offsetHeight }, { top: mod.top, left: mod.left, width: mod.width, height: mod.height }, window.innerHeight) : 0;
+      if (dy === dockDy) return;
+      dockDy = dy;
+      document.body.style.setProperty("--stage-dock-dy", `${dy}px`);
+    };
     const tick = (now: number) => {
       const dt = now - last;
       last = now;
@@ -45,6 +55,7 @@ export function StageSpot({ mark, find }: { mark: string | null; find(name: stri
       const raw = target?.getBoundingClientRect();
       const r = raw ? inView({ top: raw.top, left: raw.left, width: raw.width, height: raw.height }, window.innerWidth, window.innerHeight) : undefined;
       const el = root.current;
+      stepDock(target && r && r.width > 0 && r.height > 0 ? raw : undefined);
       if (el && target && r && r.width > 0 && r.height > 0) {
         if (radiusOf !== name) {
           radiusOf = name ?? "";
@@ -79,7 +90,10 @@ export function StageSpot({ mark, find }: { mark: string | null; find(name: stri
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.body.style.removeProperty("--stage-dock-dy");
+    };
   }, [find]);
 
   return createPortal(

@@ -70,3 +70,16 @@ describe("on stage the settings column starts below the badge (D-877)", () => {
     expect(css).toMatch(/body\[data-stage-on\] \[data-side="settings"\]\s*\{\s*padding-top:\s*2\.75rem/);
   });
 });
+
+// D-882: on stage Nova's bubble steps below the outlined module when it would cover it (lib/stage-spot.ts decides how
+// far; the outline component writes the step; the stylesheet moves the bubble by it, only on stage).
+describe("on stage Nova's bubble can step aside (D-882)", () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  it("the stylesheet moves the bubble by the step the outline writes", () => {
+    const css = readFileSync(path.join(here, "../app/globals.css"), "utf8");
+    expect(css).toMatch(/body\[data-stage-on\] \.nova-dock\s*\{\s*translate:\s*0 var\(--stage-dock-dy, 0px\)/);
+    const spot = readFileSync(path.join(here, "stage-spot.tsx"), "utf8");
+    expect(spot).toContain('setProperty("--stage-dock-dy"');
+    expect(spot).toContain('removeProperty("--stage-dock-dy")');
+  });
+});

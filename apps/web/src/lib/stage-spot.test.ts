@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SPOT_BOTTOM, SPOT_EDGE, SPOT_PAD, glide, holePath, inView, ringRadius, scrollBlock, settled } from "./stage-spot";
+import { DOCK_GAP, SPOT_BOTTOM, SPOT_EDGE, SPOT_PAD, dockShift, glide, holePath, inView, ringRadius, scrollBlock, settled } from "./stage-spot";
 
 // D-820 (Simo 1.12.2026: "choppy, and the outline does not go away"): the outline follows its module every frame and
 // glides to the next one; the blur is one layer with a hole cut out of it (an even-odd path), not four boxes on timers.
@@ -48,5 +48,27 @@ describe("the stage's outline (D-820)", () => {
     expect(ringRadius("")).toBe(14);
     expect(ringRadius("9999px")).toBe(40);
     expect(holePath(1280, 800, A, 20)).toContain("A20 20");
+  });
+});
+
+// D-882 (3.12.2026): with the new text font her line about the merge button wrapped to three lines and her bubble grew
+// over the button she was naming ("this button is pressed by a person"). The bubble steps below the outlined module
+// when it would cover it and there is room; otherwise it stays where it is.
+describe("Nova's bubble does not cover the outlined module (D-882)", () => {
+  const dock = { top: 489, left: 848, width: 415, height: 108 };
+  const bar = { top: 457, left: 81, width: 1171, height: 60 };
+  it("steps just below the module and its outline when it would cover it", () => {
+    const dy = dockShift(dock, bar, 720);
+    expect(dy).toBe(bar.top + bar.height + SPOT_PAD + DOCK_GAP - dock.top);
+    expect(dock.top + dy).toBeGreaterThanOrEqual(bar.top + bar.height + SPOT_PAD);
+    expect(dock.top + dy + dock.height).toBeLessThanOrEqual(720);
+  });
+  it("stays when it does not meet the module: above, below or beside it", () => {
+    expect(dockShift(dock, { top: 100, left: 81, width: 1171, height: 200 }, 720)).toBe(0);
+    expect(dockShift(dock, { top: 640, left: 81, width: 1171, height: 60 }, 720)).toBe(0);
+    expect(dockShift(dock, { top: 457, left: 81, width: 300, height: 60 }, 720)).toBe(0);
+  });
+  it("stays when there is no room below the module", () => {
+    expect(dockShift(dock, { top: 300, left: 81, width: 1171, height: 380 }, 720)).toBe(0);
   });
 });

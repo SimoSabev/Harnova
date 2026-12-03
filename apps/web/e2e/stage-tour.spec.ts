@@ -225,6 +225,14 @@ function worker(): (l: Log) => Promise<void> {
   };
 }
 
+// D-882: her bubble never covers the merge bar's button while she names it (true = it does)
+const bubbleOverMerge = async (page: Page): Promise<boolean | null> => {
+  const b = await page.locator("[data-stage='job-approve'] button").last().boundingBox();
+  const d = await page.locator(".nova-dock").boundingBox();
+  if (!b || !d) return null;
+  return d.x < b.x + b.width && d.x + d.width > b.x && d.y < b.y + b.height && d.y + d.height > b.y;
+};
+
 test("the whole tour: every page in a line, the task from Simo's voice, his press approves the start; the caught task and the earlier result while the agent works; back on the live run its states, its seal and its verdict; the hand-over — and nothing heard but its lines", async ({ page }) => {
   test.setTimeout(300_000);
   await arm(page, { done: proofs.done, caught: proofs.caught });
@@ -233,14 +241,22 @@ test("the whole tour: every page in a line, the task from Simo's voice, his pres
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.presenting ?? null), { timeout: 5000 }).toBe("1");
   const work = worker();
   const approve = simo(page);
+  let over: boolean | null | undefined;
   const { log, zoom, overlays, stray, hint } = await follow(page, {
     until: Date.now() + 260_000,
     onLog: async (l) => {
       await approve(l);
       await work(l);
+      // D-882: while she says "this button is pressed by a person", her bubble is not on the button
+      if (over === undefined && l.fake.lines.some((x) => x.text === REMAINS_SHOWN && x.start !== null)) {
+        over = null;
+        await page.waitForTimeout(600);
+        over = await bubbleOverMerge(page);
+      }
     },
   });
   expect(log.done).toBe(true);
+  expect(over, "her bubble over the merge button").toBe(false);
   timing("whole tour", log);
   const lines = aloud(log);
   // D-869: nothing but the tour's lines was heard — the live agent answered Simo by herself twice, unheard and unseen
@@ -408,6 +424,7 @@ test("a live task that is sealed before the walk-through begins: its own result 
   const approve = simo(page);
   let sealedNow = false;
   let merged = false;
+  let overMerge: boolean | null = null;
   const { log, stray } = await follow(page, {
     until: Date.now() + 260_000,
     onLog: async (l) => {
@@ -420,6 +437,7 @@ test("a live task that is sealed before the walk-through begins: its own result 
       // Simo presses the merge bar's button when she asks him to (a real, trusted click)
       if (merged || !l.fake.lines.some((x) => x.text === REMAINS && x.end !== null)) return;
       merged = true;
+      overMerge = await bubbleOverMerge(page);
       const box = await page.locator("[data-stage='job-approve'] button").last().boundingBox();
       if (box) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     },
@@ -433,6 +451,8 @@ test("a live task that is sealed before the walk-through begins: its own result 
   const at = (id: string) => log.steps.find((s) => s.id === id)!;
   for (const id of ["ready", "change", "verdict", "rule", "remains", "end"]) expect(at(id).path, id).toBe(at("spec").path);
   expect(log.steps.map((s) => s.id)).toEqual(TOUR.filter((s) => s.path !== "caught" && !["why", "run-on", "live-verdict"].includes(s.id)).map((s) => s.id));
+  // D-882: the button she asked him to press was not under her bubble
+  expect(overMerge, "her bubble over the merge button").toBe(false);
   // the start and the merge were Simo's presses; the stage pressed the send, nothing else
   expect(log.shows.filter((s) => s.startsWith("approve:"))).toEqual(["approve:person"]);
   expect(log.byPerson).toBe(2);

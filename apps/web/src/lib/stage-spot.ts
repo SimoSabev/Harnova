@@ -35,6 +35,25 @@ export function holePath(vw: number, vh: number, b: Box, radius = RADIUS): strin
   return `M0 0H${vw}V${vh}H0Z M${n(x + r)} ${n(y)}H${n(x + w - r)}A${r} ${r} 0 0 1 ${n(x + w)} ${n(y + r)}V${n(y + h - r)}A${r} ${r} 0 0 1 ${n(x + w - r)} ${n(y + h)}H${n(x + r)}A${r} ${r} 0 0 1 ${n(x)} ${n(y + h - r)}V${n(y + r)}A${r} ${r} 0 0 1 ${n(x + r)} ${n(y)}Z`;
 }
 
+/** D-882: the room between the outline and Nova's bubble, and between the bubble and the screen's bottom */
+export const DOCK_GAP = 8;
+
+/**
+ * D-882: how far down Nova's bubble steps so it does not cover the outlined module. `dock` is the bubble where it sits
+ * by itself (without a step). Just below the module's outline when the two meet and the bubble still fits on the
+ * screen; 0 otherwise (they do not meet, or there is no room below — then it stays, as before).
+ */
+export function dockShift(dock: Box, mod: Box, vh: number): number {
+  const left = mod.left - SPOT_PAD;
+  const right = mod.left + mod.width + SPOT_PAD;
+  const top = mod.top - SPOT_PAD;
+  const bottom = mod.top + mod.height + SPOT_PAD;
+  const meets = dock.left < right && dock.left + dock.width > left && dock.top < bottom + DOCK_GAP && dock.top + dock.height > top;
+  if (!meets) return 0;
+  const down = Math.round(bottom + DOCK_GAP - dock.top);
+  return dock.top + down + dock.height <= vh - DOCK_GAP ? down : 0;
+}
+
 /** a module taller than most of the screen shows its start; a shorter one sits in the middle */
 export const scrollBlock = (height: number, viewport: number): ScrollLogicalPosition => (height > viewport * 0.75 ? "start" : "center");
 
