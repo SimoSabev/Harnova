@@ -2382,10 +2382,10 @@ export const en = {
   // D-867: the projects as cards and a page per project
   "projects.intro": "Each project with what it is and where it stands. Open one to see everything about it.",
   "projects.state.ready": "Ready for tasks",
-  "projects.state.meet": "Get to know it first",
+  "projects.state.meet": "A short talk first",
   "projects.state.rules": "Rules wait for approval",
   "projects.state.stale": "Rules are out of date",
-  "projects.aboutNone": "Harnova does not know this project yet. A short conversation fixes that.",
+  "projects.aboutNone": "Harnova does not know this project yet.",
   "projects.last": "Last task",
   "projects.noTasks": "No tasks yet.",
   "projects.counts.waiting": "Waiting for you: {n}",
