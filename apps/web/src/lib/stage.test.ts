@@ -131,6 +131,25 @@ describe("the task in words (D-816)", () => {
 
 // D-844 (night plan, part A 3.12.2026): the shop task cannot come out VERIFIED with its spec; its honest best is "Passed,
 // with a note" (UNKNOWN, clean policy: only changed lines no test checks) — the stage may show that as the finished task.
+// D-872: the finished task is walked through on stage up to "what remains" — the merge, a person's press. A copy that
+// was already merged (Simo's rehearsal of 3.12.2026) has no such bar: one still waiting for its merge comes first.
+describe("the finished task still shows what remains (D-872)", () => {
+  const c = (id: string, f: StageFeed) => ({ id, feed: f, goal: null });
+  const noted = (status: string): StageFeed["job"] => ({ status, verdict: "UNKNOWN", gates: [], noted: true });
+  const ver = (status: string): StageFeed["job"] => ({ status, verdict: "VERIFIED", gates: [] });
+  it("a sealed one before a merged one, VERIFIED first among each; a merged one when there is no other", () => {
+    expect(pickStage([c("c_live", feed()), c("c_merged", feed({ job: noted("delivered") })), c("c_sealed", feed({ job: noted("sealed") }))]).done).toBe("c_sealed");
+    expect(pickStage([c("c_live", feed()), c("c_merged", feed({ job: ver("delivered") })), c("c_sealed", feed({ job: noted("sealed") }))]).done).toBe("c_sealed");
+    expect(pickStage([c("c_live", feed()), c("c_n", feed({ job: noted("sealed") })), c("c_v", feed({ job: ver("sealed") }))]).done).toBe("c_v");
+    expect(pickStage([c("c_live", feed()), c("c_a", feed({ job: noted("approved") })), c("c_d", feed({ job: ver("delivered") }))]).done).toBe("c_d");
+  });
+  it("Prepare lets go of a finished task that was merged since, so the picker can offer one that still waits", () => {
+    expect(keepDone(feed({ job: noted("sealed") }))).toBe(true);
+    expect(keepDone(feed({ job: ver("sealed") }))).toBe(true);
+    for (const st of ["approved", "delivered"]) expect(keepDone(feed({ job: noted(st) })), st).toBe(false);
+  });
+});
+
 describe("a finished task 'Passed, with a note' (D-844)", () => {
   const noted: StageFeed["job"] = { status: "sealed", verdict: "UNKNOWN", gates: [], noted: true };
   const c = (id: string, f: StageFeed) => ({ id, feed: f, goal: null });

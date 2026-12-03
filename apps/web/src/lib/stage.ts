@@ -39,8 +39,12 @@ export function stagePreflight(d: { task: string; live: StageFeed | null; done: 
  * first VERIFIED one (never the same); the live task in words is its approved goal's first sentence (at most 140 chars) */
 export function pickStage(cands: readonly { id: string; feed: StageFeed; goal: string | null; /** D-816: the person's first message */ words?: string | null }[]): { live: string | null; done: string | null; task: string; template: string | null } {
   const live = cands.find((x) => !jobStarted(x.feed) && x.feed.tests > 0) ?? null;
-  // D-844: a VERIFIED one first, else "Passed, with a note"
-  const done = cands.find((x) => x.id !== live?.id && x.feed.job?.verdict === "VERIFIED") ?? cands.find((x) => x.id !== live?.id && showable(x.feed)) ?? null;
+  // D-844: a VERIFIED one first, else "Passed, with a note". D-872: one still waiting for its merge before a merged one —
+  // on stage the finished task is walked through up to what remains, and a merged one no longer shows that bar
+  const others = cands.filter((x) => x.id !== live?.id && showable(x.feed));
+  const verified = (x: (typeof cands)[number]): boolean => x.feed.job?.verdict === "VERIFIED";
+  const waiting = others.filter((x) => x.feed.job?.status === "sealed");
+  const done = waiting.find(verified) ?? waiting[0] ?? others.find(verified) ?? others[0] ?? null;
   const tpl = cands.find((x) => x.feed.tests > 0) ?? null;
   const pick = live ?? tpl;
   // D-816: the person's own words first (up to the first colon or sentence end), else the model's goal
@@ -54,8 +58,9 @@ export function pickStage(cands: readonly { id: string; feed: StageFeed; goal: s
 
 /** D-816: the live task was used (its job started) or is missing — the stage makes a fresh copy of the template */
 export const needsCopy = (live: StageFeed | null): boolean => live === null || jobStarted(live) || live.tests === 0;
-/** D-816: the finished task stays only while it is VERIFIED (it is optional: one task on stage without it) */
-export const keepDone = (done: StageFeed | null): boolean => done !== null && showable(done);
+/** D-816: the finished task stays only while it is VERIFIED (it is optional: one task on stage without it).
+ * D-872: and only while it still waits for its merge — a merged one is let go, and the picker offers what there is */
+export const keepDone = (done: StageFeed | null): boolean => done !== null && showable(done) && done.job?.status === "sealed";
 
 /** D-814 / D-816: what Prepare says it could not find (null: the request itself failed); the finished task is optional */
 export function fillNotes(r: { live: string | null } | null): Key[] {
