@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { VisualDock } from "./visual-live";
 import { getT } from "../i18n/server";
 import type { Key } from "../i18n/t";
 import { HARNESS } from "../lib/brand";
@@ -89,6 +90,8 @@ export async function Shell({ current, waiting, wide = false, full = false, chil
           </main>
         </div>
       </div>
+      {/* D-901: a visual opened large beside the page */}
+      <VisualDock />
     </>
   );
 }

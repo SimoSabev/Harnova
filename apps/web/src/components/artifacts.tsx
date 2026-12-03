@@ -4,6 +4,7 @@ import type { T } from "../i18n/t";
 import { stepKey } from "../lib/run-artifacts";
 import type { Artifact, RunArtifacts } from "../lib/run-artifacts";
 import { Markdown } from "./markdown";
+import { DYNAMIC, DynamicView, OpenLarge } from "./visual-live";
 
 // D-900: the run drawn as it happens — the seven steps with what is being done now and what comes, and the artifacts
 // (visual objects) each step leaves. Every artifact is a VisualSpec (packages/contract visual.ts): the app's own and a
@@ -219,14 +220,18 @@ export function VisualCard({ spec, t, from }: { spec: VisualSpec; t: T; /** a mo
     <figure data-visual={spec.kind} className="land min-w-0 rounded-xl border border-line bg-panel px-3 py-2.5">
       <figcaption className="mb-2 flex items-baseline justify-between gap-2 text-xs font-medium text-mute">
         <span>{spec.title}</span>
-        {from === "model" && <span className="text-[10px] font-normal text-faint">{t("art.fromModel")}</span>}
+        <span className="flex items-center gap-2">
+          {from === "model" && <span className="text-[10px] font-normal text-faint">{t("art.fromModel")}</span>}
+          {DYNAMIC.has(spec.kind) && <OpenLarge spec={spec} t={t} />}
+        </span>
       </figcaption>
       {spec.kind === "bars" ? <Bars spec={spec} />
         : spec.kind === "timeline" ? <Timeline spec={spec} t={t} />
         : spec.kind === "grid" ? <Grid spec={spec} />
         : spec.kind === "metrics" ? <Metrics spec={spec} />
         : spec.kind === "steps" ? <Steps spec={spec} t={t} />
-        : <SvgFrame spec={spec} t={t} />}
+        : spec.kind === "svg" ? <SvgFrame spec={spec} t={t} />
+        : <DynamicView spec={spec} t={t} />}
     </figure>
   );
 }

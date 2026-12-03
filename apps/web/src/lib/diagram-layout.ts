@@ -1,0 +1,122 @@
+// D-901: the layout of a diagram a model sends (boxes and arrows): layers by the longest path from a source, the edges
+// that go back (a cycle) drawn around. Pure, so the browser and the tests share it; no library (AGENTS.md rule 8).
+
+export interface DiagramInput {
+  direction?: "right" | "down" | undefined;
+  nodes: readonly { id: string; label: string }[];
+  edges: readonly { from: string; to: string }[];
+}
+export interface PlacedNode { id: string; x: number; y: number; w: number; h: number }
+export interface PlacedEdge { d: string; back: boolean; mx: number; my: number }
+export interface DiagramLayout { width: number; height: number; nodes: PlacedNode[]; edges: PlacedEdge[] }
+
+const H = 44;
+const PAD = 16;
+const GAP_LAYER = 64;
+const GAP_IN = 22;
+const width = (label: string): number => Math.min(200, Math.max(96, Math.round(label.length * 7.2) + 28));
+const r = (n: number): number => Math.round(n * 10) / 10;
+
+export function layoutDiagram(s: DiagramInput): DiagramLayout {
+  const ids = s.nodes.map((n) => n.id);
+  const index = new Map(ids.map((id, i) => [id, i]));
+  // the edges that close a cycle (found in a depth-first walk in the given order) do not set a layer
+  const back = new Set<number>();
+  const state = new Map<string, 1 | 2>();
+  const out = new Map<string, number[]>();
+  s.edges.forEach((e, i) => out.set(e.from, [...(out.get(e.from) ?? []), i]));
+  const visit = (id: string): void => {
+    state.set(id, 1);
+    for (const i of out.get(id) ?? []) {
+      const to = s.edges[i]?.to ?? "";
+      const st = state.get(to);
+      if (st === 1) back.add(i);
+      else if (st === undefined) visit(to);
+    }
+    state.set(id, 2);
+  };
+  for (const id of ids) if (!state.has(id)) visit(id);
+
+  // layer = the longest path from a source over the forward edges
+  const layer = new Map<string, number>(ids.map((id) => [id, 0]));
+  for (let pass = 0; pass < ids.length; pass++) {
+    let moved = false;
+    s.edges.forEach((e, i) => {
+      if (back.has(i)) return;
+      const want = (layer.get(e.from) ?? 0) + 1;
+      if ((layer.get(e.to) ?? 0) < want) {
+        layer.set(e.to, want);
+        moved = true;
+      }
+    });
+    if (!moved) break;
+  }
+  const layers: string[][] = [];
+  for (const id of ids) (layers[layer.get(id) ?? 0] ??= []).push(id);
+  const ls = layers.filter((l) => l !== undefined);
+
+  const down = s.direction === "down";
+  const widthOf = new Map(s.nodes.map((n) => [n.id, width(n.label)]));
+  const placed = new Map<string, PlacedNode>();
+  if (!down) {
+    const colW = ls.map((l) => Math.max(...l.map((id) => widthOf.get(id) ?? 96)));
+    const tallest = Math.max(...ls.map((l) => l.length));
+    const totalH = tallest * H + (tallest - 1) * GAP_IN;
+    let x = PAD;
+    ls.forEach((l, li) => {
+      const h = l.length * H + (l.length - 1) * GAP_IN;
+      l.forEach((id, k) => {
+        const w = widthOf.get(id) ?? 96;
+        placed.set(id, { id, x: r(x + ((colW[li] ?? w) - w) / 2), y: r(PAD + (totalH - h) / 2 + k * (H + GAP_IN)), w, h: H });
+      });
+      x += (colW[li] ?? 96) + GAP_LAYER;
+    });
+  } else {
+    const rowW = ls.map((l) => l.reduce((a, id) => a + (widthOf.get(id) ?? 96), 0) + (l.length - 1) * GAP_IN);
+    const widest = Math.max(...rowW);
+    ls.forEach((l, li) => {
+      let x = PAD + (widest - (rowW[li] ?? 0)) / 2;
+      l.forEach((id) => {
+        const w = widthOf.get(id) ?? 96;
+        placed.set(id, { id, x: r(x), y: PAD + li * (H + GAP_LAYER), w, h: H });
+        x += w + GAP_IN;
+      });
+    });
+  }
+  const nodes = ids.map((id) => placed.get(id)).filter((n): n is PlacedNode => n !== undefined);
+  const W = Math.max(...nodes.map((n) => n.x + n.w)) + PAD;
+  const Ht = Math.max(...nodes.map((n) => n.y + n.h)) + PAD + (back.size > 0 ? 24 : 0);
+
+  const edges = s.edges.map((e, i): PlacedEdge => {
+    const a = placed.get(e.from);
+    const b = placed.get(e.to);
+    if (!a || !b) return { d: "M0 0", back: false, mx: 0, my: 0 };
+    const isBack = back.has(i) || (index.get(e.from) === index.get(e.to));
+    if (isBack) {
+      // around the outside: below the boxes (right) or to the right of them (down)
+      if (!down) {
+        const y = Math.max(a.y, b.y) + H + 20;
+        const x1 = a.x + a.w / 2;
+        const x2 = b.x + b.w / 2;
+        return { d: `M${r(x1)} ${r(a.y + H)} C${r(x1)} ${r(y)} ${r(x2)} ${r(y)} ${r(x2)} ${r(b.y + H)}`, back: true, mx: r((x1 + x2) / 2), my: r(y - 2) };
+      }
+      const x = Math.max(a.x + a.w, b.x + b.w) + 20;
+      return { d: `M${r(a.x + a.w)} ${r(a.y + H / 2)} C${r(x)} ${r(a.y + H / 2)} ${r(x)} ${r(b.y + H / 2)} ${r(b.x + b.w)} ${r(b.y + H / 2)}`, back: true, mx: r(x), my: r((a.y + b.y) / 2 + H / 2) };
+    }
+    if (!down) {
+      const x1 = a.x + a.w;
+      const y1 = a.y + H / 2;
+      const x2 = b.x;
+      const y2 = b.y + H / 2;
+      const c = (x2 - x1) / 2;
+      return { d: `M${r(x1)} ${r(y1)} C${r(x1 + c)} ${r(y1)} ${r(x2 - c)} ${r(y2)} ${r(x2)} ${r(y2)}`, back: false, mx: r((x1 + x2) / 2), my: r((y1 + y2) / 2 - 6) };
+    }
+    const x1 = a.x + a.w / 2;
+    const y1 = a.y + H;
+    const x2 = b.x + b.w / 2;
+    const y2 = b.y;
+    const c = (y2 - y1) / 2;
+    return { d: `M${r(x1)} ${r(y1)} C${r(x1)} ${r(y1 + c)} ${r(x2)} ${r(y2 - c)} ${r(x2)} ${r(y2)}`, back: false, mx: r((x1 + x2) / 2 + 6), my: r((y1 + y2) / 2) };
+  });
+  return { width: Math.ceil(W), height: Math.ceil(Ht), nodes, edges };
+}

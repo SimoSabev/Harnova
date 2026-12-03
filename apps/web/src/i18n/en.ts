@@ -2427,6 +2427,14 @@ export const en = {
   "art.bad": "A visual the model sent could not be drawn",
   "art.fromModel": "Drawn from the model's data",
   "art.svgNote": "The model's drawing (shown in a closed frame: no scripts, no network)",
+  "art.open": "Open large",
+  "art.close": "Close",
+  "art.play": "Play",
+  "art.pause": "Pause",
+  "art.back": "Back",
+  "art.forward": "Forward",
+  "art.stepOf": "Step {n} of {of}",
+  "art.htmlNote": "A live widget the model wrote — in a closed frame: no access to Harnova, no network",
 } as const;
 
 export type Key = keyof typeof en;
