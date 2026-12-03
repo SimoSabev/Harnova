@@ -4,6 +4,10 @@
 /* The tokens (fonts, colours of both themes) are one file, shared with the download site (AC-12.4). */
 @import "./tokens.css";
 
+/* D-845: while Harnova is shown to a room the stage sets data-presenting="1" on <html>; `presenting:` styles only then
+   (hidden noise, larger type), so everyday pages never change. */
+@custom-variant presenting (&:where([data-presenting="1"], [data-presenting="1"] *));
+
 /* D-631: whatever hangs out sideways (a tooltip, a wide row) is clipped; the page never drags sideways. `clip`, not
    `hidden`, so no scroll container is made and the sticky task box still sticks. */
 html,

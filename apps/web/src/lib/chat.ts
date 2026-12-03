@@ -174,9 +174,16 @@ export function showChat<C extends { conversation: { phase: string }; job?: unkn
 
 /** live test 28.11: the account the task box starts with — an open conversation's own, else the first one that is not
  * out of its subscription limit (D-612), else the first */
-export function boxAgent(agents: readonly { id: string; limitedUntil?: string | null | undefined }[], chatAgent: string | null | undefined): string {
+/** D-851: asked — the agent of the address (/?agent=…, the stage's live task's own); used only when the box offers it */
+export function boxAgent(agents: readonly { id: string; limitedUntil?: string | null | undefined }[], chatAgent: string | null | undefined, asked: string | null = null): string {
   if (chatAgent && agents.some((a) => a.id === chatAgent)) return chatAgent;
+  if (asked && agents.some((a) => a.id === asked)) return asked;
   return (agents.find((a) => !a.limitedUntil) ?? agents[0])?.id ?? "";
+}
+
+/** D-851: the agent id of the address, or nothing (one value, the shape of an agent id) */
+export function askedAgent(v: string | string[] | undefined): string | null {
+  return typeof v === "string" && /^[a-z0-9][a-z0-9@+:._-]{0,63}$/.test(v) ? v : null;
 }
 
 /** The project the task box shows: an open conversation's own project (live run 20.11), else the first one. */

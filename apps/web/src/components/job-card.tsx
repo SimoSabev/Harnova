@@ -11,6 +11,10 @@ import { gateTally, sealView } from "../lib/seal-view";
 import { sealSummary } from "../lib/seal-summary";
 import { splitDiff } from "../lib/diff-view";
 import { btn, input } from "./ui";
+import { usePresenting } from "../lib/client/presenting";
+import { parkedReason } from "../lib/presenting";
+import type { Parked } from "../lib/presenting";
+import { reasonText } from "../lib/verdict-view";
 
 // D-535: the job under the approved spec and oracle. D-710 (night 27.11.2026, three critics): decision first — once
 // sealed the card says in one line whether it passed and how many criteria, what is left to the person (the task page's
@@ -35,17 +39,20 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
   const sum = job.seal ? sealSummary(job.seal, t.lang) : null;
   const checks = gateTally(job.gates);
   const change = useChange(conversation, job.id, job.seal?.hash ?? null, decided && a.canApprove);
+  // D-848: while Harnova is shown to a room, what was checked is open and large, outside Details
+  const presenting = usePresenting();
+  const checksOpen = presenting && job.gates.some((g) => g.status !== "pending");
   return (
     <section aria-label={t("chat.job")} data-stage="job" className="rounded-[12px] border border-line bg-panel px-5 py-4 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.15)]">
       <div data-stage="seal" className="flex items-start gap-4">
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-2 text-xs font-medium text-mute">
             {t("chat.job")}
-            {s === "sealed" && a.canApprove && <span className="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-semibold text-warn">{t("gate.two")}</span>}
+            {s === "sealed" && a.canApprove && <span className="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-semibold text-warn presenting:hidden">{t("gate.two")}</span>}
           </p>
           {decided && sum ? (
             <>
-              <p className={`mt-1 text-[15px] font-medium ${HEAD_TONE[sum.headline]}`}>{sum.headline === "noted" ? t("job.head.noted", { n: sum.untested.length }) : t(`job.head.${sum.headline}`)}</p>
+              <p className={`mt-1 text-[15px] font-medium ${HEAD_TONE[sum.headline]}`}>{sum.headline === "noted" ? t(sum.untested.length === 1 ? "job.head.notedOne" : "job.head.noted", { n: sum.untested.length }) : t(`job.head.${sum.headline}`)}</p>
               <p className="mt-0.5 text-xs text-mute">{t("job.criteria", { n: sum.passed, of: sum.of })}{s !== "sealed" ? ` · ${t(`chat.job.status.${s}` as Key)}` : ""}</p>
             </>
           ) : (
@@ -66,7 +73,7 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
       {job.question && (
         <div role="alert" className="mt-3 rounded-lg bg-warn-soft px-3 py-2 text-warn">
           <p className="text-xs font-medium">{t("chat.job.question")}</p>
-          <p>{job.question}</p>
+          <JobQuestion q={job.question} t={t} />
         </div>
       )}
       {!decided && job.status !== "planning" && <Units job={job} t={t} />}
@@ -107,18 +114,60 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
         </div>
       )}
       {s === "delivered" && a.brought && <Brought r={a.brought} t={t} />}
+      {checksOpen && <OpenChecks job={job} t={t} />}
       <details data-stage="gates" className="group mt-3 border-t border-line pt-2">
         <summary className="cursor-pointer list-none text-xs text-mute hover:text-ink [&::-webkit-details-marker]:hidden">
           <span aria-hidden="true" className="mr-1 inline-block transition group-open:rotate-90">›</span>{t("job.details")}
         </summary>
         <JobStrategy job={job} t={t} />
         {decided && <Units job={job} t={t} />}
-        <JobGates job={job} t={t} />
+        {!checksOpen && <JobGates job={job} t={t} />}
         {job.seal && <p className="mt-2 font-mono text-[11px] text-faint">{t("job.ref", { ref: job.seal.result_ref.slice(0, 12) })}{job.merged_sha ? ` · ${t("chat.job.merged", { sha: job.merged_sha.slice(0, 12) })}` : ""}</p>}
       </details>
       {/* D-715: the decision last, in a bar that sticks to the bottom while the card is in view */}
       {s === "sealed" && job.seal && a.canApprove && <ApproveSeal hash={job.seal.hash} unknown={job.seal.factor} change={change.state} t={t} a={a} />}
     </section>
+  );
+}
+
+const CHECK_TONE = { pass: "text-ok", fail: "text-bad", unknown: "text-warn", "n/a": "text-mute", pending: "text-mute" } as const;
+const CHECK_MARK = { pass: "sig-tick bg-ok", fail: "sig-cross bg-bad", unknown: "sig-diamond bg-warn", "n/a": "sig-dot bg-line-strong", pending: "sig-dot bg-line-strong" } as const;
+/** D-848: the gates of the final check as a large open list (data-stage="checks"), each with its mark and word */
+// D-848 (critic): two checks read alike in a room; their plain names say whose tests catch the broken code
+const PLAIN: Record<string, Key> = { "D11.mutation": "presenting.gate.mutation", "D11.oracle": "presenting.gate.oracle" };
+function OpenChecks({ job, t }: { job: JobView; t: T }) {
+  return (
+    <section aria-label={t("presenting.checks.title")} data-stage="checks" className="mt-4 rounded-[12px] border border-line bg-canvas px-4 py-3">
+      <p className="text-lg font-semibold">{t("presenting.checks.title")}</p>
+      <p className="text-sm text-mute">{t("presenting.checks.hint")}</p>
+      <ul className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 lg:grid-cols-2">
+        {job.gates.map((g) => (
+          <li key={g.id} className="flex items-center gap-3 text-base">
+            <span aria-hidden="true" className={`inline-block size-3.5 shrink-0 ${CHECK_MARK[g.status]}`} />
+            <span className="min-w-0 flex-1">{t((PLAIN[g.id] ?? `job.gate.${g.id}`) as Key)}</span>
+            <span className={`shrink-0 font-medium ${CHECK_TONE[g.status]}`}>{t(`job.gateStatus.${g.status === "n/a" ? "na" : g.status}` as Key)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** D-853: the job's stop — the final check's verdict and reasons in the page's words; any other stop as written */
+function JobQuestion({ q, t }: { q: string; t: T }) {
+  const p: Parked | null = parkedReason(q);
+  if (!p) return <p>{q}</p>;
+  if ("ids" in p) return <p>{t(p.key, { n: p.n, ids: p.ids })}</p>;
+  const verdict = p.result === "FAILED" ? t("verdict.failed") : p.result === "VERIFIED" ? t("verdict.verified") : p.result === "UNKNOWN" ? t("verdict.unknown") : p.result;
+  return (
+    <>
+      <p>{t(p.key, { result: verdict })}</p>
+      {p.reasons.length > 0 && (
+        <ul className="mt-1 list-disc space-y-0.5 pl-5">
+          {p.reasons.map((r, k) => <li key={k}>{"key" in r ? <>{t(r.key, { where: "" })}<span className="font-mono">{r.where}</span></> : reasonText(r.raw, t.lang)}</li>)}
+        </ul>
+      )}
+    </>
   );
 }
 

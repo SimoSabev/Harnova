@@ -40,7 +40,7 @@ export async function Shell({ current, waiting, wide = false, full = false, chil
       className="relative flex size-11 shrink-0 items-center justify-center rounded-[10px] text-mute transition hover:bg-raised hover:text-ink aria-[current=page]:bg-raised aria-[current=page]:text-accent-text">
       <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={ICON[n.id]} /></svg>
       <span className="sr-only">{t(n.label)}</span>
-      {n.id === "tasks" && waiting !== null && waiting > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-warn px-1 text-center font-mono text-[10px] leading-4 text-canvas" aria-label={t.n("inbox.waitingYou", waiting)}>{waiting}</span>}
+      {n.id === "tasks" && waiting !== null && waiting > 0 && <span className="presenting:hidden absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-warn px-1 text-center font-mono text-[10px] leading-4 text-canvas" aria-label={t.n("inbox.waitingYou", waiting)}>{waiting}</span>}
       {active === n.id && <span aria-hidden="true" className="absolute -left-[11px] top-1/2 hidden h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-accent lg:block" />}
     </Link>
     </Tip>

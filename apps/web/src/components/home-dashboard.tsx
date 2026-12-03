@@ -11,6 +11,8 @@ import type { HomeState, Placed } from "../lib/home-layout";
 import { QUIET, WIDGET, WIDGET_NAME } from "./home-widgets";
 import type { HomeView, WidgetCtx } from "./home-widgets";
 import { btn } from "./ui";
+import { usePresenting } from "../lib/client/presenting";
+import { PresentingHome } from "./presenting-home";
 
 export type { HomeView } from "./home-widgets";
 
@@ -44,7 +46,9 @@ export function HomeDashboard({ home, agent, model, layout: saved = HOME_DEFAULT
   const [save, setSave] = useState<Save>("idle");
   const [drag, setDrag] = useState<HomeWidgetId | null>(null);
   const timer = useRef<number | null>(null);
-  const stage = useStageTour();
+  // D-846: while Harnova is shown to a room Home is in its stage layout too (the stage's tour or not)
+  const presenting = usePresenting();
+  const stage = useStageTour() || presenting;
 
   // D-600: "Get to know <project>" opens the project's interview — only for a project that has none (D-827)
   const onMeet = async (repo: string) => {
@@ -161,6 +165,8 @@ export function HomeDashboard({ home, agent, model, layout: saved = HOME_DEFAULT
     );
   };
 
+  // D-852: a room sees a calm Home — the ready projects, no counts of waiting or failed work
+  if (presenting) return <PresentingHome t={t} projects={home.projects} />;
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 pb-6 pt-2">
       {/* the line takes the width; on a phone the buttons go under it */}

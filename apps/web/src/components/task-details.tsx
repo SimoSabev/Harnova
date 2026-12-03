@@ -51,7 +51,7 @@ export async function TaskDetails({ d, sess, agentName }: { d: TaskDetail; sess:
   return (
     <div className="space-y-6">
       {checks.length > 0 && (
-        <section aria-labelledby="checks-h">
+        <section aria-labelledby="checks-h" data-stage="checks">
           <h3 id="checks-h" className="mb-2 font-display text-sm font-medium tracking-wide text-mute">{tr("task.checked")}</h3>
           <ul className={`${card} divide-y divide-line`}>
             {checks.map((e, k) => (

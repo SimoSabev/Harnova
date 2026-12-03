@@ -72,8 +72,14 @@ describe("the job in the thread (D-535)", () => {
     ] as unknown as Chat["turns"];
     const html = await render({ turns });
     expect(html).toContain("chat.tool.selfFixed");
+    // D-846: a room does not see the model's own retries
+    expect(html).toContain('<p class="text-xs text-faint presenting:hidden">chat.tool.selfFixed</p>');
     expect(html).not.toContain("Too big");
     expect(html).toContain("chat.tool.refused(outside the project)");
+  });
+  it("D-846: a room sees what the agent read, not the tool's own English note (\"9 entries\")", async () => {
+    const turns = [{ seq: 1, at: "2026-11-27T00:00:00.000Z", kind: "tool", tool: "list_dir", target: "src", ok: true, note: "9 entries" }] as unknown as Chat["turns"];
+    expect(await render({ turns })).toContain('<span class="ml-2 font-mono presenting:hidden">9 entries</span>');
   });
   it("a unit that waits for a person shows as waiting for you (D-542)", async () => {
     const html = await render({ job: job({ units: [{ id: "u1", title: "the 10% rule", criteria: ["AC-1"], status: "parked", result: "FAILED", failing: ["AC-1"], task_id: "t_a" }] }) });
@@ -107,6 +113,8 @@ describe("the job in the thread (D-535)", () => {
     const sealed = job({ status: "sealed", current: null, gates: [{ id: "D5.hidden", status: "pass" }, { id: "D8.types", status: "pass" }, { id: "D10.deps", status: "n/a" }, { id: "D11.mutation", status: "unknown" }], seal: { hash: `sha256:${"a".repeat(64)}`, verdict: "UNKNOWN", result_ref: "b".repeat(40), checked: ["AC-1", "AC-2"], unchecked: [] } });
     const html = await render({ job: sealed });
     expect(html).toContain("gate.two");
+    // D-848: "Gate 2 of 2" is the person's word, not the room's
+    expect(html).toMatch(/<span class="[^"]*presenting:hidden[^"]*">gate\.two<\/span>/);
     expect(html).toContain("job.tile.criteria");
     expect(html).toContain("2/2");
     expect(html).toContain("job.tile.checks");
@@ -138,7 +146,8 @@ describe("the job in the thread (D-535)", () => {
   it("D-740: a clean seal (only surviving mutants) says passed with a note, lists the lines no test checks, and merges on one tap", async () => {
     const clean = job({ status: "sealed", current: null, seal: { hash: `sha256:${"a".repeat(64)}`, verdict: "UNKNOWN", result_ref: "b".repeat(40), checked: ["AC-1"], unchecked: [], policy: "clean", untested: [{ path: "src/giftcards/cards.ts", line: 3, from: "0", to: "1" }], factor: false } });
     const html = await render({ job: clean });
-    expect(html).toContain("job.head.noted(1)");
+    // one changed line in the singular (critic, night before NETIT)
+    expect(html).toContain("job.head.notedOne(1)");
     expect(html).toContain("job.untested.title");
     expect(html).toContain("src/giftcards/cards.ts:3");
     expect(html).toContain("0 → 1");

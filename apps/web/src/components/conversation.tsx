@@ -19,6 +19,8 @@ import { postJson } from "../lib/client/api";
 import { Markdown } from "./markdown";
 import { btn, input } from "./ui";
 import { useNeedsCode } from "./second-factor";
+import { usePresenting } from "../lib/client/presenting";
+import { oracleRed, shortCriterion } from "../lib/presenting";
 
 // D-531 (E10a phase 1): the conversation of "Ask first" in the task box. The turns come from the server's feed (SSE) while
 // the worker answers; the model can ask, look in memory and propose a brief — the work starts only from "Start work".
@@ -92,11 +94,11 @@ type SpecTurn = Extract<ChatTurn, { kind: "spec" }>;
 function ToolLine({ turn, t }: { turn: ToolTurn; t: T }) {
   // D-710: the model's own malformed call goes back to the model (D-590), which fixes it; the person sees a quiet line,
   // not the validator's words ("Too big: expected string to have <=40 characters")
-  if (!turn.ok && turn.target === "call") return <p className="text-xs text-faint">{t("chat.tool.selfFixed")}</p>;
+  if (!turn.ok && turn.target === "call") return <p className="text-xs text-faint presenting:hidden">{t("chat.tool.selfFixed")}</p>;
   return (
     <p className="text-xs text-mute">
       {t(`chat.tool.${turn.tool}` as Key, { target: turn.target })}
-      {turn.ok ? <span className="ml-2 font-mono">{turn.note}</span> : <span className="ml-2 text-warn">{t("chat.tool.refused", { note: turn.note })}</span>}
+      {turn.ok ? <span className="ml-2 font-mono presenting:hidden">{turn.note}</span> : <span className="ml-2 text-warn">{t("chat.tool.refused", { note: turn.note })}</span>}
     </p>
   );
 }
@@ -124,11 +126,40 @@ function Criterion({ c, warn, t }: { c: SpecTurn["spec"]["criteria"][number]; wa
   );
 }
 
+/** D-847: while Harnova is shown to a room, the criteria are short lines in large type ("When … → …"); the full text is
+ * one click away ("Show all") */
+const SHORT_SHOWN = 4;
+function ShortCriteria({ criteria, t, onAll }: { criteria: SpecTurn["spec"]["criteria"]; t: T; onAll: () => void }) {
+  const more = criteria.length - SHORT_SHOWN;
+  return (
+    <>
+      <ol className="mt-2 divide-y divide-line rounded-[10px] border border-line">
+        {criteria.slice(0, SHORT_SHOWN).map((c) => {
+          const x = shortCriterion(c);
+          return (
+            <li key={c.id} className="flex gap-3 px-4 py-3 text-lg leading-snug">
+              <span className="mt-1 shrink-0 self-start rounded-[4px] bg-raised px-1.5 font-mono text-xs text-mute">{c.id}</span>
+              <span className="min-w-0 flex-1"><span className="font-semibold text-accent-text">{t("presenting.spec.when")}</span> {x.when} <span aria-hidden="true" className="text-accent-text">→</span> {x.shall}</span>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="mt-2 flex flex-wrap items-center gap-3 text-base">
+        {more > 0 && <span className="text-mute">{t("presenting.spec.more", { n: more })}</span>}
+        <button type="button" onClick={onAll} className="text-accent-text underline-offset-4 hover:underline">{t("presenting.spec.showAll")}</button>
+      </p>
+    </>
+  );
+}
+
 function SpecCard({ turn, t, a }: { turn: SpecTurn; t: T; a: SpecActions }) {
   const s = turn.spec;
   const approved = a.row.approved_spec_hash === turn.hash;
   const current = a.row.spec_hash === turn.hash;
   const lists: [string, string[]][] = [[t("chat.spec.unchanged"), s.unchanged], [t("chat.spec.outOfScope"), s.out_of_scope]];
+  const presenting = usePresenting();
+  const [all, setAll] = useState(false);
+  const short = presenting && !all;
   return (
     <section aria-label={t("chat.spec")} data-stage="spec" className="rounded-[12px] border border-line bg-panel px-5 py-4 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.15)]">
       <p className="flex flex-wrap items-center gap-2 text-xs font-medium text-mute">
@@ -136,10 +167,12 @@ function SpecCard({ turn, t, a }: { turn: SpecTurn; t: T; a: SpecActions }) {
         {/* D-714: the spec waiting for its person is gate 1 of 2 */}
         {turn.ready && !approved && current && a.canApprove && <GateChip label={t("gate.one")} />}
       </p>
-      <p className="mt-1 text-base font-semibold leading-snug">{cleanTitle(s.goal)}</p>
-      {s.product.trim() !== "" && <p className="mt-1 whitespace-pre-wrap">{s.product}</p>}
+      <p className="mt-1 text-base font-semibold leading-snug presenting:text-2xl">{cleanTitle(s.goal)}</p>
+      {s.product.trim() !== "" && !short && <p className="mt-1 whitespace-pre-wrap">{s.product}</p>}
       {/* D-614: the criteria as rows with their id; past four they fold, so a long spec stays readable */}
-      <p className="mt-4 text-xs font-medium text-mute">{t("chat.spec.criteria")} · {s.criteria.length}</p>
+      <p className="mt-4 text-xs font-medium text-mute presenting:text-sm">{t("chat.spec.criteria")} · {s.criteria.length}</p>
+      {short ? <ShortCriteria criteria={s.criteria} t={t} onAll={() => setAll(true)} /> : <>
+      {presenting && <button type="button" onClick={() => setAll(false)} className="mt-1 text-base text-accent-text underline-offset-4 hover:underline">{t("presenting.spec.showLess")}</button>}
       <ol className="mt-2 divide-y divide-line rounded-[10px] border border-line">
         {s.criteria.slice(0, SPEC_SHOWN).map((c) => <Criterion key={c.id} c={c} warn={turn.untestable.includes(c.id)} t={t} />)}
       </ol>
@@ -151,14 +184,15 @@ function SpecCard({ turn, t, a }: { turn: SpecTurn; t: T; a: SpecActions }) {
           </ol>
         </details>
       )}
-      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+      </>}
+      {!short && <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         {lists.filter(([, xs]) => xs.length > 0).map(([k, xs]) => (
           <div key={k} className="contents">
             <dt className="text-mute">{k}</dt>
             <dd>{xs.join(" · ")}</dd>
           </div>
         ))}
-      </dl>
+      </dl>}
       {!turn.ready && (
         <div className="mt-2 text-xs text-warn">
           <p>{t("chat.spec.notReady")}</p>
@@ -185,8 +219,47 @@ function GateChip({ label }: { label: string }) {
 
 export interface OracleActions { canApprove: boolean; busy: boolean; onBuild: (note?: string) => void; /** D-731: overAdvice — approving over the second reader's concerns */ onApprove: (hash: string, overAdvice?: boolean) => void; jobParked?: boolean; /** D-710: the job is sealed, approved or merged */ jobDecided?: boolean }
 
-function OracleCard({ oracle, criteria, t, a }: { oracle: OracleView | null; criteria: readonly { id: string; text: string }[]; t: T; a: OracleActions }) {
+/** D-848: the exam while Harnova is shown to a room — each criterion red on the old code as a large point with a red dot
+ * per hidden test (core/oracle.ts: a red criterion's tests all failed there), and the count; only the oracle's own data */
+function OracleRed({ oracle, short, t }: { oracle: OracleView; short: readonly { id: string; text: string }[]; t: T }) {
+  const r = oracleRed(oracle.red_on_base, oracle.titles, short);
+  if (!r) return null;
+  return (
+    <div data-stage="oracle-red" className="mt-3 rounded-[12px] border border-bad/40 bg-bad-soft/40 px-4 py-3">
+      <p className="text-lg font-semibold text-bad">{t("presenting.oracle.title")}</p>
+      <p className="mt-0.5 text-base text-ink">{t("presenting.oracle.count", { n: r.red.length, of: r.of })}{r.tests > 0 ? ` · ${t("presenting.oracle.tests", { n: r.tests })}` : ""}</p>
+      <ul className="mt-3 space-y-2.5">
+        {r.red.map((x) => (
+          <li key={x.id} className="flex items-start gap-3 text-lg leading-snug">
+            <span className="mt-1 shrink-0 self-start rounded-[4px] bg-raised px-1.5 font-mono text-xs text-mute">{x.id}</span>
+            <span className="min-w-0 flex-1">
+              {x.text ?? ""}
+              <span className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-bad">
+                {Array.from({ length: Math.max(1, x.tests) }, (_, k) => <span key={k} aria-hidden="true" className="inline-block size-3 rounded-full bg-bad" />)}
+                <span className="ml-1">{t("presenting.oracle.point")}</span>
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-lg">{t("presenting.oracle.why")}</p>
+    </div>
+  );
+}
+
+/** D-731 / D-848: the second reader gave no answer — honest, calm (a note, not an error), and what it means */
+function ReviewOff({ t }: { t: T }) {
+  return (
+    <div role="note" className="mt-3 flex items-start gap-3 rounded-[10px] border border-line bg-raised/60 px-4 py-3">
+      <span aria-hidden="true" className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border border-line-strong font-serif text-xs italic text-mute">i</span>
+      <p className="text-base text-mute"><span className="font-medium text-ink">{t("presenting.review.title")}.</span> {t("presenting.review.off")}</p>
+    </div>
+  );
+}
+
+function OracleCard({ oracle, criteria, short, t, a }: { oracle: OracleView | null; criteria: readonly { id: string; text: string }[]; /** D-848: the criteria as short lines */ short: readonly { id: string; text: string }[]; t: T; a: OracleActions }) {
   const s = oracle?.status ?? null;
+  const presenting = usePresenting();
   // D-572: after a parked job a person may build an approved oracle again; D-730: also a ready one whose titles look wrong
   const canBuild = a.canApprove && (s === null || s === "not_ready" || s === "failed" || s === "ready" || (s === "approved" && a.jobParked === true));
   // D-593: building again, the person may say what the last oracle got wrong (it reaches the oracle agent as their words)
@@ -228,12 +301,14 @@ function OracleCard({ oracle, criteria, t, a }: { oracle: OracleView | null; cri
       )}
       {s === "ready" && oracle && <p className="mt-1">{t("chat.oracle.ready", { tests: String(oracle.tests) })}</p>}
       {s === "approved" && <p className="mt-1 font-medium text-ok">{t("chat.oracle.approved")}</p>}
-      {oracle && oracle.red_on_base.length > 0 && (s === "ready" || s === "approved" || s === "not_ready") && <OracleGrid cells={oracle.red_on_base} t={t} />}
-      {oracle && (s === "ready" || s === "approved") && <OracleTitles titles={oracle.titles} criteria={criteria} t={t} />}
+      {presenting && oracle && (s === "ready" || s === "approved") && <OracleRed oracle={oracle} short={short} t={t} />}
+      {!presenting && oracle && oracle.red_on_base.length > 0 && (s === "ready" || s === "approved" || s === "not_ready") && <OracleGrid cells={oracle.red_on_base} t={t} />}
+      {presenting && oracle && s === "not_ready" && oracle.red_on_base.length > 0 && <OracleGrid cells={oracle.red_on_base} t={t} />}
+      {!presenting && oracle && (s === "ready" || s === "approved") && <OracleTitles titles={oracle.titles} criteria={criteria} t={t} />}
       {oracle && s === "ready" && oracle.unreadable.length > 0 && <p className="mt-2 text-xs text-warn">{t("chat.oracle.unreadable", { id: oracle.unreadable.join(", ") })}</p>}
       {s === "ready" && (oracle?.review === "queued" || oracle?.review === "running") && <p className="mt-2 text-xs text-faint">{t("chat.oracle.reviewing")}</p>}
       {s === "ready" && oracle?.review === "done" && !held && <p className="mt-2 text-xs text-mute">{t("chat.oracle.reviewClean")}</p>}
-      {s === "ready" && oracle?.review === "unavailable" && <p className="mt-2 text-xs text-faint">{t("chat.oracle.reviewOff")}</p>}
+      {s === "ready" && oracle?.review === "unavailable" && (presenting ? <ReviewOff t={t} /> : <p className="mt-2 text-xs text-faint">{t("chat.oracle.reviewOff")}</p>)}
       {held && (
         <div role="note" className="mt-3 rounded-[8px] border border-warn bg-warn-soft px-3 py-2 text-xs text-warn">
           <p className="font-medium">{t("chat.oracle.advice")}</p>
@@ -246,7 +321,8 @@ function OracleCard({ oracle, criteria, t, a }: { oracle: OracleView | null; cri
         </div>
       )}
       {(canBuild || (s === "ready" && a.canApprove)) && (
-        <div className="mt-2 flex flex-wrap items-center gap-3">
+        // D-848: a parked job's "build the oracle again" is the person's business, not the room's
+        <div className={`mt-2 flex flex-wrap items-center gap-3 ${s === "ready" ? "" : "presenting:hidden"}`}>
           {canBuild && s !== "ready" && <p className="min-w-0 flex-1 text-xs text-mute">{t(s === "approved" ? "chat.oracle.parked" : "chat.oracle.needed")}</p>}
           {s === "ready" ? (
             <details className="w-full text-xs text-mute">
@@ -403,7 +479,7 @@ function Runner({ agent, model, t }: { agent: string; model: string | null; t: T
   return (
     <p className="mt-2 flex flex-wrap items-center justify-center gap-x-2 text-xs text-mute">
       <span className="text-ink">{name.label}</span>
-      {model && <span className="font-mono">{model}</span>}
+      {model && <span className="font-mono presenting:hidden">{model}</span>}
       {name.limitedUntil && <span className="rounded-md bg-warn-soft px-1.5 py-0.5 text-warn">{t("agent.limited", { when: whenShort(name.limitedUntil, t.lang) })}</span>}
     </p>
   );
@@ -435,6 +511,15 @@ function LiveAnswer({ live, t }: { live: ChatLive; t: T }) {
   );
 }
 
+/** D-848: the approved spec's criteria as short lines ("When … → …") for the exam a room sees */
+function shortApproved(chat: Chat, t: T): { id: string; text: string }[] {
+  const turn = chat.turns.find((x): x is Extract<ChatTurn, { kind: "spec" }> => x.kind === "spec" && x.hash === chat.row.approved_spec_hash);
+  return (turn?.spec.criteria ?? []).map((c) => {
+    const x = shortCriterion(c);
+    return { id: c.id, text: `${t("presenting.spec.when")} ${x.when} → ${x.shall}` };
+  });
+}
+
 /** D-730: the approved spec's criteria in words, shown next to the titles of their hidden tests */
 function approvedCriteria(chat: Chat): { id: string; text: string }[] {
   const turn = chat.turns.find((x): x is Extract<ChatTurn, { kind: "spec" }> => x.kind === "spec" && x.hash === chat.row.approved_spec_hash);
@@ -464,7 +549,7 @@ export function ChatThread({ chat, onRetry, onNew, busy, canApprove = false, onA
       {/* D-819: the stage outlines the start of the interview */}
       <div data-stage="interview" className="space-y-4">{chat.turns.slice(0, 2).map((x) => <Turn key={x.seq} turn={x} t={t} a={{ row: chat.row, canApprove, busy, onApprove }} />)}</div>
       {chat.turns.slice(2).map((x) => <Turn key={x.seq} turn={x} t={t} a={{ row: chat.row, canApprove, busy, onApprove }} />)}
-      {chat.row.approved_spec_hash !== null && chat.oracleRequired && <OracleCard oracle={chat.oracle ?? null} criteria={approvedCriteria(chat)} t={t} a={{ canApprove, busy, onBuild: onBuildOracle, onApprove: onApproveOracle, jobParked: chat.job?.status === "parked", jobDecided: chat.job !== undefined && chat.job !== null && ["sealed", "approved", "delivered"].includes(chat.job.status) }} />}
+      {chat.row.approved_spec_hash !== null && chat.oracleRequired && <OracleCard oracle={chat.oracle ?? null} criteria={approvedCriteria(chat)} short={shortApproved(chat, t)} t={t} a={{ canApprove, busy, onBuild: onBuildOracle, onApprove: onApproveOracle, jobParked: chat.job?.status === "parked", jobDecided: chat.job !== undefined && chat.job !== null && ["sealed", "approved", "delivered"].includes(chat.job.status) }} />}
       {chat.job && <JobCard job={chat.job} t={t} conversation={chat.row.id} a={{ canApprove, busy, onApprove: onApproveJob, brought, localApproval, ...(onBring ? { onBring } : {}), ...(onRecheckJob ? { onRecheck: onRecheckJob } : {}) }} />}
       {isAnswering(chat.row.status) && (
         // D-820: the stage outlines the model thinking live
