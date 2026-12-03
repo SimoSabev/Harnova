@@ -71,12 +71,12 @@ export function JobCard({ job, t, a, conversation }: { job: JobView; t: T; a: Jo
         </dl>
       )}
       {job.question && (
-        <div role="alert" className="mt-3 rounded-lg bg-warn-soft px-3 py-2 text-warn">
+        <div role="alert" data-stage="job-question" className="mt-3 rounded-lg bg-warn-soft px-3 py-2 text-warn">
           <p className="text-xs font-medium">{t("chat.job.question")}</p>
           <JobQuestion q={job.question} t={t} />
         </div>
       )}
-      {!decided && job.status !== "planning" && <Units job={job} t={t} />}
+      {!decided && job.status !== "planning" && <Units job={job} t={t} stage />}
       {decided && sum && sum.decide.length > 0 && (
         <div className="mt-3">
           <p className="text-xs font-medium text-warn">{t(a.canApprove ? "job.decide.title" : "job.decide.titleViewer")}</p>
@@ -136,13 +136,16 @@ const CHECK_MARK = { pass: "sig-tick bg-ok", fail: "sig-cross bg-bad", unknown: 
 // D-848 (critic): two checks read alike in a room; their plain names say whose tests catch the broken code
 const PLAIN: Record<string, Key> = { "D11.mutation": "presenting.gate.mutation", "D11.oracle": "presenting.gate.oracle" };
 function OpenChecks({ job, t }: { job: JobView; t: T }) {
+  // D-868: the one check the stage outlines when it says why a task was caught — the one that failed, else the first
+  // unclear one (the same row lib/stage-tour.ts verdictFacts takes its words from)
+  const bad = (job.gates.find((g) => g.status === "fail") ?? job.gates.find((g) => g.status === "unknown"))?.id ?? null;
   return (
     <section aria-label={t("presenting.checks.title")} data-stage="checks" className="mt-4 rounded-[12px] border border-line bg-canvas px-4 py-3">
       <p className="text-lg font-semibold">{t("presenting.checks.title")}</p>
       <p className="text-sm text-mute">{t("presenting.checks.hint")}</p>
       <ul className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 lg:grid-cols-2">
         {job.gates.map((g) => (
-          <li key={g.id} className="flex items-center gap-3 text-base">
+          <li key={g.id} data-stage={g.id === bad ? "check-bad" : undefined} className="flex items-center gap-3 text-base">
             <span aria-hidden="true" className={`inline-block size-3.5 shrink-0 ${CHECK_MARK[g.status]}`} />
             <span className="min-w-0 flex-1">{t((PLAIN[g.id] ?? `job.gate.${g.id}`) as Key)}</span>
             <span className={`shrink-0 font-medium ${CHECK_TONE[g.status]}`}>{t(`job.gateStatus.${g.status === "n/a" ? "na" : g.status}` as Key)}</span>
@@ -182,10 +185,11 @@ function Tile({ label, value, good }: { label: string; value: string; good: bool
 }
 
 /** the plan's units, one line each, each with a link to its own task (D-710: every unit, not only the current one) */
-function Units({ job, t }: { job: JobView; t: T }) {
+/** stage: the list the stage outlines as what the agent itself reported (D-868; not the copy inside Details) */
+function Units({ job, t, stage }: { job: JobView; t: T; stage?: boolean }) {
   if (job.units.length === 0) return null;
   return (
-    <ol className="mt-3 space-y-1">
+    <ol data-stage={stage ? "units" : undefined} className="mt-3 space-y-1">
       {job.units.map((u: JobUnitView) => {
         const st = unitStatus(u.status);
         return (

@@ -1,6 +1,7 @@
 import type { StageProofFacts, StageProofKind, VerdictResult } from "@mandat/contract";
 import type { Key } from "../i18n/t";
 import type { GateId, GateRow } from "./job-strategy";
+import { gateTally } from "./seal-view";
 
 // D-836 (night plan, Simo 3.12.2026: "the hall must understand how the check works and why the verdict can be trusted"):
 // the stage's "Proof" view, pure. On the left, what the agent says — its units and their status ("passed"); on the right,
@@ -25,6 +26,8 @@ export interface ProofView {
   at: string | null;
   /** D-844: a clean UNKNOWN seal — the screen's "Passed, with a note" */
   noted: boolean;
+  /** D-868: the task's own "Checks" tile (lib/seal-view.ts gateTally): those that passed, of all that apply */
+  checks: { pass: number; of: number };
 }
 export interface ProofJob { units: readonly { id: string; title: string; status: string }[]; gates: readonly GateRow[]; seal: { verdict: VerdictResult; policy?: string | null } | null }
 export interface ProofTask { last_result: VerdictResult | null; reasons: readonly string[]; decided_at: string | null }
@@ -53,7 +56,7 @@ export function proofView(kind: StageProofKind, job: ProofJob | null, task: Proo
     rows.push({ id: g.id, status: g.status, why: g.status === "pass" ? null : whyKey(g.id, reasons) });
   }
   const units = job.units.map((u) => ({ id: u.id, title: u.title, status: u.status }));
-  return { kind, verdict, units, unitsPassed: units.filter((u) => u.status === "passed").length, rows, reasons, at: task?.decided_at ?? null, noted: job.seal?.verdict === "UNKNOWN" && job.seal.policy === "clean" };
+  return { kind, verdict, units, unitsPassed: units.filter((u) => u.status === "passed").length, rows, reasons, at: task?.decided_at ?? null, noted: job.seal?.verdict === "UNKNOWN" && job.seal.policy === "clean", checks: gateTally(job.gates) };
 }
 
 /** what Nova's lines need (contract proofLines) */

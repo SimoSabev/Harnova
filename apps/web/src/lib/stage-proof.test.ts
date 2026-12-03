@@ -25,6 +25,8 @@ describe("the Proof view (D-836)", () => {
     expect(v.rows.find((r) => r.id === "D11.mutation")).toEqual({ id: "D11.mutation", status: "unknown", why: "stage.proof.why.D11.survived" });
     expect(v.rows.filter((r) => r.status === "pass").every((r) => r.why === null)).toBe(true);
     expect(v.verdict).toBe("FAILED");
+    // D-868: the numbers of the task's own "Checks" tile — seven passed of the ten that apply (one has not run yet)
+    expect(v.checks).toEqual({ pass: 7, of: 10 });
     expect(v.at).toBe("2026-11-28T15:46:18.405Z");
     expect(proofFacts(v)).toEqual({ kind: "caught", verdict: "FAILED", units: { passed: 6, total: 6 }, gates: { ran: 9, passed: 7 }, reasons: task.reasons, at: new Date("2026-11-28T15:46:18.405Z") });
   });
