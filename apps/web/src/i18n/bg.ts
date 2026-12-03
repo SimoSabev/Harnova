@@ -2421,7 +2421,6 @@ export const bg: Record<Key, string> = {
   "projects.newTask": "Нова задача тук",
   "projects.tasks": "Задачи и присъди",
   "projects.tasksLead": "Какво чака теб, какво работи и какво е готово в този проект, най-новото първо.",
-  "projects.moreDone": "и още {n} готови",
   "projects.memory": "Какво помни Harnova",
   "projects.memoryLead": "Бележки за проекта, които всеки агент чете, преди да започне.",
   "projects.memoryNone": "Още нищо не е запомнено за този проект.",

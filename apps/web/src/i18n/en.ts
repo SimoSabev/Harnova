@@ -2445,7 +2445,6 @@ export const en = {
   "projects.newTask": "New task here",
   "projects.tasks": "Tasks and verdicts",
   "projects.tasksLead": "What waits for you, what runs and what is done in this project, newest first.",
-  "projects.moreDone": "and {n} more done",
   "projects.memory": "What Harnova remembers",
   "projects.memoryLead": "Notes about this project that every agent reads before it starts.",
   "projects.memoryNone": "Nothing remembered about this project yet.",
