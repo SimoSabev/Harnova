@@ -8,20 +8,21 @@ import { EMAIL, login } from "./fixtures";
 // same methods); the real one, with the native dialog and the checks in main, is in apps/desktop (unit + smoke).
 // In a browser (no bridge) none of it shows.
 type FakeGrant = { path: string; scopes: string[]; granted_at: string };
-async function fakeBridge(page: Page, initial: FakeGrant[] = []): Promise<void> {
-  await page.addInitScript(({ start, methods }: { start: FakeGrant[]; methods: string[] }) => {
+/** `promptAfterMs`: how long after terminalOpen the shell's first output comes (a real shell's comes well after the answer). */
+async function fakeBridge(page: Page, initial: FakeGrant[] = [], promptAfterMs = 0): Promise<void> {
+  await page.addInitScript(({ start, methods, promptAfterMs }: { start: FakeGrant[]; methods: string[]; promptAfterMs: number }) => {
     const w = window as unknown as Record<string, unknown>;
     const calls: { m: string; p: unknown }[] = [];
     let grants: FakeGrant[] = start;
     const ok = (value: unknown) => Promise.resolve({ ok: true, value });
     // E9g A4: the host terminal — main would run the shell; here it echoes and reports each typed line
     const listeners: ((c: unknown) => void)[] = [];
-    const emit = (c: unknown) => setTimeout(() => listeners.forEach((l) => l(c)), 0);
+    const emit = (c: unknown, ms = 0) => setTimeout(() => listeners.forEach((l) => l(c)), ms);
     let typed = "";
     const api: Record<string, unknown> = {
       version: 1,
       onCommand: (cb: (c: unknown) => void) => (listeners.push(cb), () => void listeners.splice(listeners.indexOf(cb), 1)),
-      terminalOpen: (p: unknown) => (calls.push({ m: "terminalOpen", p }), emit({ command: "terminal_output", id: "term_00000000000000aa", data: "fake-shell$ " }), ok({ id: "term_00000000000000aa" })),
+      terminalOpen: (p: unknown) => (calls.push({ m: "terminalOpen", p }), emit({ command: "terminal_output", id: "term_00000000000000aa", data: "fake-shell$ " }, promptAfterMs), ok({ id: "term_00000000000000aa" })),
       terminalWrite: (p: { id: string; data: string }) => {
         calls.push({ m: "terminalWrite", p });
         for (const ch of p.data) {
@@ -65,7 +66,7 @@ async function fakeBridge(page: Page, initial: FakeGrant[] = []): Promise<void> 
     w.harnessDesktop = Object.freeze(api);
     w.__calls = calls;
     w.__missing = methods.filter((m) => typeof api[m] !== "function");
-  }, { start: initial, methods: [...DESKTOP_METHOD_NAMES] });
+  }, { start: initial, methods: [...DESKTOP_METHOD_NAMES], promptAfterMs });
 }
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { __calls: { m: string; p: unknown }[] }).__calls);
 
@@ -144,6 +145,27 @@ test("desktop: host terminal on a task — not the sandbox, terminal scope only,
   await page.getByRole("button", { name: "Close terminal" }).click();
   await expect(region).toHaveCount(0);
   expect((await calls(page)).filter((c) => c.m === "terminalClose")).toEqual([{ m: "terminalClose", p: { id: "term_00000000000000aa" } }]);
+});
+
+// D-884: xterm draws nothing while the terminal is entirely outside the visible area, so a panel that opened below the
+// fold stayed blank although the keyboard was already in it. Here the button sits on the last visible line, the panel
+// opens under it, and the shell's first output comes 300 ms later, when xterm already knows it is not seen.
+test("desktop: a host terminal opened below the fold comes into view and shows the shell's first output", async ({ page }) => {
+  await fakeBridge(page, [{ path: "/Users/simo/code/shop", scopes: ["read", "terminal"], granted_at: "2026-10-24T02:00:00.000Z" }], 300);
+  await login(page, EMAIL.owner);
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.goto("/tasks/t_seed_bugfix");
+  const button = page.getByRole("button", { name: "Open terminal" });
+  await button.evaluate((el) => {
+    let box: Element | null = el.parentElement;
+    while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+    if (!box) throw new Error("the task page does not scroll");
+    box.scrollTop += el.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom + 4;
+  });
+  await button.click();
+  const region = page.getByRole("region", { name: "Host terminal in /Users/simo/code/shop" });
+  await expect.soft(region).toBeInViewport({ ratio: 1 });
+  await expect(region).toContainText("fake-shell$");
 });
 
 // AC-12.3 for the new screens: axe 0 serious/critical with the bridge present, both themes

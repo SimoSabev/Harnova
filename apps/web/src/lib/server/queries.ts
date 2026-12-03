@@ -108,6 +108,13 @@ export async function board(db: Db, uid: string, org: string, o: { since?: strin
   });
 }
 
+/** D-883: every task of the list's source, newest first (the board pages them: 20 per column, closed ones for 7 days) —
+ * for the task list's search and a project's page. The same 2000 newest the board reads. */
+export async function allTasks(db: Db, uid: string, org: string): Promise<TaskRow[]> {
+  const known = new Set<number>(COLUMNS.map((c) => c.n));
+  return asUser(db, uid, async (sql) => (await tasks(sql, org, "order by t.updated_at desc, t.id desc limit 2000")).filter((r) => known.has(r.col)));
+}
+
 export interface Evidence { detector: string; status: string; summary: string; data: Record<string, unknown>; signature: string | null }
 export interface TaskDetail {
   task: TaskRow; role: Role; evidence: Evidence[]; ladder: { level: number; s_up: number; pinned: boolean } | null;

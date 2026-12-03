@@ -17,6 +17,7 @@ const cssVar = (name: string): string => getComputedStyle(document.documentEleme
 export function HostTerminal({ bridge, taskId, folder, onClose }: { bridge: DesktopClient; taskId: string; folder: string; onClose: () => void }) {
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [exited, setExited] = useState<number | null | undefined>(undefined);
 
@@ -37,6 +38,9 @@ export function HostTerminal({ bridge, taskId, folder, onClose }: { bridge: Desk
         theme: { background: cssVar("--canvas"), foreground: cssVar("--ink"), cursor: cssVar("--accent"), selectionBackground: cssVar("--accent-soft") },
       });
       term.open(box.current);
+      // D-884: xterm draws nothing while it is entirely outside the visible area, and the panel takes the keyboard. One
+      // that opened below the fold stayed blank until scrolled to; so it comes into view, now that it has its height.
+      void panel.current?.scrollIntoView({ block: "nearest" });
       offs.push(
         bridge.onCommand((cmd) => {
           const e = terminalEvent(cmd, id);
@@ -69,7 +73,7 @@ export function HostTerminal({ bridge, taskId, folder, onClose }: { bridge: Desk
   }, [bridge, taskId, folder]);
 
   return (
-    <section aria-labelledby="host-term-h" className="mt-3 rounded-lg border border-warn bg-warn-soft p-3">
+    <section ref={panel} aria-labelledby="host-term-h" className="mt-3 rounded-lg border border-warn bg-warn-soft p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 id="host-term-h" className="font-display text-sm font-semibold">{t("terminal.title")}</h4>
         <button type="button" className={btn.secondary} onClick={onClose}>{t("terminal.close")}</button>

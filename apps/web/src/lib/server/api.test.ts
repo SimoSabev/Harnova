@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { deleteMemoryRoute, getBoard, getInbox, getMemory, getMemoryHistory, getTask, patchMemoryRoute, postApprove, postFailureLabel, postMemory, postMemoryConsolidate, postRetry, postStop, postTask } from "./api";
+import { deleteMemoryRoute, getBoard, getInbox, getTaskList, getMemory, getMemoryHistory, getTask, patchMemoryRoute, postApprove, postFailureLabel, postMemory, postMemoryConsolidate, postRetry, postStop, postTask } from "./api";
 import type { ApiDeps } from "./api";
 import { RateLimiter } from "./guard";
 import { U, changesetOf, webDb } from "./web-db.test-helper";
@@ -81,5 +81,43 @@ describe("API на паметта (D-400)", () => {
     expect(o.items.find((m) => m.id === id)?.pinned).toBe(true);
     expect((await deleteMemoryRoute(post(`/api/memory/${id}`, {}), deps, id)).status).toBe(200);
     who = U.approver;
+  });
+});
+
+// D-883: the task list's search asks the server, so it reaches tasks past the everyday list's 100 rows
+describe("GET /api/tasks/list (D-883)", () => {
+  const list = async (q: string, h: Record<string, string> = {}) => {
+    const r = await getTaskList(new Request(`http://localhost:3000/api/tasks/list${q}`, { headers: { host: "localhost:3000", ...h } }), deps);
+    return { status: r.status, body: (await r.json()) as { tasks?: { id: string; text: string; label: string; project: string | null }[]; found?: number; error?: string } };
+  };
+  it("not signed in → 401; a filter that is not one → 400", async () => {
+    who = null;
+    expect((await list("?q=x")).status).toBe(401);
+    who = U.viewer;
+    expect((await list("")).status).toBe(400);
+    expect((await list("?q=%20%20")).status).toBe(400);
+    expect((await list("?project=nope")).status).toBe(400);
+    expect((await list(`?q=${"a".repeat(201)}`)).status).toBe(400);
+    who = U.approver;
+  });
+  it("the rows whose title has every word, from the whole list, in the person's language", async () => {
+    who = U.viewer;
+    await db.query("insert into public.tasks (id, org_id, repo_id, type, agent, text, state, last_result, outcome_decided, updated_at) select 't_api_old', org_id, repo_id, 'bugfix', 'claude', 'An old loaf from the summer', 'CLOSED', 'VERIFIED', true, now() - interval '60 days' from public.tasks where id = 't_seed_css'");
+    const r = await list("?q=summer%20LOAF");
+    expect(r.status).toBe(200);
+    expect(r.body.tasks?.map((x) => x.id)).toEqual(["t_api_old"]);
+    expect(r.body.found).toBe(1);
+    expect((await list("?q=no-such-task-anywhere")).body).toEqual({ tasks: [], found: 0 });
+    const bg = await list("?q=summer", { cookie: "lang=bg" });
+    expect(bg.body.tasks?.[0]?.label).not.toBe(r.body.tasks?.[0]?.label);
+    who = U.approver;
+  });
+  it("a project leaves only its tasks", async () => {
+    const repo = (await db.query<{ id: string }>("select id::text as id from public.repos limit 1")).rows[0]?.id as string;
+    const mine = await list(`?project=${repo}`);
+    expect(mine.status).toBe(200);
+    expect(mine.body.tasks?.length).toBeGreaterThan(3);
+    expect(mine.body.tasks?.every((x) => x.project === repo)).toBe(true);
+    expect((await list("?project=d0000000-0000-4000-8000-00000000ffff")).body).toEqual({ tasks: [], found: 0 });
   });
 });

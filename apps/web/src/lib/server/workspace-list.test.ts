@@ -5,7 +5,7 @@ import { homeQueue } from "../home";
 import { inbox, taskRow } from "./queries";
 import { jcs, sha256Tag } from "@mandat/contract";
 import { asService } from "./sql";
-import { workspaceList } from "./workspace-list";
+import { projectsWithTasks, workspaceList } from "./workspace-list";
 import { webDb } from "./web-db.test-helper";
 
 // D-624 (Simo 26.11.2026, "изравни ги"): the badge on the rail and the window title said 32 while the list said 9 —
@@ -131,5 +131,37 @@ describe("a conversation past its time or replaced by a newer interview (D-828)"
     expect(q.same.c_wint3).toBeUndefined();
     // D-624: the badge is the list's own count
     expect(q.counts.waiting).toBe(rows.filter((r) => r.tone === "amber" || r.tone === "red").length);
+  });
+});
+
+// D-883 (Simo 3.12.2026: "yes, lift it"): the list of every page stays the newest 100 rows
+// (20 per board column, closed ones of the last week) — Home, the badge and the dock count it (D-624). The search and a
+// project's page ask for the whole list: every task, however old.
+describe("the whole list for the search (D-883)", () => {
+  it("the everyday list is cut; the whole one has every task, the old closed ones too", async () => {
+    await asService(db, async (sql) => {
+      await sql.query("insert into public.repos (id, org_id, provider, full_name, remote_url, default_branch) values ('d0000000-0000-4000-8000-0000000000b9', $1::uuid, 'local', 'local/bakery', 'file:///tmp/bakery.git', 'main')", [DEMO_ORG_ID]);
+      await sql.query(`insert into public.tasks (id, org_id, repo_id, type, agent, text, state, last_result, outcome_decided, updated_at)
+        select 't_wall_' || lpad(i::text, 3, '0'), $1::uuid, 'd0000000-0000-4000-8000-0000000000b9'::uuid, 'bugfix', 'claude', 'Bake loaf ' || i, 'CLOSED', 'VERIFIED', true, now() - make_interval(mins => i) from generate_series(1, 130) i`, [DEMO_ORG_ID]);
+      await sql.query("insert into public.tasks (id, org_id, repo_id, type, agent, text, state, last_result, outcome_decided, updated_at) values ('t_wall_old', $1::uuid, $2::uuid, 'bugfix', 'claude', 'The loaf of last month', 'CLOSED', 'VERIFIED', true, now() - interval '30 days')", [DEMO_ORG_ID, DEMO_REPO_ID]);
+    });
+    const en = translator("en");
+    const everyday = await workspaceList(db, DEMO_OWNER_ID, DEMO_ORG_ID, en);
+    expect(everyday.length).toBeLessThanOrEqual(100);
+    expect(everyday.filter((r) => r.id.startsWith("t_wall_")).length).toBeLessThanOrEqual(20);
+    expect(everyday.some((r) => r.id === "t_wall_old")).toBe(false);
+    const whole = await workspaceList(db, DEMO_OWNER_ID, DEMO_ORG_ID, en, new Date(), { all: true });
+    expect(whole.filter((r) => r.id.startsWith("t_wall_")).length).toBe(131);
+    expect(whole.find((r) => r.id === "t_wall_old")).toMatchObject({ tone: "gray", projectName: "mandat-demo/shop" });
+    // newest first, as the everyday list; and it holds everything the everyday one does
+    expect(whole.findIndex((r) => r.id === "t_wall_001")).toBeLessThan(whole.findIndex((r) => r.id === "t_wall_130"));
+    const ids = new Set(whole.map((r) => r.id));
+    expect(everyday.filter((r) => !ids.has(r.id))).toEqual([]);
+    // the everyday list did not change by asking for the whole one
+    expect((await workspaceList(db, DEMO_OWNER_ID, DEMO_ORG_ID, en)).map((r) => r.id)).toEqual(everyday.map((r) => r.id));
+  });
+  it("the projects that have a task, whatever its age", async () => {
+    const ids = await projectsWithTasks(db, DEMO_OWNER_ID, DEMO_ORG_ID);
+    expect([...ids].sort()).toEqual(["d0000000-0000-4000-8000-0000000000b1", "d0000000-0000-4000-8000-0000000000b9"]);
   });
 });
