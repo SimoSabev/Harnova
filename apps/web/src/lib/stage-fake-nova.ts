@@ -1,5 +1,6 @@
-import { NOVA_FIRST_MESSAGE_BG, NOVA_STAGE_FIRST_MESSAGE_BG, STAGE_GO_AHEAD_BG, TOUR_ASK_TASK, TOUR_HEARD_REPLY, TOUR_TEST_ANSWER, TOUR_TEST_TASK, stageLineOf } from "@mandat/contract";
+import { NOVA_FIRST_MESSAGE_BG, STAGE_GO_AHEAD_BG, TOUR_ASK_TASK, TOUR_HEARD_REPLY, TOUR_TEST_ANSWER, TOUR_TEST_TASK, stageLineOf } from "@mandat/contract";
 import type { VoiceMode } from "./stage-say";
+import { TOUR_HELLO } from "./stage-tour";
 
 // D-820: a silent Nova for tests (the e2e and a visual run without ElevenLabs). She makes no sound — there is no other
 // voice (D-817): her line is a caption, and she emits the mode events a real session does, with realistic durations and
@@ -86,7 +87,7 @@ export function fakeNova(h: FakeHooks, o: { scale: number; caption(text: string)
     later(latency + dur + DRY_MS, () => {
       line.end = now();
       setMode("listening");
-      if (text === NOVA_STAGE_FIRST_MESSAGE_BG && !log.muted) {
+      if (text === TOUR_HELLO && !log.muted) {
         later(ANSWER_MS, () => {
           h.onHeard(FAKE_SIMO);
           speak(FAKE_REPLY);
@@ -129,7 +130,9 @@ export function fakeNova(h: FakeHooks, o: { scale: number; caption(text: string)
 /** D-820: what the e2e reads after a run of the fake Nova — her lines and the stage's steps; null otherwise */
 /** D-821: shows — what the show put on the screen (hook, slate, kicker:<word>, cursor, click, zoom, clock), in order */
 /** D-835: wokeAt — the wake; spokenEnd — the end of her last line (the hand-over); byPerson — Simo started the agent */
-export interface StageTestLog { fake: FakeLog; steps: { id: string; path: string; mark: string | null; at: number }[]; approved: number; byPerson: number; done: boolean; shows: string[]; wokeAt: number; spokenEnd: number }
+/** D-868: ms — how long the step took; shows also has budget:<step> (it ran out of its time), skip:<step> (its screen
+ * or module was not there), line:<late|cut|skipped|silent|over> (a line that could not be said in time) and hop:<module> */
+export interface StageTestLog { fake: FakeLog; steps: { id: string; path: string; mark: string | null; at: number; ms?: number }[]; approved: number; byPerson: number; done: boolean; shows: string[]; wokeAt: number; spokenEnd: number }
 export function stageTestLog(): StageTestLog | null {
   if (typeof window === "undefined") return null;
   return (window as unknown as { __harnovaStage?: StageTestLog }).__harnovaStage ?? null;

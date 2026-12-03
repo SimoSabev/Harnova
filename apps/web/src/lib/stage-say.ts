@@ -18,16 +18,17 @@ export const QUIET_MS = 700;
 export const LONG_QUIET_MS = 1500;
 /** D-867 (Simo 3.12.2026, slow internet: she stopped mid-line and the tour went on): a pause this long ends a line she has
  * said too little of — a stall of a slow network is not its end, and the next cue would cut the rest of it off */
-export const STALL_MS = 4000;
+export const STALL_MS = 3000;
 /** no speech this long after the cue: she is not saying it */
-export const START_LIMIT_MS = 8000;
+export const START_LIMIT_MS = 6000;
 /** Bulgarian at her speed (tts.speed 1.1): about three words a second */
 const WORDS_PER_SEC = 3;
 const ENOUGH = 0.7;
 
 const words = (line: string): number => line.split(/\s+/).filter(Boolean).length;
 const expectedMs = (line: string): number => (words(line) / WORDS_PER_SEC) * 1000;
-const hardMs = (line: string): number => Math.max(30_000, expectedMs(line) * 3 + 15_000);
+/** D-868 (Simo 3.12.2026: "it froze"): the longest a line may hold the tour, by its own length — it was 30 s and more */
+export const lineCapMs = (line: string): number => Math.max(8000, Math.round(expectedMs(line) * 2) + 5000);
 
 export function voiceStep(t: VoiceTrack, mode: VoiceMode, at: number): VoiceTrack {
   if (mode === t.mode) return t;
@@ -46,7 +47,7 @@ export const markOf = (t: VoiceTrack, at: number): LineMark => ({ at, starts: t.
 export function lineState(t: VoiceTrack, m: LineMark, line: string, now: number): LineState {
   const elapsed = now - m.at;
   if (t.starts <= m.starts) return elapsed > START_LIMIT_MS ? "silent" : "wait";
-  if (elapsed > hardMs(line)) return "over";
+  if (elapsed > lineCapMs(line)) return "over";
   if (t.mode === "speaking") return "wait";
   const q = quietFor(t, now);
   const spoken = spokenAt(t, now) - m.spoken;

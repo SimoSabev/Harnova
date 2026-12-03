@@ -48,19 +48,13 @@ body[data-stage-on] .nova-dock { z-index: 50; }
 /* any module can come to the middle of the screen (room below the last one); a field she types in shows one ring, ours */
 body[data-stage-on] main:not([class~="lg:h-screen"]) { padding-bottom: 40vh; }
 body[data-stage-on] [data-stage]:focus, body[data-stage-on] [data-stage] :focus { outline: none; box-shadow: none; border-color: transparent; }
-/* D-821: the show — the big word of a beat, the cursor's click, the cards; the camera's glide on <main> */
-@keyframes stage-kick { 0% { opacity: 0; transform: scale(.9); letter-spacing: .32em; } 22% { opacity: 1; transform: scale(1); letter-spacing: .06em; } 70% { opacity: 1; } 100% { opacity: 0; transform: scale(1.06); letter-spacing: .08em; } }
-.stage-kick { animation: stage-kick 1.15s cubic-bezier(.2,.8,.2,1) both; }
+/* D-821 / D-868: the show — the cursor's click; the camera's quick, slight glide on <main> */
 @keyframes stage-ripple { 0% { opacity: .9; transform: scale(.4); } 100% { opacity: 0; transform: scale(1.6); } }
 .stage-ripple { animation: stage-ripple 520ms ease-out both; }
-@keyframes stage-card { 0% { opacity: 0; } 100% { opacity: 1; } }
-.stage-card { animation: stage-card 420ms ease-out both; }
-@keyframes stage-rise { 0% { opacity: 0; transform: translateY(18px); } 100% { opacity: 1; transform: none; } }
-.stage-rise { animation: stage-rise 700ms cubic-bezier(.2,.8,.2,1) both; }
-body[data-stage-on] main { transition: transform 750ms cubic-bezier(.22,.8,.2,1); transform-origin: 0 0; }
-body[data-stage-slate] .nova-dock { opacity: 0; }
-body[data-stage-on] .nova-dock [aria-live="polite"] { font-size: 17px; }
-body[data-stage-on] .nova-dock [aria-live="polite"] { white-space: normal; max-width: 22rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+body[data-stage-on] main { transition: transform 380ms cubic-bezier(.22,.8,.2,1); transform-origin: 0 0; }
+/* D-868: her line is read from the back of a room */
+body[data-stage-on] .nova-dock [aria-live="polite"] { font-size: 21px; line-height: 1.25; }
+body[data-stage-on] .nova-dock [aria-live="polite"] { white-space: normal; max-width: 27rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* D-599: a profile tile that a note just wrote lands with an accent flash */
 @keyframes land { 0% { transform: translateY(6px); opacity: .3; background: var(--accent-soft); } 40% { transform: none; opacity: 1; } }

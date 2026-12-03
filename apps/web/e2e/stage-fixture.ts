@@ -86,9 +86,12 @@ async function finished(x: Ctx, o: { prefix: string; text: string; units: string
   await c.query("update public.oracles set status = 'approved', approved_at = now() where conversation_id = $1", [conv.id]);
   await c.query("insert into public.tasks (id, org_id, repo_id, type, agent, text, state, last_result, kind) values ($1, $2, $3, 'feature', 'claude', $4, 'CLOSED', $5, 'work')", [task, repo.org_id, repo.id, o.text, o.verdict]);
   await c.query(
-    `insert into public.jobs (id, org_id, repo_id, conversation_id, spec_hash, oracle_hash, type, agent, status, final_task_id, seal, seal_hash)
-     values ($1, $2, $3, $4, $5, $6, 'feature', 'claude', $7, $8, $9::jsonb, $10)`,
-    [job, repo.org_id, repo.id, conv.id, conv.hash, conv.oracle, seal ? "sealed" : "parked", task, seal ? JSON.stringify(seal) : null, seal ? hashJcs(seal) : null],
+    `insert into public.jobs (id, org_id, repo_id, conversation_id, spec_hash, oracle_hash, type, agent, status, final_task_id, seal, seal_hash, question)
+     values ($1, $2, $3, $4, $5, $6, 'feature', 'claude', $7, $8, $9::jsonb, $10, $11)`,
+    // D-868: a job the final check stopped is parked with the worker's sentence — the page reads it back as its own
+    // words for the failure (lib/presenting.ts parkedReason), and the stage outlines them (data-stage="job-question")
+    [job, repo.org_id, repo.id, conv.id, conv.hash, conv.oracle, seal ? "sealed" : "parked", task, seal ? JSON.stringify(seal) : null, seal ? hashJcs(seal) : null,
+      seal ? null : `The final check of the whole job did not pass: the result was ${o.verdict} (${o.reasons.join(", ")}).`],
   );
   await c.query("update public.conversations set phase = 'work', job_id = $2 where id = $1", [conv.id, job]);
   for (const [i, title] of o.units.entries()) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LONG_QUIET_MS, STALL_MS, VOICE_IDLE, lineState, markOf, quietFor, voiceStep } from "./stage-say";
+import { LONG_QUIET_MS, STALL_MS, START_LIMIT_MS, VOICE_IDLE, lineCapMs, lineState, markOf, quietFor, voiceStep } from "./stage-say";
 import type { VoiceTrack } from "./stage-say";
 
 // D-820 (Simo 1.12.2026: "she does not finish her sentences"): ElevenLabs says "listening" whenever its playback buffer
@@ -69,8 +69,21 @@ describe("when a line of Nova's is over (D-820)", () => {
   it("a line that never ends is cut loose by the hard limit", () => {
     const mark = markOf(VOICE_IDLE, 0);
     const t = play([[500, "speaking"]]);
-    expect(lineState(t, mark, LINE, 20_000)).toBe("wait");
-    expect(lineState(t, mark, LINE, 60_000)).toBe("over");
+    expect(lineState(t, mark, LINE, 10_000)).toBe("wait");
+    expect(lineState(t, mark, LINE, 15_500)).toBe("over");
+  });
+  it("D-868 (Simo 3.12.2026: \"it froze\"): no line can hold the tour — a short one is over in 8 s at most, a silent cue in 6 s", () => {
+    const SHORT = "Симо, пусни го.";
+    // a line that used to get 30 s (and 20 s more before it) now has a cap by its own length
+    expect(lineCapMs(SHORT)).toBe(8000);
+    expect(lineCapMs(LINE)).toBeLessThanOrEqual(15_000);
+    expect(START_LIMIT_MS).toBeLessThanOrEqual(6000);
+    const mark = markOf(VOICE_IDLE, 0);
+    expect(lineState(VOICE_IDLE, mark, SHORT, START_LIMIT_MS + 1)).toBe("silent");
+    // she started and the "speaking" never ends (a stuck stream)
+    const stuck = play([[500, "speaking"]]);
+    expect(lineState(stuck, mark, SHORT, 7900)).toBe("wait");
+    expect(lineState(stuck, mark, SHORT, 8001)).toBe("over");
   });
   it("quiet: how long she has been silent (0 while she speaks)", () => {
     const t = play([[0, "speaking"], [1000, "listening"]]);

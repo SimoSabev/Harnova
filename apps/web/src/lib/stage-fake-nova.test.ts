@@ -5,7 +5,7 @@ import { FAKE_REPLY, FAKE_SIMO, FAKE_TASK, fakeNova, fakeNovaWanted } from "./st
 // other voice, D-817): she shows her line as a caption and emits the mode events of a real session with realistic
 // durations, a dry buffer in the middle of every line included; she answers the greeting like Simo would, replies by
 // herself, and records every line — and any line a new cue cut off.
-const GREETING = "Здравей, Симо! На демото ли сме? Мой ред ли е вече?";
+const GREETING = "Тук съм, Симо. Мой ред ли е?";
 
 describe("the fake Nova (D-820)", () => {
   beforeEach(() => vi.useFakeTimers());
