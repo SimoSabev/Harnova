@@ -6,6 +6,8 @@ import { statusOf } from "../lib/status";
 import { testsOf } from "../lib/verdict-view";
 import type { TaskRow } from "../lib/server/queries";
 import { StatusBadge } from "./ui";
+import { taskArtifacts } from "../lib/run-artifacts";
+import { RunDots } from "./artifacts";
 import { taskHref } from "../lib/nav";
 import { taskTitle } from "../lib/task-title";
 
@@ -16,7 +18,11 @@ export function BoardCard({ t, tr, name }: { t: TaskRow; tr: T; /** D-785: the a
   const ladder = t.ladder_level !== null && t.ladder_s_up !== null ? ladderHint({ level: t.ladder_level, s_up: t.ladder_s_up, pinned: t.ladder_pinned === true }, tr.lang) : null;
   return (
     <Link href={taskHref(t.id)} className="block rounded-lg border border-line bg-panel p-3 transition hover:border-line-strong">
-      <StatusBadge tone={s.tone} label={s.label} />
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <StatusBadge tone={s.tone} label={s.label} />
+        {/* D-900: the seven steps at a glance */}
+        <RunDots run={taskArtifacts({ task: t, lines: [], evidence: [], now: 0 }, tr)} t={tr} />
+      </div>
       <p className="mt-2 line-clamp-3 text-sm font-medium">{taskTitle(t, tr)}</p>
       <p className="mt-1 text-xs text-mute">{(name ?? ((id: string) => agentLabel(id, tr.lang)))(t.agent)}</p>
       {tests && <p className="mt-1 font-mono text-xs text-mute">{tests}</p>}

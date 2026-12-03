@@ -81,6 +81,19 @@ export function RunFlow({ run, t }: { run: RunArtifacts; t: T }) {
   );
 }
 
+const DOT: Record<VisualStepState, string> = { done: "bg-ok", now: "bg-info motion-safe:animate-pulse", you: "bg-warn", next: "bg-line-strong", fail: "bg-bad", skip: "bg-line" };
+
+/** The seven steps as dots (the board's cards): the label says what is now. */
+export function RunDots({ run, t }: { run: RunArtifacts; t: T }) {
+  const now = run.now ? run.flow.find((s) => s.id === run.now) : undefined;
+  const label = now ? t(now.state === "you" ? "art.you" : "art.now", { step: t(stepKey(now.id)) }) : run.flow.some((s) => s.state === "fail") ? t("art.stopped", { step: t(stepKey(run.flow.find((s) => s.state === "fail")?.id ?? "sandbox")) }) : t("art.finished");
+  return (
+    <span role="img" aria-label={label} title={label} className="inline-flex items-center gap-0.5">
+      {run.flow.map((s) => <span key={s.id} data-dot={s.state} className={`inline-block h-1.5 w-2 rounded-full ${DOT[s.state]}`} />)}
+    </span>
+  );
+}
+
 function Bars({ spec }: { spec: Extract<VisualSpec, { kind: "bars" }> }) {
   const top = Math.max(1, ...spec.bars.map((b) => b.max ?? b.value));
   return (

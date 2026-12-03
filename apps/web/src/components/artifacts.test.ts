@@ -5,7 +5,7 @@ import { VISUAL_FENCE } from "@mandat/contract";
 import type { VisualSpec } from "@mandat/contract";
 import { translator } from "../i18n/t";
 import type { RunArtifacts } from "../lib/run-artifacts";
-import { ArtifactGrid, ModelText, RunFlow, RunNow, VisualCard, svgFrameDoc } from "./artifacts";
+import { ArtifactGrid, ModelText, RunDots, RunFlow, RunNow, VisualCard, svgFrameDoc } from "./artifacts";
 
 const t = translator("en");
 const html = (el: Parameters<typeof renderToStaticMarkup>[0]): string => renderToStaticMarkup(el);
@@ -40,6 +40,12 @@ describe("RunFlow and RunNow (D-900): what is being done now and what comes", ()
     expect(html(createElement(RunNow, { run: done, t }))).toContain("Done: every step is behind it");
     const stopped = { ...run, now: null, next: null, flow: run.flow.map((s) => (s.id === "sandbox" ? { ...s, state: "fail" as const } : s)) };
     expect(html(createElement(RunNow, { run: stopped, t }))).toContain("Stopped at: Sandbox");
+  });
+
+  it("the board's dots: seven, the current one named for a screen reader", () => {
+    const h = html(createElement(RunDots, { run, t }));
+    expect(h.match(/data-dot=/g)?.length).toBe(7);
+    expect(h).toContain("Now: Sandbox");
   });
 
   it("the grid draws every artifact once", () => {
