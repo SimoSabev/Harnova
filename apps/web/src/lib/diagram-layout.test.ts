@@ -48,4 +48,27 @@ describe("layoutDiagram (D-901)", () => {
     const l = layoutDiagram(spec([["a", "b"]], ["a", "b"]));
     expect(l.edges[0]?.d).toMatch(/^M[\d.]+ [\d.]+ C/);
   });
+
+  it("a long chain wraps like a snake, four layers a row, and the turn goes down", () => {
+    const ids = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    const l = layoutDiagram(spec(ids.slice(1).map((id, i) => [ids[i] ?? "", id] as [string, string]), ids));
+    const at = (id: string) => l.nodes.find((n) => n.id === id);
+    expect(at("e")?.y).toBeGreaterThan(at("d")?.y ?? 0);
+    expect(at("e")?.x).toBe(at("d")?.x);
+    expect(at("h")?.x).toBe(at("a")?.x);
+    expect(l.width).toBeLessThan(l.height * 4);
+    // d → e goes from the bottom of d to the top of e
+    const de = l.edges[3];
+    expect(de?.d.startsWith(`M${(at("d")?.x ?? 0) + (at("d")?.w ?? 0) / 2} ${(at("d")?.y ?? 0) + (at("d")?.h ?? 0)}`)).toBe(true);
+  });
+
+  it("wrap sets the row length: the large panel takes two a row, so the boxes are drawn bigger", () => {
+    const ids = ["a", "b", "c", "d", "e", "f"];
+    const l = layoutDiagram({ ...spec(ids.slice(1).map((id, i) => [ids[i] ?? "", id] as [string, string]), ids), wrap: 2 });
+    const at = (id: string) => l.nodes.find((n) => n.id === id);
+    expect(at("c")?.y).toBeGreaterThan(at("b")?.y ?? 0);
+    expect(at("c")?.x).toBe(at("b")?.x);
+    expect(at("e")?.x).toBe(at("a")?.x);
+    expect(l.width).toBeLessThan(l.height);
+  });
 });

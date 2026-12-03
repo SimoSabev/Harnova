@@ -18,7 +18,6 @@ type Html = Extract<VisualSpec, { kind: "html" }>;
 type Frame = NonNullable<Story["frames"][number]["browser"]>;
 
 const FILL: Record<VisualTone, string> = { ok: "var(--ok)", bad: "var(--bad)", warn: "var(--warn)", info: "var(--info)", mute: "var(--line-strong)" };
-export const DYNAMIC = new Set<VisualSpec["kind"]>(["doc", "diagram", "story", "html"]);
 
 const KEYFRAMES = "@keyframes hv-type{from{max-width:0}}@keyframes hv-in{from{opacity:0;transform:translateY(6px)}}@keyframes hv-click{0%{transform:scale(.4);opacity:.8}100%{transform:scale(2.4);opacity:0}}";
 
@@ -64,8 +63,9 @@ function Player({ p, n, label, note, sub, t }: { p: ReturnType<typeof usePlayer>
 
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-export function DiagramView({ spec, t, large = false }: { spec: Diagram; t: T; large?: boolean }) {
-  const L = useMemo(() => layoutDiagram(spec), [spec]);
+export function DiagramView({ spec, large = false }: { spec: Diagram; large?: boolean }) {
+  const t = useT();
+  const L = useMemo(() => layoutDiagram({ ...spec, wrap: large ? 2 : 4 }), [spec, large]);
   const steps = spec.steps ?? [];
   const p = usePlayer(steps.length, 2800);
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -186,7 +186,8 @@ function BrowserMock({ f, large }: { f: Frame; large: boolean }) {
   );
 }
 
-export function StoryView({ spec, t, large = false }: { spec: Story; t: T; large?: boolean }) {
+export function StoryView({ spec, large = false }: { spec: Story; large?: boolean }) {
+  const t = useT();
   const p = usePlayer(spec.frames.length, 4200);
   const f = spec.frames[p.i];
   if (!f) return null;
@@ -201,7 +202,7 @@ export function StoryView({ spec, t, large = false }: { spec: Story; t: T; large
   );
 }
 
-export function DocView({ spec, large = false }: { spec: Doc; t: T; large?: boolean }) {
+export function DocView({ spec, large = false }: { spec: Doc; large?: boolean }) {
   return large ? <Markdown src={spec.markdown} className="text-[15px]" /> : (
     <div className="relative max-h-72 overflow-hidden">
       <Markdown src={spec.markdown} className="text-sm" />
@@ -220,7 +221,8 @@ export function htmlFrameDoc(html: string): string {
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:12px;font:14px/1.5 system-ui,sans-serif;color:#1d1d1f;background:#fff}</style></head><body>${html}</body></html>`;
 }
 
-export function HtmlFrame({ spec, t, large = false }: { spec: Html; t: T; large?: boolean }) {
+export function HtmlFrame({ spec, large = false }: { spec: Html; large?: boolean }) {
+  const t = useT();
   return (
     <div>
       <iframe title={spec.title} sandbox="allow-scripts" srcDoc={htmlFrameDoc(spec.html)} referrerPolicy="no-referrer" className={`w-full rounded-md border border-line bg-white ${large ? "h-[62vh]" : "h-72"}`} />
@@ -229,15 +231,17 @@ export function HtmlFrame({ spec, t, large = false }: { spec: Html; t: T; large?
   );
 }
 
-export function DynamicView({ spec, t, large = false }: { spec: VisualSpec; t: T; large?: boolean }) {
-  if (spec.kind === "diagram") return <DiagramView spec={spec} t={t} large={large} />;
-  if (spec.kind === "story") return <StoryView spec={spec} t={t} large={large} />;
-  if (spec.kind === "doc") return <DocView spec={spec} t={t} large={large} />;
-  if (spec.kind === "html") return <HtmlFrame spec={spec} t={t} large={large} />;
+/** A client boundary: the server passes only data (the spec), never the translator (a function); each part reads it itself. */
+export function DynamicView({ spec, large = false }: { spec: VisualSpec; large?: boolean }) {
+  if (spec.kind === "diagram") return <DiagramView spec={spec} large={large} />;
+  if (spec.kind === "story") return <StoryView spec={spec} large={large} />;
+  if (spec.kind === "doc") return <DocView spec={spec} large={large} />;
+  if (spec.kind === "html") return <HtmlFrame spec={spec} large={large} />;
   return null;
 }
 
-export function OpenLarge({ spec, t }: { spec: VisualSpec; t: T }) {
+export function OpenLarge({ spec }: { spec: VisualSpec }) {
+  const t = useT();
   return <button type="button" className="rounded-md border border-line px-2 py-0.5 text-[11px] font-normal text-mute hover:border-line-strong hover:text-ink" onClick={() => openVisual(spec)}>{t("art.open")}</button>;
 }
 
@@ -261,7 +265,7 @@ export function VisualDock() {
         <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{spec.title}</h2>
         <button type="button" aria-label={t("art.close")} className="flex size-8 items-center justify-center rounded-md text-mute hover:bg-raised hover:text-ink" onClick={() => openVisual(null)}>✕</button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4"><DynamicView spec={spec} t={t} large /></div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4"><DynamicView spec={spec} large /></div>
     </aside>
   );
 }

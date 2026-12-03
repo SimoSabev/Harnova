@@ -2435,6 +2435,10 @@ export const en = {
   "art.forward": "Forward",
   "art.stepOf": "Step {n} of {of}",
   "art.htmlNote": "A live widget the model wrote — in a closed frame: no access to Harnova, no network",
+  "visuals.title": "What the model can draw",
+  "visuals.lead": "The agent, the interviewer and Nova can answer with a picture: a diagram played step by step, screens of a browser, a document or a live widget. They send data; Harnova checks it and draws it with its own parts — live HTML only in a closed frame.",
+  "visuals.reply": "A reply as it arrives: words, then the drawing",
+  "visuals.prompt": "What the model is told (the prompt lines; on with MANDAT_VISUALS=1)",
 } as const;
 
 export type Key = keyof typeof en;

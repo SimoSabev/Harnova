@@ -3,6 +3,8 @@
 
 export interface DiagramInput {
   direction?: "right" | "down" | undefined;
+  /** layers in one row before a long chain wraps (default 4; the large panel uses 2) */
+  wrap?: number | undefined;
   nodes: readonly { id: string; label: string }[];
   edges: readonly { from: string; to: string }[];
 }
@@ -14,6 +16,8 @@ const H = 44;
 const PAD = 16;
 const GAP_LAYER = 64;
 const GAP_IN = 22;
+/** layers in one row before a long chain wraps */
+const WRAP_DEFAULT = 4;
 const width = (label: string): number => Math.min(200, Math.max(96, Math.round(label.length * 7.2) + 28));
 const r = (n: number): number => Math.round(n * 10) / 10;
 
@@ -58,7 +62,27 @@ export function layoutDiagram(s: DiagramInput): DiagramLayout {
   const down = s.direction === "down";
   const widthOf = new Map(s.nodes.map((n) => [n.id, width(n.label)]));
   const placed = new Map<string, PlacedNode>();
-  if (!down) {
+  const WRAP = Math.max(1, s.wrap ?? WRAP_DEFAULT);
+  if (!down && ls.length > WRAP) {
+    // a long chain wraps like a snake: WRAP layers a row, every other row right to left, one column width for all
+    const colW = Math.max(...s.nodes.map((n) => widthOf.get(n.id) ?? 96));
+    const stack = (l: string[]): number => l.length * H + (l.length - 1) * GAP_IN;
+    const rows: string[][][] = [];
+    ls.forEach((l, li) => (rows[Math.floor(li / WRAP)] ??= []).push(l));
+    let y = PAD;
+    rows.forEach((row, ri) => {
+      const rowH = Math.max(...row.map(stack));
+      row.forEach((l, k) => {
+        const col = ri % 2 === 0 ? k : WRAP - 1 - k;
+        const x = PAD + col * (colW + GAP_LAYER);
+        l.forEach((id, j) => {
+          const w = widthOf.get(id) ?? 96;
+          placed.set(id, { id, x: r(x + (colW - w) / 2), y: r(y + (rowH - stack(l)) / 2 + j * (H + GAP_IN)), w, h: H });
+        });
+      });
+      y += rowH + GAP_LAYER;
+    });
+  } else if (!down) {
     const colW = ls.map((l) => Math.max(...l.map((id) => widthOf.get(id) ?? 96)));
     const tallest = Math.max(...ls.map((l) => l.length));
     const totalH = tallest * H + (tallest - 1) * GAP_IN;
@@ -103,20 +127,23 @@ export function layoutDiagram(s: DiagramInput): DiagramLayout {
       const x = Math.max(a.x + a.w, b.x + b.w) + 20;
       return { d: `M${r(a.x + a.w)} ${r(a.y + H / 2)} C${r(x)} ${r(a.y + H / 2)} ${r(x)} ${r(b.y + H / 2)} ${r(b.x + b.w)} ${r(b.y + H / 2)}`, back: true, mx: r(x), my: r((a.y + b.y) / 2 + H / 2) };
     }
-    if (!down) {
-      const x1 = a.x + a.w;
-      const y1 = a.y + H / 2;
-      const x2 = b.x;
-      const y2 = b.y + H / 2;
-      const c = (x2 - x1) / 2;
-      return { d: `M${r(x1)} ${r(y1)} C${r(x1 + c)} ${r(y1)} ${r(x2 - c)} ${r(y2)} ${r(x2)} ${r(y2)}`, back: false, mx: r((x1 + x2) / 2), my: r((y1 + y2) / 2 - 6) };
+    // the side of each box faces the other one: across for a mostly sideways step, top/bottom for a step down or up
+    const ax = a.x + a.w / 2;
+    const ay = a.y + H / 2;
+    const bx = b.x + b.w / 2;
+    const by = b.y + H / 2;
+    if (down || Math.abs(by - ay) > Math.abs(bx - ax)) {
+      const dn = by >= ay;
+      const y1 = dn ? a.y + H : a.y;
+      const y2 = dn ? b.y : b.y + H;
+      const c = (y2 - y1) / 2;
+      return { d: `M${r(ax)} ${r(y1)} C${r(ax)} ${r(y1 + c)} ${r(bx)} ${r(y2 - c)} ${r(bx)} ${r(y2)}`, back: false, mx: r((ax + bx) / 2 + 6), my: r((y1 + y2) / 2) };
     }
-    const x1 = a.x + a.w / 2;
-    const y1 = a.y + H;
-    const x2 = b.x + b.w / 2;
-    const y2 = b.y;
-    const c = (y2 - y1) / 2;
-    return { d: `M${r(x1)} ${r(y1)} C${r(x1)} ${r(y1 + c)} ${r(x2)} ${r(y2 - c)} ${r(x2)} ${r(y2)}`, back: false, mx: r((x1 + x2) / 2 + 6), my: r((y1 + y2) / 2) };
+    const right = bx >= ax;
+    const x1 = right ? a.x + a.w : a.x;
+    const x2 = right ? b.x : b.x + b.w;
+    const c = (x2 - x1) / 2;
+    return { d: `M${r(x1)} ${r(ay)} C${r(x1 + c)} ${r(ay)} ${r(x2 - c)} ${r(by)} ${r(x2)} ${r(by)}`, back: false, mx: r((x1 + x2) / 2), my: r((ay + by) / 2 - 6) };
   });
   return { width: Math.ceil(W), height: Math.ceil(Ht), nodes, edges };
 }

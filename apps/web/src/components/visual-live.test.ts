@@ -26,7 +26,7 @@ const story: Extract<VisualSpec, { kind: "story" }> = {
 
 describe("DiagramView (D-901)", () => {
   it("draws every box and arrow, and plays the steps with a line under them", () => {
-    const h = html(createElement(DiagramView, { spec: diagram, t }));
+    const h = html(createElement(DiagramView, { spec: diagram }));
     expect(h.match(/data-node=/g)?.length).toBe(3);
     expect(h.match(/data-edge=/g)?.length).toBe(2);
     expect(h).toContain("Step 1 of 2");
@@ -36,7 +36,7 @@ describe("DiagramView (D-901)", () => {
     expect(h).toContain('aria-label="Pause"');
   });
   it("without steps the arrows just flow, no player", () => {
-    const h = html(createElement(DiagramView, { spec: { ...diagram, steps: undefined }, t }));
+    const h = html(createElement(DiagramView, { spec: { ...diagram, steps: undefined } }));
     expect(h).not.toContain("Step 1 of");
     expect(h).toContain("<animate");
   });
@@ -44,7 +44,7 @@ describe("DiagramView (D-901)", () => {
 
 describe("StoryView (D-901)", () => {
   it("shows the first screen as a browser: the address, the page, the cursor's target and the caption", () => {
-    const h = html(createElement(StoryView, { spec: story, t }));
+    const h = html(createElement(StoryView, { spec: story }));
     expect(h).toContain("http://localhost:5173/");
     expect(h).toContain("Tea shop");
     expect(h).toContain("Add to cart");
@@ -56,7 +56,7 @@ describe("StoryView (D-901)", () => {
 
 describe("DocView (D-901)", () => {
   it("a document is the app's markdown, never raw html", () => {
-    const h = html(createElement(DocView, { spec: { kind: "doc", title: "Plan", markdown: "# The plan\n\n<script>x</script>" }, t }));
+    const h = html(createElement(DocView, { spec: { kind: "doc", title: "Plan", markdown: "# The plan\n\n<script>x</script>" } }));
     expect(h).toContain("The plan");
     expect(h).not.toContain("<script>");
   });
@@ -64,7 +64,7 @@ describe("DocView (D-901)", () => {
 
 describe("HtmlFrame (D-901): live html only in a closed frame", () => {
   it("the frame may run scripts but has no origin of its own: no same-origin, no forms, popups or top navigation", () => {
-    const h = html(createElement(HtmlFrame, { spec: { kind: "html", title: "Counter", html: "<button>0</button>" }, t }));
+    const h = html(createElement(HtmlFrame, { spec: { kind: "html", title: "Counter", html: "<button>0</button>" } }));
     expect(h).toContain('sandbox="allow-scripts"');
     expect(h).not.toContain("allow-same-origin");
   });
