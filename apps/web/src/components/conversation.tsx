@@ -229,8 +229,9 @@ function OracleRed({ oracle, short, t }: { oracle: OracleView; short: readonly {
       <p className="text-lg font-semibold text-bad">{t("presenting.oracle.title")}</p>
       <p className="mt-0.5 text-base text-ink">{t("presenting.oracle.count", { n: r.red.length, of: r.of })}{r.tests > 0 ? ` · ${t("presenting.oracle.tests", { n: r.tests })}` : ""}</p>
       <ul className="mt-3 space-y-2.5">
-        {r.red.map((x) => (
-          <li key={x.id} className="flex items-start gap-3 text-lg leading-snug">
+        {r.red.map((x, i) => (
+          // D-869: the first point is the one the stage outlines when it says what a test is (data-stage="oracle-point")
+          <li key={x.id} data-stage={i === 0 ? "oracle-point" : undefined} className="flex items-start gap-3 text-lg leading-snug">
             <span className="mt-1 shrink-0 self-start rounded-[4px] bg-raised px-1.5 font-mono text-xs text-mute">{x.id}</span>
             <span className="min-w-0 flex-1">
               {x.text ?? ""}
