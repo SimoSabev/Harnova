@@ -99,6 +99,12 @@ describe("the list by what the person does (D-874)", () => {
     expect(html).not.toContain('type="search"');
     expect(html).toContain("ws.noTasks");
   });
+  it("the picker takes the projects the page gives it: every project with tasks, not only those of the rows in the list", async () => {
+    const { TaskList } = await import("./workspace");
+    const html = renderToStaticMarkup(createElement(TaskList, { tasks: tasks.filter((x) => x.project !== "p1"), selected: null, projects: [{ id: "p2", label: "shop" }, { id: "p9", label: "archive" }] }));
+    expect(html).toContain("ws.filterProject");
+    expect(html).toContain("archive");
+  });
   it("the parts of a folded session are not drawn; the open task's session is unfolded", async () => {
     const { TaskList } = await import("./workspace");
     expect(renderToStaticMarkup(createElement(TaskList, { tasks, selected: null }))).not.toContain("/?task=t_u1");

@@ -2231,6 +2231,8 @@ export const bg: Record<Key, string> = {
   "ws.noMatch": "Няма такава задача.",
   "ws.showAll": "Покажи всички",
   "ws.found": "Намерени задачи: {n}",
+  "ws.searching": "Търся…",
+  "ws.searchPartial": "Претърсени са само най-новите задачи. До по-старите не стигнах.",
   "chat.spec.more": "Покажи още {n}",
   "nav.tip.tasks": "Разговори и задачи",
   "nav.tip.research": "Проучване в мрежата и източниците",

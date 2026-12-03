@@ -11,7 +11,7 @@ import { ChatThread, useConversation } from "./conversation";
 import { ProjectProfile } from "./project-profile";
 import { GROUP_LABEL, cleanTitle } from "../lib/task-groups";
 import type { GroupId } from "../lib/task-groups";
-import { DONE_STEP, doneShown, filterOn, filterTasks, listProject, listProjects, rowNote, shortProject, sideSections, titleHit } from "../lib/side-list";
+import { DONE_STEP, ListFound, doneShown, filterOn, filterTasks, listProject, listProjects, listSearchUrl, rowNote, shortProject, sideSections, titleHit, withOpen } from "../lib/side-list";
 import { AgentNames, whenShort } from "./agent-names";
 import { InterviewStep } from "./interview-step";
 import { openQuestions } from "../lib/interview";
@@ -71,6 +71,36 @@ function useListProject(): [string | null, (id: string | null) => void] {
   return [project, set];
 }
 
+// D-881: with a filter on, the list asks the server, which searches the whole list (the page's own is the newest 100
+// rows). The page's rows that match show at once; the server's replace them when they come. A short wait after the last
+// key, so a word is one request, not one per letter.
+const SEARCH_WAIT_MS = 200;
+type Found = { key: string; tasks: WsTask[]; found: number };
+function useListSearch(key: string | null, tasks: WsTask[]): { found: Found | null; failed: boolean } {
+  const [found, setFound] = useState<Found | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => {
+    if (key === null) return;
+    const stop = new AbortController();
+    const timer = setTimeout(() => {
+      fetch(key, { signal: stop.signal, headers: { accept: "application/json" } })
+        .then(async (r) => (r.ok ? ListFound.safeParse(await r.json()) : null))
+        .then((p) => {
+          if (stop.signal.aborted) return;
+          if (p?.success) setFound({ key, tasks: p.data.tasks, found: p.data.found });
+          setFailed(p?.success ? null : key);
+        })
+        .catch(() => { if (!stop.signal.aborted) setFailed(key); });
+    }, SEARCH_WAIT_MS);
+    return () => {
+      clearTimeout(timer);
+      stop.abort();
+    };
+    // the page's list is read again when something changes (Live); the search then asks again
+  }, [key, tasks]);
+  return { found: found !== null && found.key === key ? found : null, failed: key !== null && failed === key };
+}
+
 /** D-874: one kind of row everywhere — the title with a short time beside it, the state and the project under it */
 export function ListRow({ x, selected, note, small = false }: { x: WsSub; selected: string | null; /** the line under the title; the state by default */ note?: string; small?: boolean }) {
   const title = cleanTitle(x.text);
@@ -122,19 +152,25 @@ function SessionItem({ x, group, selected, fold, setFold, unfold = false }: { x:
 // D-881 (Simo 3.12.2026: "how will I navigate with over 500 tasks?"): above the same three groups, a search by title and
 // a project picker narrow all of them; with a filter on the done group is not folded to its first few, and a long one
 // opens a page at a time. Without a filter the list is exactly D-874's.
-export function TaskList({ tasks, selected }: { tasks: WsTask[]; selected: string | null }) {
+export function TaskList({ tasks, selected, projects: given }: { tasks: WsTask[]; selected: string | null; /** D-881: every project that has tasks; without it, those of the rows in the list */ projects?: readonly { id: string; label: string }[] }) {
   const t = useT();
   const [fold, setFold] = useFold();
   const [q, setQ] = useState("");
   const [stored, setStored] = useListProject();
   // the pages of done rows the person opened; a new filter starts from the first
   const [more, setMore] = useState(0);
-  const projects = useMemo(() => listProjects(tasks), [tasks]);
+  const projects = useMemo(() => given ?? listProjects(tasks), [given, tasks]);
   const project = listProject(stored, projects);
   const on = filterOn({ q, project });
-  const found = useMemo(() => filterTasks(tasks, { q, project }, selected), [tasks, q, project, selected]);
+  const server = useListSearch(on ? listSearchUrl({ q, project }) : null, tasks);
+  const found = useMemo(
+    () => (server.found ? { rows: withOpen(server.found.tasks, tasks, selected), matched: server.found.found } : filterTasks(tasks, { q, project }, selected)),
+    [server.found, tasks, q, project, selected],
+  );
   const sections = sideSections(found.rows, { shown: doneShown(on, more), selected });
-  const empty = on && found.matched === 0;
+  // nothing among the page's own rows is not "nothing" until the server has looked through the whole list
+  const searching = on && found.matched === 0 && !server.found && !server.failed;
+  const empty = on && found.matched === 0 && !searching;
   const search = (v: string) => { setQ(v); setMore(0); };
   const pick = (v: string) => { setStored(v === "" ? null : v); setMore(0); };
   return (
@@ -161,11 +197,13 @@ export function TaskList({ tasks, selected }: { tasks: WsTask[]; selected: strin
       )}
       {/* what the filter found, said to a screen reader too; nothing found is one line in sight, with the way back */}
       {tasks.length > 0 && (
-        <div className={empty ? "flex flex-wrap items-baseline gap-x-2 px-2 pt-3 text-sm" : "sr-only"}>
-          <p role="status" className="text-mute">{!on ? "" : empty ? t("ws.noMatch") : t("ws.found", { n: found.matched })}</p>
+        <div className={empty || searching ? "flex flex-wrap items-baseline gap-x-2 px-2 pt-3 text-sm" : "sr-only"}>
+          <p role="status" className="text-mute">{!on ? "" : searching ? t("ws.searching") : empty ? t("ws.noMatch") : t("ws.found", { n: found.matched })}</p>
           {empty && <button type="button" onClick={() => { search(""); pick(""); }} className="text-accent-text underline-offset-4 hover:underline">{t("ws.showAll")}</button>}
         </div>
       )}
+      {/* the server did not answer: what shows is from the page's own rows, and that is said */}
+      {server.failed && <p role="alert" className="px-2 pt-1 text-xs text-mute">{t("ws.searchPartial")}</p>}
       <div className="relative min-h-0 flex-1 overflow-y-auto">
         {sections.map((s) => (
           <section key={s.id} aria-labelledby={`ws-g-${s.id}`} className="pt-3 first:pt-2">

@@ -97,11 +97,12 @@ const FoundSub = z.object({
   id: z.string().min(1).max(100), href: z.string().regex(/^\/\?(task|chat)=[A-Za-z0-9_-]{1,100}$/), text: z.string().max(4000),
   tone: z.enum(["amber", "red", "blue", "green", "gray"]), label: z.string().max(200), ago: z.string().max(100), when: z.string().max(40).optional(),
 });
+// a field that is not there stays not there (the list's own rows have no `when: undefined`)
+const sub = (x: z.infer<typeof FoundSub>) => ({ id: x.id, href: x.href, text: x.text, tone: x.tone, label: x.label, ago: x.ago, ...(x.when !== undefined ? { when: x.when } : {}) });
+const FoundTask = FoundSub.extend({ project: z.string().nullable(), projectName: z.string().max(400), subs: z.array(FoundSub).optional(), review: z.boolean().optional(), interview: z.boolean().optional() })
+  .transform((x) => ({ ...sub(x), project: x.project, projectName: x.projectName, ...(x.subs ? { subs: x.subs.map(sub) } : {}), ...(x.review !== undefined ? { review: x.review } : {}), ...(x.interview !== undefined ? { interview: x.interview } : {}) }));
 /** the server's reply to a search: rows of the list (components/workspace.tsx WsTask), and how many were found */
-export const ListFound = z.object({
-  tasks: z.array(FoundSub.extend({ project: z.string().nullable(), projectName: z.string().max(400), subs: z.array(FoundSub).optional(), review: z.boolean().optional(), interview: z.boolean().optional() })),
-  found: z.number().int().nonnegative(),
-});
+export const ListFound = z.object({ tasks: z.array(FoundTask), found: z.number().int().nonnegative() });
 export type ListFound = z.infer<typeof ListFound>;
 
 /** The open task stays in sight in what the server found too: when it is not among the found rows, its row comes from

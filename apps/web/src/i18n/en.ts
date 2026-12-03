@@ -2255,6 +2255,8 @@ export const en = {
   "ws.noMatch": "No task matches.",
   "ws.showAll": "Show all",
   "ws.found": "Tasks found: {n}",
+  "ws.searching": "Searching…",
+  "ws.searchPartial": "Only the newest tasks were searched. The older ones could not be reached.",
   "chat.spec.more": "Show {n} more",
   "nav.tip.tasks": "Conversations and tasks",
   "nav.tip.research": "Research across the web and sources",

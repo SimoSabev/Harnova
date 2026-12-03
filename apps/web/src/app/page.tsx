@@ -18,6 +18,8 @@ import { db } from "../lib/server/db";
 import { agentsView } from "../lib/server/connections";
 import { canAct, pageCtx, requestList } from "../lib/server/page";
 import { repos, taskDetail } from "../lib/server/queries";
+import { projectsWithTasks } from "../lib/server/workspace-list";
+import { listProjects } from "../lib/side-list";
 import { twinView } from "../lib/server/twin";
 import { accountLimits, conversationFeed, projectBriefs } from "../lib/server/conversation";
 import { homeQueue } from "../lib/home";
@@ -49,7 +51,7 @@ export default async function WorkspacePage({ searchParams }: { searchParams: Pr
   const askedRepo = !selected && !chatId && typeof sp.repo === "string" && /^[0-9a-f-]{36}$/.test(sp.repo) ? sp.repo : null;
   // D-851: and with the agent asked for (the stage types its task with the live task's own agent)
   const asked = !selected && !chatId ? askedAgent(sp.agent) : null;
-  const [projects, initial, d, sess, twin, chat, briefs] = await Promise.all([
+  const [projects, initial, d, sess, twin, chat, briefs, withTasks] = await Promise.all([
     repos(db(), c.uid, c.org),
     selected ? taskFeed(db(), c.uid, c.org, selected, -1) : null,
     selected ? taskDetail(db(), c.uid, c.org, c.role, selected) : null,
@@ -57,9 +59,12 @@ export default async function WorkspacePage({ searchParams }: { searchParams: Pr
     selected ? twinView(db(), c.uid, c.org, selected) : null,
     chatId ? conversationFeed(db(), c.uid, c.org, chatId, -1) : null,
     projectBriefs(db(), c.org),
+    projectsWithTasks(db(), c.uid, c.org),
   ]);
   // D-624: the list is built once per request; the frame's badge counts its waiting rows
   const tasks = await requestList(c.uid, c.org, t.lang);
+  // D-881: the list's picker names every project that has tasks — the list itself is the newest rows only
+  const listed = listProjects([...projects.filter((p) => withTasks.has(p.id)).map((p) => ({ project: p.id, projectName: p.full_name })), ...tasks]);
   // D-619: the side bar's badge counts the list's own groups; D-809: the dashboard itself is on Home
   const queue = homeQueue(tasks);
   const side = parseSide((await cookies()).get(SIDE_COOKIE)?.value);
@@ -85,10 +90,10 @@ export default async function WorkspacePage({ searchParams }: { searchParams: Pr
         <div className="contents presenting:hidden">
           <details className="rounded-[10px] border border-line bg-panel px-3 py-2 md:hidden">
             <summary className="cursor-pointer text-sm font-medium">{t("ws.tasks")} · {tasks.length}</summary>
-            <div className="mt-2 max-h-[50vh] overflow-y-auto"><TaskList tasks={tasks} selected={initial ? selected : chatId} /></div>
+            <div className="mt-2 max-h-[50vh] overflow-y-auto"><TaskList tasks={tasks} selected={initial ? selected : chatId} projects={listed} /></div>
           </details>
           <SidePane initial={side} waiting={queue.counts.waiting}>
-            <TaskList tasks={tasks} selected={initial ? selected : chatId} />
+            <TaskList tasks={tasks} selected={initial ? selected : chatId} projects={listed} />
           </SidePane>
         </div>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col md:pl-6 presenting:md:pl-0">

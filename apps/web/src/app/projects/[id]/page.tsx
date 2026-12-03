@@ -25,6 +25,7 @@ import { pageCtx, requestList } from "../../../lib/server/page";
 import { profileView } from "../../../lib/server/profile";
 import { projectFrame } from "../../../lib/server/project-frame";
 import { UUID } from "../../../lib/server/sql";
+import { workspaceList } from "../../../lib/server/workspace-list";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
@@ -48,14 +49,17 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   const all = await harnessView(db(), c.uid, c.org);
   const r = all.repos.find((x) => x.id === id);
   if (!r) notFound();
-  const [frame, briefs, tasks, memory, profile, hidden, trials] = await Promise.all([
+  const [frame, briefs, tasks, memory, profile, hidden, trials, whole] = await Promise.all([
     projectFrame(db(), c.uid, c.org, id), projectBriefs(db(), c.org), requestList(c.uid, c.org, t.lang), memoryOverview(db(), c.uid, c.org),
     profileView(db(), c.uid, c.org, id), hiddenSets(db(), c.uid, id), profileTrials(db(), c.uid, c.org),
+    // D-881: the project's own tasks come from the whole list, so the older ones are here too (the everyday list is the
+    // newest 100 rows of all projects; the card's state above still reads that one, like Home and the projects page)
+    workspaceList(db(), c.uid, c.org, t, new Date(), { all: true }),
   ]);
   const approved = briefs.some((b) => b.id === id && b.brief);
   const [p] = projectCards([r], new Map([[id, frame.brief?.product ?? null]]), new Set(approved ? [id] : []), tasks);
   if (!p) notFound();
-  const mine = tasks.filter((x) => x.project === id);
+  const mine = whole.filter((x) => x.project === id);
   // D-881: every row of a group goes to its list, which shows the done ones a few at a time and opens the rest on a click
   const sections = sideSections(mine, { allDone: true });
   const notes = memory.items.filter((m) => m.scope === "project" && m.repo_id === id && (m.status === "active" || m.status === "pending"));
