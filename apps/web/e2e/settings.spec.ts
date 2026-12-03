@@ -7,7 +7,8 @@ test("theme: dark by default → light from Settings → stays after a reload", 
   await login(page, EMAIL.approver);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.goto("/settings");
-  await page.getByRole("main").getByRole("link", { name: /Language and look/ }).click();
+  // the settings column lists the page too (its link is the title alone); the overview's row adds what the page is for
+  await page.getByRole("main").getByRole("link", { name: /^Language and look\s+\S/ }).click();
   await expect(page.getByRole("heading", { name: "Language and look", level: 1 })).toBeVisible();
   await page.getByRole("radio", { name: "Light" }).check();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");

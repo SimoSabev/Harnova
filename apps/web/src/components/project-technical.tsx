@@ -4,7 +4,7 @@ import { ProfileActions } from "./profile-actions";
 import { TrialRevert } from "./trial-revert";
 import { StatusBadge } from "./ui";
 import type { Key, T } from "../i18n/t";
-import { checkFirst, fieldLabel, pendingProfile, sourceLabel } from "../lib/harness-view";
+import { checkFirst, fieldLabel, pendingProfile, proposalStatus, sourceLabel } from "../lib/harness-view";
 import type { TrialView } from "../lib/server/evolve";
 import type { HarnessView } from "../lib/server/harness";
 import type { hiddenSets } from "../lib/server/hidden";
@@ -14,9 +14,12 @@ import type { ProfileView } from "../lib/server/profile";
 // Harnova changed by itself, the agent profile and the hidden tests, and the owner's actions. Moved out of the projects
 // page unchanged, so /harness?repo=<id> (the stage, D-850) and the project's own page (/projects/<id>) show the same.
 type Repo = HarnessView["repos"][number];
-export function ProjectTechnical({ t, r, profile, hidden, trials, owner }: { t: T; r: Repo; profile: ProfileView | undefined; hidden: Awaited<ReturnType<typeof hiddenSets>>; trials: TrialView[]; owner: boolean }) {
+// D-878: the old page says where the rules proposal stands in the project's header; the project's own page has no such
+// header (its badge is the person's next step, D-875), so there it asks for the state here (showStatus).
+export function ProjectTechnical({ t, r, profile, hidden, trials, owner, showStatus = false }: { t: T; r: Repo; profile: ProfileView | undefined; hidden: Awaited<ReturnType<typeof hiddenSets>>; trials: TrialView[]; owner: boolean; showStatus?: boolean }) {
   const lang = t.lang;
   const p = r.proposal;
+  const st = showStatus && p ? proposalStatus(p.status, lang) : null;
   const check = checkFirst(p);
   const confirm = check.fields;
   const waiting = pendingProfile(profile?.versions);
@@ -27,6 +30,7 @@ export function ProjectTechnical({ t, r, profile, hidden, trials, owner }: { t: 
       {r.config_hash && <span className="font-mono"> · {r.config_hash.slice(7, 15)}</span>}
       {p?.risk_cap !== null && p?.risk_cap !== undefined && t("harness.riskCap", { n: p.risk_cap })}
       {p?.pr_number !== null && p?.pr_number !== undefined && t("harness.draftPr", { n: p.pr_number })}
+      {st && <span className="ml-2 inline-flex align-middle"><StatusBadge tone={st.tone} label={st.label} /></span>}
     </p>
     {r.harness_stale && <p className="mt-2 text-sm text-bad">{t("harness.staleText")}</p>}
     {/* D-539: the profile is a second approval; say so at the top instead of under Advanced, ~10,000 px down */}

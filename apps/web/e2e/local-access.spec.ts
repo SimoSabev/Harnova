@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { DESKTOP_METHOD_NAMES } from "@mandat/contract";
 import { EMAIL, login } from "./fixtures";
 
 // E9g A3 (AC-12.6, D-373): local access in the web half. The desktop bridge is faked here (window.harnessDesktop with the
@@ -8,7 +9,7 @@ import { EMAIL, login } from "./fixtures";
 // In a browser (no bridge) none of it shows.
 type FakeGrant = { path: string; scopes: string[]; granted_at: string };
 async function fakeBridge(page: Page, initial: FakeGrant[] = []): Promise<void> {
-  await page.addInitScript((start: FakeGrant[]) => {
+  await page.addInitScript(({ start, methods }: { start: FakeGrant[]; methods: string[] }) => {
     const w = window as unknown as Record<string, unknown>;
     const calls: { m: string; p: unknown }[] = [];
     let grants: FakeGrant[] = start;
@@ -55,12 +56,26 @@ async function fakeBridge(page: Page, initial: FakeGrant[] = []): Promise<void> 
       notify: () => ok({}),
       badge: () => ok({}),
       inboxCount: () => ok({}),
+      // D-750, D-752, D-807: the web takes the bridge only when it has every method of the contract (lib/client/desktop.ts)
+      updatesGet: () => ok({ auto_check: true, supported: false, version: "0.0.0" }),
+      updatesSet: (p: { auto_check: boolean }) => ok({ auto_check: p.auto_check, supported: false, version: "0.0.0" }),
+      diagnosticReport: () => ok({ text: "fake report" }),
+      stageFront: () => ok({}),
     };
     w.harnessDesktop = Object.freeze(api);
     w.__calls = calls;
-  }, initial);
+    w.__missing = methods.filter((m) => typeof api[m] !== "function");
+  }, { start: initial, methods: [...DESKTOP_METHOD_NAMES] });
 }
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { __calls: { m: string; p: unknown }[] }).__calls);
+
+// A method added to the contract and not faked here makes the web treat the window as a browser, and every desktop test
+// below then fails far from the cause (27.11–3.12.2026); this one names it.
+test("the fake bridge has every method of the desktop contract", async ({ page }) => {
+  await fakeBridge(page);
+  await page.goto("/login");
+  expect(await page.evaluate(() => (window as unknown as { __missing: string[] }).__missing)).toEqual([]);
+});
 
 test("browser: no bridge → Local access is not in Settings; Add project takes a typed path (D-388)", async ({ page }) => {
   await login(page, EMAIL.owner);
@@ -70,8 +85,9 @@ test("browser: no bridge → Local access is not in Settings; Add project takes 
   await page.goto("/projects/add");
   await page.getByLabel("Full path of the project folder").fill("/Users/simo/shop");
   await page.getByRole("button", { name: "Add the project" }).click();
-  // the e2e server runs without `mandat local`, so there is nothing to register with — the page says so
-  await expect(page.getByText("This works only while the app runs on this computer.")).toBeVisible();
+  // the e2e server runs without `mandat local`, so there is nothing to register with — the page says so. The found
+  // projects and the folder navigator (D-388) say the same in their own parts; this is the form's answer to the click
+  await expect(page.getByRole("region", { name: "Add project" }).locator("> [role=alert]")).toHaveText("This works only while the app runs on this computer.");
 });
 
 // D-634: one step — a dropped or chosen folder is granted read at once (the desktop confirms in its own dialog); more
@@ -90,7 +106,8 @@ test("desktop: a dropped folder is granted read at once → listed in Local acce
   await page.getByRole("button", { name: "Choose a folder…" }).click();
   await expect(page.locator("#main").getByText("/Users/simo/code/picked")).toBeVisible();
   await page.getByRole("link", { name: /Settings/ }).first().click();
-  await page.getByRole("link", { name: "Open Local access" }).click();
+  // D-873: Local access is a page of the settings column (shown only in the desktop app)
+  await page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: "Local access" }).click();
   await expect(page.getByText("/Users/simo/code/picked")).toBeVisible();
   await page.getByRole("button", { name: "Allow Apply locally for /Users/simo/code/picked" }).click();
   await expect.poll(async () => (await calls(page)).filter((c) => c.m === "grant").at(-1)?.p).toEqual({ path: "/Users/simo/code/picked", scopes: ["apply"] });
