@@ -487,6 +487,26 @@ describe("the oracle in the web (D-534)", () => {
     expect(c).toMatchObject({ spec_hash: hash, oracle_hash: h });
     expect(c.text).not.toContain("cart.spec.ts");
   });
+  // D-871 (Simo's rehearsal 3.12.2026): a minute into the run the card still read "planning" — the job had planned in 3 s
+  it("the stream sends a new frame when only the job moves: its status, a unit, the seal (D-871)", async () => {
+    const { id, hash } = await approvedSpec();
+    const h = await approvedOracle(id, hash);
+    const job = String((await startWork(db, { uid: U.approver, org: DEMO_ORG_ID, id })).body.job);
+    const stream = await streamConversation(get(`/api/conversations/${id}/stream?after=999999`), deps, id, { intervalMs: 15, maxMs: 4000 });
+    const reading = stream.text();
+    const step = async (q: string, params: unknown[]) => {
+      await new Promise((r) => setTimeout(r, 150));
+      await asService(db, (sql) => sql.query(q, params));
+    };
+    await step("update public.jobs set status = 'running' where id = $1", [job]);
+    await step("insert into public.job_units (job_id, unit_id, org_id, ord, title, criteria, status) values ($1, 'u1', $2::uuid, 0, 'the rule', '[\"AC-1\"]'::jsonb, 'running')", [job, DEMO_ORG_ID]);
+    await step("update public.job_units set status = 'passed', result = 'VERIFIED' where job_id = $1", [job]);
+    await step("update public.jobs set status = 'converging' where id = $1", [job]);
+    const seal = { spec_hash: hash, oracle_hash: h, profile: "feature", verdict: "VERIFIED", result_ref: "c".repeat(40), unchecked: [] };
+    await step("update public.jobs set status = 'sealed', seal = $2::jsonb, seal_hash = $3 where id = $1", [job, JSON.stringify(seal), hashJcs(seal)]);
+    const feeds = (await reading).split("\n\n").filter((b) => b.startsWith("event: feed")).map((b) => JSON.parse(/^data: (.*)$/m.exec(b)?.[1] ?? "null") as { job: { status: string; units: { status: string }[] } });
+    expect(feeds.map((f) => [f.job.status, ...f.job.units.map((u) => u.status)])).toEqual([["planning"], ["running"], ["running", "running"], ["running", "passed"], ["converging", "passed"], ["sealed", "passed"]]);
+  });
   it("the sealed job: the feed shows units and checked / not checked; only a person who may approve, with the seal's hash, approves; the ledger keeps hashes", async () => {
     const { id, hash } = await approvedSpec();
     const h = await approvedOracle(id, hash);

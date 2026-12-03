@@ -37,6 +37,7 @@ import { approveProject } from "./project-interview";
 import { approveSetup, setupView } from "./project-setup";
 import { approveJob, bringJob, jobDiff, recheckJob } from "./job";
 import { isFollowing } from "../conversation-types";
+import type { ConversationFeed } from "../conversation-types";
 import { sseCursor, sseResponse } from "./sse";
 import { reportHtml, reportMarkdown } from "@mandat/research/report";
 import { AccountName, AddConnectionBody, AddProjectBody, RunnableAgentRef, ConnectionId, LocalPath, LoginCode, ModelsBody, Preferences, SubscriptionId, SystemJob } from "@mandat/contract";
@@ -946,6 +947,10 @@ export async function postConversationJobBring(req: Request, d: ApiDeps, id: str
   return done(await bringJob(d.db, d.keys, { uid: p.uid, org: p.org, id, body: p.body }), d);
 }
 /** the turns as Server-Sent Events while the worker answers; closes once the conversation waits for the person */
+/** what of a job a person sees change while it runs (D-871): its state, each unit and its copy, the gates, the seal, the merge */
+const jobSig = (j: ConversationFeed["job"]): unknown =>
+  j ? [j.id, j.status, j.current, j.question, j.final_task_id, j.seal?.hash ?? null, j.merged_sha, j.units.map((u) => [u.id, u.status, u.result, u.copy?.state ?? null, u.copy?.attempt ?? null]), j.gates.map((g) => g.status), j.strategy.pilot?.state ?? null, j.compare ? [j.compare.state, j.compare.verdict] : null] : null;
+
 export async function streamConversation(req: Request, d: ApiDeps, id: string, o: { intervalMs?: number; maxMs?: number } = {}): Promise<Response> {
   if (!CID.test(id)) return json(404, { error: "unknown_conversation" });
   const c = await ctx(req, d);
@@ -962,7 +967,8 @@ export async function streamConversation(req: Request, d: ApiDeps, id: string, o
     load: (a) => conversationFeed(d.db, c.uid, c.org, id, a),
     cursorOf: (f) => f.turns.at(-1)?.seq ?? null,
     // D-808: a new piece of the model's thinking or words is a new frame
-    sig: (f) => JSON.stringify([f.conversation.status, f.conversation.usd, f.conversation.phase, f.conversation.spec_hash, f.conversation.approved_spec_hash, f.oracle?.status ?? null, f.oracle?.oracle_hash ?? null, f.conversation.live]),
+    // D-871: so is a job that moved — a minute into a run the card still read "planning" (the stream stayed open, silent)
+    sig: (f) => JSON.stringify([f.conversation.status, f.conversation.usd, f.conversation.phase, f.conversation.spec_hash, f.conversation.approved_spec_hash, f.oracle?.status ?? null, f.oracle?.oracle_hash ?? null, f.conversation.live, jobSig(f.job)]),
     hasNews: (f) => f.turns.length > 0,
     // D-534: an oracle being built keeps the feed open until it is ready, not ready or failed
     done: (f) => !isFollowing(f),
