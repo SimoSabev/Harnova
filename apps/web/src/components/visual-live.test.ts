@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { VisualSpec } from "@mandat/contract";
 import { translator } from "../i18n/t";
 import { VisualCard } from "./artifacts";
-import { DiagramView, DocView, HtmlFrame, StoryView, htmlFrameDoc } from "./visual-live";
+import { DiagramView, DocView, HtmlFrame, StoryView, frameHeight, htmlFrameDoc } from "./visual-live";
 
 // D-901: the dynamic visuals a model sends, drawn and played by the app's own parts.
 const t = translator("en");
@@ -72,6 +72,23 @@ describe("HtmlFrame (D-901): live html only in a closed frame", () => {
     const doc = htmlFrameDoc("<p>hi</p>");
     expect(doc.indexOf("Content-Security-Policy")).toBeLessThan(doc.indexOf("<p>hi</p>"));
     for (const d of ["default-src 'none'", "connect-src 'none'", "form-action 'none'", "base-uri 'none'", "frame-src 'none'"]) expect(doc).toContain(d);
+  });
+});
+
+// D-903 (live test 3.12.2026): Sonnet's own calculator was taller than the fixed frame and lost its last rows
+describe("the model's own widget sizes its frame (D-903)", () => {
+  it("the frame tells its height with one message; nothing else leaves it", () => {
+    const doc = htmlFrameDoc("<p>hi</p>");
+    expect(doc).toContain("ResizeObserver");
+    expect(doc).toContain('postMessage({ harnovaFrame: "height"');
+    expect(doc.indexOf("<p>hi</p>")).toBeLessThan(doc.indexOf("ResizeObserver"));
+  });
+  it("only that message, a finite number, clamped: inline 120–900 px, large 120–2400 px", () => {
+    expect(frameHeight({ harnovaFrame: "height", h: 517.4 }, false)).toBe(518);
+    expect(frameHeight({ harnovaFrame: "height", h: 20 }, false)).toBe(120);
+    expect(frameHeight({ harnovaFrame: "height", h: 5000 }, false)).toBe(900);
+    expect(frameHeight({ harnovaFrame: "height", h: 5000 }, true)).toBe(2400);
+    for (const bad of [null, "600", { h: 600 }, { harnovaFrame: "height", h: "600" }, { harnovaFrame: "height", h: Number.NaN }, { harnovaFrame: "other", h: 600 }]) expect(frameHeight(bad, false)).toBeNull();
   });
 });
 

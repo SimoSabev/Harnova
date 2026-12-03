@@ -218,14 +218,37 @@ export function DocView({ spec, large = false }: { spec: Doc; large?: boolean })
  */
 export function htmlFrameDoc(html: string): string {
   const csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; worker-src 'none'";
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:12px;font:14px/1.5 system-ui,sans-serif;color:#1d1d1f;background:#fff}</style></head><body>${html}</body></html>`;
+  // D-903: after the model's html, the frame tells its height to the page (one message, a number; nothing else leaves).
+  // A frame just put in the page may measure before its first layout (live test: 0), so it tells again after load.
+  const size = `<script>(function(){var b=document.body;var s=function(){parent.postMessage({ harnovaFrame: "height", h: b.getBoundingClientRect().height + 26 }, "*")};new ResizeObserver(s).observe(b);addEventListener("load",function(){s();requestAnimationFrame(s);[100,500,1500].forEach(function(t){setTimeout(s,t)})});s()})()</script>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:12px;font:14px/1.5 system-ui,sans-serif;color:#1d1d1f;background:#fff}</style></head><body>${html}${size}</body></html>`;
+}
+
+/** D-903: the height a frame asked for — only our message with a finite number, clamped (inline ≤ 900 px, large ≤ 2400 px) */
+export function frameHeight(data: unknown, large: boolean): number | null {
+  if (typeof data !== "object" || data === null) return null;
+  const m = data as { harnovaFrame?: unknown; h?: unknown };
+  if (m.harnovaFrame !== "height" || typeof m.h !== "number" || !Number.isFinite(m.h)) return null;
+  return Math.min(large ? 2400 : 900, Math.max(120, Math.ceil(m.h)));
 }
 
 export function HtmlFrame({ spec, large = false }: { spec: Html; large?: boolean }) {
   const t = useT();
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [h, setH] = useState<number | null>(null);
+  useEffect(() => {
+    // only the message of this frame's own window counts (an opaque origin, so the source is how we know it)
+    const on = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow) return;
+      const next = frameHeight(e.data, large);
+      if (next !== null) setH(next);
+    };
+    window.addEventListener("message", on);
+    return () => window.removeEventListener("message", on);
+  }, [large]);
   return (
     <div>
-      <iframe title={spec.title} sandbox="allow-scripts" srcDoc={htmlFrameDoc(spec.html)} referrerPolicy="no-referrer" className={`w-full rounded-md border border-line bg-white ${large ? "h-[62vh]" : "h-72"}`} />
+      <iframe ref={frame} title={spec.title} sandbox="allow-scripts" srcDoc={htmlFrameDoc(spec.html)} referrerPolicy="no-referrer" style={h !== null ? { height: h } : undefined} className={`w-full rounded-md border border-line bg-white ${h !== null ? "" : large ? "h-[62vh]" : "h-72"}`} />
       <p className="mt-1 text-[10px] text-faint">{t("art.htmlNote")}</p>
     </div>
   );
