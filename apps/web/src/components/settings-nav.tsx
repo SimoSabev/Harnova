@@ -11,7 +11,7 @@ export function SettingsNav({ groups, current, attention = [] }: { groups: Setti
   const t = useT();
   const desktop = useDesktop();
   return (
-    <nav aria-label={t("settings.nav.label")} className="flex flex-col gap-1 text-sm">
+    <nav aria-label={t("settings.nav.label")} data-side="settings" className="flex flex-col gap-1 text-sm">
       <Link href="/settings" aria-current={current === "overview" ? "page" : undefined}
         className="rounded-md px-2 py-1.5 font-medium text-ink transition hover:bg-raised aria-[current=page]:bg-raised">{t("settings.title")}</Link>
       {groups.map((g) => (

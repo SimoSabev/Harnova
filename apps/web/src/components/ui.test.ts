@@ -59,3 +59,14 @@ describe("Nova stays above the task box (D-632)", () => {
     expect(ws).toContain("--composer-h");
   });
 });
+
+// D-877: on stage the LIVE / PREPARED badge sits in the top left corner, where the settings' own column (D-873) starts;
+// the column moves below the badge so its first row is not covered.
+describe("on stage the settings column starts below the badge (D-877)", () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  it("the column is marked and the stage rule moves it down", () => {
+    expect(readFileSync(path.join(here, "settings-nav.tsx"), "utf8")).toContain('data-side="settings"');
+    const css = readFileSync(path.join(here, "../app/globals.css"), "utf8");
+    expect(css).toMatch(/body\[data-stage-on\] \[data-side="settings"\]\s*\{\s*padding-top:\s*2\.75rem/);
+  });
+});

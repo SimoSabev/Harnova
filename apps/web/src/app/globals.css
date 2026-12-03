@@ -72,6 +72,8 @@ body[data-stage-on] .nova-dock { z-index: 50; }
 /* any module can come to the middle of the screen (room below the last one); a field she types in shows one ring, ours */
 body[data-stage-on] main:not([class~="lg:h-screen"]) { padding-bottom: 40vh; }
 body[data-stage-on] [data-stage]:focus, body[data-stage-on] [data-stage] :focus { outline: none; box-shadow: none; border-color: transparent; }
+/* D-877: the settings' own column (D-873) starts below the LIVE / PREPARED badge in the corner */
+body[data-stage-on] [data-side="settings"] { padding-top: 2.75rem; }
 /* D-821 / D-868: the show — the cursor's click; the camera's quick, slight glide on <main> */
 @keyframes stage-ripple { 0% { opacity: .9; transform: scale(.4); } 100% { opacity: 0; transform: scale(1.6); } }
 .stage-ripple { animation: stage-ripple 520ms ease-out both; }
