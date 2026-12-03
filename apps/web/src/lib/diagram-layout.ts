@@ -108,8 +108,14 @@ export function layoutDiagram(s: DiagramInput): DiagramLayout {
     });
   }
   const nodes = ids.map((id) => placed.get(id)).filter((n): n is PlacedNode => n !== undefined);
-  const W = Math.max(...nodes.map((n) => n.x + n.w)) + PAD;
+  let maxX = Math.max(...nodes.map((n) => n.x + n.w));
   const Ht = Math.max(...nodes.map((n) => n.y + n.h)) + PAD + (back.size > 0 ? 24 : 0);
+  /** the boxes (other than its ends) a straight vertical arrow from a to b would pass through */
+  const blockers = (a: PlacedNode, b: PlacedNode, x: number): PlacedNode[] => {
+    const top = Math.min(a.y, b.y) + H;
+    const bottom = Math.max(a.y, b.y);
+    return nodes.filter((n) => n !== a && n !== b && n.y < bottom && n.y + n.h > top && x > n.x && x < n.x + n.w);
+  };
 
   const edges = s.edges.map((e, i): PlacedEdge => {
     const a = placed.get(e.from);
@@ -133,6 +139,13 @@ export function layoutDiagram(s: DiagramInput): DiagramLayout {
     const bx = b.x + b.w / 2;
     const by = b.y + H / 2;
     if (down || Math.abs(by - ay) > Math.abs(bx - ax)) {
+      // D-902: a box in the way (two stacked in one layer) → out of a's right side, around, into b's right side
+      const inWay = blockers(a, b, (ax + bx) / 2);
+      if (inWay.length > 0) {
+        const X = Math.max(a.x + a.w, b.x + b.w, ...inWay.map((n) => n.x + n.w)) + 28;
+        maxX = Math.max(maxX, X);
+        return { d: `M${r(a.x + a.w)} ${r(ay)} C${r(X)} ${r(ay)} ${r(X)} ${r(by)} ${r(b.x + b.w)} ${r(by)}`, back: false, mx: r(X + 4), my: r((ay + by) / 2) };
+      }
       const dn = by >= ay;
       const y1 = dn ? a.y + H : a.y;
       const y2 = dn ? b.y : b.y + H;
@@ -145,5 +158,5 @@ export function layoutDiagram(s: DiagramInput): DiagramLayout {
     const c = (x2 - x1) / 2;
     return { d: `M${r(x1)} ${r(ay)} C${r(x1 + c)} ${r(ay)} ${r(x2 - c)} ${r(by)} ${r(x2)} ${r(by)}`, back: false, mx: r((x1 + x2) / 2), my: r((ay + by) / 2 - 6) };
   });
-  return { width: Math.ceil(W), height: Math.ceil(Ht), nodes, edges };
+  return { width: Math.ceil(maxX + PAD), height: Math.ceil(Ht), nodes, edges };
 }

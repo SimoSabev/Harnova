@@ -71,4 +71,27 @@ describe("layoutDiagram (D-901)", () => {
     expect(at("e")?.x).toBe(at("a")?.x);
     expect(l.width).toBeLessThan(l.height);
   });
+
+  // D-902, live test 3.12.2026: Sonnet's real cart diagram — the arrow to the lower of two stacked boxes went through the upper one
+  it("an arrow whose straight way would cross another box goes around it", () => {
+    const ids = ["a", "b", "c", "d", "e", "f", "g"];
+    const l = layoutDiagram({ ...spec([["a", "b"], ["b", "c"], ["c", "d"], ["d", "e"], ["d", "f"], ["e", "g"], ["f", "g"]], ids), wrap: 2 });
+    const box = (id: string) => l.nodes.find((n) => n.id === id);
+    const e = box("e");
+    const f = box("f");
+    expect(e?.x).toBe(f?.x);
+    // sample the cubic d → f and check that no point falls inside e
+    const n = (l.edges[4]?.d.match(/-?[\d.]+/g) ?? []).map(Number);
+    expect(n).toHaveLength(8);
+    const [x0, y0, x1, y1, x2, y2, x3, y3] = n as [number, number, number, number, number, number, number, number];
+    for (let i = 0; i <= 40; i++) {
+      const t = i / 40;
+      const u = 1 - t;
+      const x = u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3;
+      const y = u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3;
+      const inside = e !== undefined && x > e.x + 2 && x < e.x + e.w - 2 && y > e.y + 2 && y < e.y + e.h - 2;
+      expect(inside, `point ${i} (${x}, ${y}) is inside e`).toBe(false);
+      expect(x).toBeLessThanOrEqual(l.width);
+    }
+  });
 });

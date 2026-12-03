@@ -2439,6 +2439,8 @@ export const en = {
   "visuals.lead": "The agent, the interviewer and Nova can answer with a picture: a diagram played step by step, screens of a browser, a document or a live widget. They send data; Harnova checks it and draws it with its own parts — live HTML only in a closed frame.",
   "visuals.reply": "A reply as it arrives: words, then the drawing",
   "visuals.prompt": "What the model is told (the prompt lines; on with MANDAT_VISUALS=1)",
+  "visuals.try": "Paste a model's reply (its words with the harnova-visual blocks) to see it drawn",
+  "visuals.tryHint": "Nothing is sent or stored; each block is checked before it is drawn.",
 } as const;
 
 export type Key = keyof typeof en;
