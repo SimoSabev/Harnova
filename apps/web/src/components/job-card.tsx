@@ -289,7 +289,9 @@ export function ApproveSeal({ hash, unknown, change, t, a }: { hash: string; unk
   const press = () => (st.send === "recheck" ? a.onRecheck?.(hash) : st.send === "ask" ? setAsking(true) : a.onApprove(hash, st.code));
   return (
     // D-715: the decision stays in view while the change is read — above the box on a phone, at the thread's bottom from lg
-    <div className="sticky bottom-[var(--composer-h,0px)] z-10 -mx-5 -mb-4 mt-4 flex flex-col gap-2 rounded-b-[12px] border-t border-line bg-panel px-5 py-3 sm:flex-row sm:flex-wrap sm:items-center lg:bottom-0">
+    // D-870: data-stage — on stage Nova outlines this bar and asks the person for the press; she never presses it. Only
+    // while merging is offered (not over "check it again": then nothing is to be merged from here)
+    <div data-stage={st.send === "recheck" ? undefined : "job-approve"} className="sticky bottom-[var(--composer-h,0px)] z-10 -mx-5 -mb-4 mt-4 flex flex-col gap-2 rounded-b-[12px] border-t border-line bg-panel px-5 py-3 sm:flex-row sm:flex-wrap sm:items-center lg:bottom-0">
       <p className="min-w-0 flex-1 text-xs text-mute">{t(st.hint)}</p>
       {st.input && (
         <label className="text-xs text-mute">

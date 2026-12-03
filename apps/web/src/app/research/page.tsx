@@ -39,7 +39,8 @@ export default async function ResearchPage({ searchParams }: { searchParams: Pro
         </div>
         {!showForm && <Link href="/research?new=1" className={btn.primary}>{t("research.new")}</Link>}
       </div>
-      <div className="mt-6 grid gap-4 xl:grid-cols-[260px_minmax(0,1fr)]">
+      {/* D-870: the stage's quick pass outlines the page's work area (data-stage) */}
+      <div data-stage="research" className="mt-6 grid gap-4 xl:grid-cols-[260px_minmax(0,1fr)]">
         <Panel title={t("research.questions", { n: questions.length })} className="self-start">
           {questions.length === 0 ? (
             <p className="p-4 text-sm text-mute">{t("research.none")}</p>

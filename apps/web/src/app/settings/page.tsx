@@ -45,7 +45,8 @@ export default async function SettingsPage() {
   return (
     <Shell current="settings" waiting={c.waiting}>
       <h1 className="font-display text-2xl font-semibold tracking-tight">{t("settings.title")}</h1>
-      <ConnectionsHub t={t} tiles={tiles} />
+      {/* D-870: the stage's quick pass outlines what is connected (data-stage) */}
+      <div data-stage="settings-hub"><ConnectionsHub t={t} tiles={tiles} /></div>
       <section aria-labelledby="s-keys" className={`${card} mt-8 p-5`}>
         <h2 id="s-keys" className="font-display text-base font-semibold">{t("keys.title")}</h2>
         <p className="mt-1 mb-3 text-sm text-mute">{t("keys.intro")}</p>
