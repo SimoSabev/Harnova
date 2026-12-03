@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { ToolsSection } from "../../../components/connections/tools/tools-section";
 import { PermissionEditor } from "../../../components/permission-editor";
-import { Shell } from "../../../components/shell";
+import { SettingsFrame } from "../../../components/settings-frame";
 import { Meter, Panel, ToolCalls } from "../../../components/workbench-parts";
 import { getT } from "../../../i18n/server";
 import { pageName } from "../../../lib/brand";
@@ -34,10 +34,8 @@ export default async function SettingsToolsPage() {
   const subjects = [...new Set(d.permissions.map((p) => p.subject))];
   const cols = [...new Set(d.permissions.map((p) => p.tool))];
   return (
-    <Shell current="tools" waiting={c.waiting} wide>
-      <h1 className="font-display text-2xl font-semibold tracking-tight">{tr("tt.title")}</h1>
-      <p className="mt-1 text-sm text-mute">{tr("tt.intro")}</p>
-      <Panel title={tr("tt.section")} className="mt-6">
+    <SettingsFrame current="tools" title={tr("tt.title")} intro={tr("tt.intro")} waiting={c.waiting} wide>
+      <Panel title={tr("tt.section")}>
         <ToolsSection servers={catalog} skills={skillRows} canEdit={canEdit} isLocal={localOwner() !== null} />
       </Panel>
       <p className="mt-6 text-sm text-mute">{tr("tools.summary", { mcp: d.mcp.length, skills: d.skills.length, plugins: d.plugins.length })}</p>
@@ -95,6 +93,6 @@ export default async function SettingsToolsPage() {
           {d.calls.length === 0 ? <p className="p-4 text-sm text-mute">{tr("task.noCalls")}</p> : <ToolCalls calls={d.calls} t={tr} />}
         </Panel>
       </div>
-    </Shell>
+    </SettingsFrame>
   );
 }

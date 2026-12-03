@@ -2,10 +2,13 @@ import { expect, test } from "@playwright/test";
 import { EMAIL, login } from "./fixtures";
 
 // D-305: the theme is chosen in Settings, applies at once and stays after a reload; the view switch on the overview.
+// D-865: language, theme and appearance live in Settings → Language and look, one click from the overview.
 test("theme: dark by default → light from Settings → stays after a reload", async ({ page }) => {
   await login(page, EMAIL.approver);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.goto("/settings");
+  await page.getByRole("main").getByRole("link", { name: /Language and look/ }).click();
+  await expect(page.getByRole("heading", { name: "Language and look", level: 1 })).toBeVisible();
   await page.getByRole("radio", { name: "Light" }).check();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await page.reload();
@@ -29,16 +32,28 @@ test("overview views: map, columns, project, list", async ({ page }) => {
 // E7е: the language is a cookie set in Settings; English by default, Bulgarian on choice; <html lang> follows it.
 test("language: English by default → Bulgarian from Settings → stays after a reload → back to English", async ({ page }) => {
   await login(page, EMAIL.approver);
-  await page.goto("/settings");
+  await page.goto("/settings/look");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await page.getByRole("radio", { name: "Български" }).check();
-  await expect(page.getByRole("heading", { name: "Настройки", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Език и облик", level: 1 })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "bg");
   await page.reload();
   await expect(page.getByRole("radio", { name: "Български" })).toBeChecked();
   await page.getByRole("radio", { name: "English" }).check();
-  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Language and look", level: 1 })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
+});
+
+// D-865: every settings page has the same column, grouped by what a person wants to do; the open page is marked
+test("settings: the column lists every page in four groups and marks the open one", async ({ page }) => {
+  await login(page, EMAIL.owner);
+  await page.goto("/settings/api-keys");
+  const nav = page.getByRole("navigation", { name: "Settings sections" });
+  for (const g of ["Accounts and models", "What agents may use", "Look and voice", "Profile and system"]) await expect(nav.getByRole("heading", { name: g })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "API keys" })).toHaveAttribute("aria-current", "page");
+  await nav.getByRole("link", { name: "Models and usage" }).click();
+  await expect(page.getByRole("heading", { name: "Models and usage", level: 1 })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Models and usage" })).toHaveAttribute("aria-current", "page");
 });
 
 // E8c (AC-8.3, AC-8.7): roles are data — the owner creates a scoped "docs reviewer"; an approver may not see the page.

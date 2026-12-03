@@ -1,0 +1,31 @@
+import type { Key } from "../i18n/t";
+
+// D-865 (Simo 3.12.2026: "settings should be easier and more intuitive, like the tasks side bar"): every settings page in
+// one map, grouped by what a person wants to do — reach an AI (accounts, keys, models), let agents use things (tools,
+// this computer), make it theirs (language, look, voice), and the rest (profile, roles, system). The side column, the
+// overview and each page read this map, so a page cannot drop out of the menu. The visibility rules are the old page's:
+// the profile only on this computer with a sync server (D-498, D-625), roles only where people share an organisation,
+// local access only in the desktop app (the column hides it in a browser).
+export type SettingsId = "subscriptions" | "api-keys" | "models" | "tools" | "local" | "look" | "voice" | "account" | "roles" | "system";
+export type SettingsGroupId = "ai" | "agents" | "you" | "more";
+export interface SettingsItem { id: SettingsId; href: string; title: Key; hint: Key; /** only in the desktop app */ desktop?: true }
+export interface SettingsGroup { id: SettingsGroupId; title: Key; items: SettingsItem[] }
+
+const ITEM: Record<SettingsId, SettingsItem> = {
+  subscriptions: { id: "subscriptions", href: "/settings/subscriptions", title: "hub.subscriptions.title", hint: "hub.subscriptions.hint" },
+  "api-keys": { id: "api-keys", href: "/settings/api-keys", title: "hub.api-keys.title", hint: "hub.api-keys.hint" },
+  models: { id: "models", href: "/settings/models", title: "settings.nav.models", hint: "settings.nav.modelsHint" },
+  tools: { id: "tools", href: "/settings/tools", title: "hub.tools.title", hint: "hub.tools.hint" },
+  local: { id: "local", href: "/settings/local", title: "local.title", hint: "local.settingsHint", desktop: true },
+  look: { id: "look", href: "/settings/look", title: "settings.nav.look", hint: "settings.nav.lookHint" },
+  voice: { id: "voice", href: "/settings/voice", title: "settings.nav.voice", hint: "settings.nav.voiceHint" },
+  account: { id: "account", href: "/settings/account", title: "settings.account", hint: "settings.accountHint" },
+  roles: { id: "roles", href: "/settings/roles", title: "settings.roles", hint: "settings.rolesHint" },
+  system: { id: "system", href: "/system", title: "system.title", hint: "settings.nav.systemHint" },
+};
+
+export function settingsGroups(o: { authLocal: boolean; account: "hidden" | "off" | "signed_in" }): SettingsGroup[] {
+  const more: SettingsId[] = [...(o.authLocal && o.account !== "hidden" ? ["account" as const] : []), ...(o.authLocal ? [] : ["roles" as const]), "system"];
+  const groups: [SettingsGroupId, SettingsId[]][] = [["ai", ["subscriptions", "api-keys", "models"]], ["agents", ["tools", "local"]], ["you", ["look", "voice"]], ["more", more]];
+  return groups.map(([id, items]) => ({ id, title: `settings.group.${id}` as Key, items: items.map((i) => ITEM[i]) }));
+}

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { DesktopAppPanel } from "../../../components/desktop-app-panel";
 import { LocalAccessPanel } from "../../../components/local-access";
-import { Shell } from "../../../components/shell";
+import { SettingsFrame } from "../../../components/settings-frame";
 import { getT } from "../../../i18n/server";
 import { pageName } from "../../../lib/brand";
 import { pageCtx } from "../../../lib/server/page";
@@ -17,11 +17,9 @@ export default async function LocalAccessPage() {
   const c = await pageCtx();
   const t = await getT();
   return (
-    <Shell current="settings" waiting={c.waiting}>
-      <h1 className="font-display text-2xl font-semibold tracking-tight">{t("local.title")}</h1>
-      <p className="mt-1 max-w-2xl text-sm text-mute">{t("local.intro")}</p>
+    <SettingsFrame current="local" title={t("local.title")} intro={t("local.intro")} waiting={c.waiting}>
       <LocalAccessPanel />
       <DesktopAppPanel />
-    </Shell>
+    </SettingsFrame>
   );
 }
