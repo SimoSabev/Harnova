@@ -129,7 +129,7 @@ describe("filterTasks", () => {
   });
 });
 
-// D-881: with a filter on, the list asks the server, which searches the whole list (the everyday one is the newest 100)
+// D-883: with a filter on, the list asks the server, which searches the whole list (the everyday one is the newest 100)
 describe("the search's address and what the server reads from it", () => {
   const P = "d0000000-0000-4000-8000-0000000000b1";
   it("the words and the project go in the address; the server reads the same filter back", () => {

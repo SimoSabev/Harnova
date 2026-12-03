@@ -134,10 +134,10 @@ describe("a conversation past its time or replaced by a newer interview (D-828)"
   });
 });
 
-// D-881 (Simo 3.12.2026: "how will I navigate with over 500 tasks?"): the list of every page stays the newest 100 rows
+// D-883 (Simo 3.12.2026: "yes, lift it"): the list of every page stays the newest 100 rows
 // (20 per board column, closed ones of the last week) — Home, the badge and the dock count it (D-624). The search and a
 // project's page ask for the whole list: every task, however old.
-describe("the whole list for the search (D-881)", () => {
+describe("the whole list for the search (D-883)", () => {
   it("the everyday list is cut; the whole one has every task, the old closed ones too", async () => {
     await asService(db, async (sql) => {
       await sql.query("insert into public.repos (id, org_id, provider, full_name, remote_url, default_branch) values ('d0000000-0000-4000-8000-0000000000b9', $1::uuid, 'local', 'local/bakery', 'file:///tmp/bakery.git', 'main')", [DEMO_ORG_ID]);

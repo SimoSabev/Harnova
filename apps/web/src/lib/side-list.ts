@@ -71,7 +71,7 @@ export function filterTasks<T extends Searchable>(tasks: readonly T[], f: ListFi
   return { rows, matched };
 }
 
-// D-881: with a filter on, the list asks the server (GET /api/tasks/list), which searches the whole list — the list of
+// D-883: with a filter on, the list asks the server (GET /api/tasks/list), which searches the whole list — the list of
 // every page is the newest 100 rows. The address, what the server reads back from it, and the reply's shape.
 export const LIST_Q_MAX = 200;
 const PROJECT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;

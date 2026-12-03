@@ -108,7 +108,7 @@ export async function board(db: Db, uid: string, org: string, o: { since?: strin
   });
 }
 
-/** D-881: every task of the list's source, newest first (the board pages them: 20 per column, closed ones for 7 days) —
+/** D-883: every task of the list's source, newest first (the board pages them: 20 per column, closed ones for 7 days) —
  * for the task list's search and a project's page. The same 2000 newest the board reads. */
 export async function allTasks(db: Db, uid: string, org: string): Promise<TaskRow[]> {
   const known = new Set<number>(COLUMNS.map((c) => c.n));

@@ -71,7 +71,7 @@ function useListProject(): [string | null, (id: string | null) => void] {
   return [project, set];
 }
 
-// D-881: with a filter on, the list asks the server, which searches the whole list (the page's own is the newest 100
+// D-883: with a filter on, the list asks the server, which searches the whole list (the page's own is the newest 100
 // rows). The page's rows that match show at once; the server's replace them when they come. A short wait after the last
 // key, so a word is one request, not one per letter.
 const SEARCH_WAIT_MS = 200;
@@ -152,7 +152,7 @@ function SessionItem({ x, group, selected, fold, setFold, unfold = false }: { x:
 // D-881 (Simo 3.12.2026: "how will I navigate with over 500 tasks?"): above the same three groups, a search by title and
 // a project picker narrow all of them; with a filter on the done group is not folded to its first few, and a long one
 // opens a page at a time. Without a filter the list is exactly D-874's.
-export function TaskList({ tasks, selected, projects: given }: { tasks: WsTask[]; selected: string | null; /** D-881: every project that has tasks; without it, those of the rows in the list */ projects?: readonly { id: string; label: string }[] }) {
+export function TaskList({ tasks, selected, projects: given }: { tasks: WsTask[]; selected: string | null; /** D-883: every project that has tasks; without it, those of the rows in the list */ projects?: readonly { id: string; label: string }[] }) {
   const t = useT();
   const [fold, setFold] = useFold();
   const [q, setQ] = useState("");

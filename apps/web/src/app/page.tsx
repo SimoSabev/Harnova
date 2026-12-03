@@ -63,7 +63,7 @@ export default async function WorkspacePage({ searchParams }: { searchParams: Pr
   ]);
   // D-624: the list is built once per request; the frame's badge counts its waiting rows
   const tasks = await requestList(c.uid, c.org, t.lang);
-  // D-881: the list's picker names every project that has tasks — the list itself is the newest rows only
+  // D-883: the list's picker names every project that has tasks — the list itself is the newest rows only
   const listed = listProjects([...projects.filter((p) => withTasks.has(p.id)).map((p) => ({ project: p.id, projectName: p.full_name })), ...tasks]);
   // D-619: the side bar's badge counts the list's own groups; D-809: the dashboard itself is on Home
   const queue = homeQueue(tasks);

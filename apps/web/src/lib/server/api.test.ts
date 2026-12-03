@@ -84,8 +84,8 @@ describe("API на паметта (D-400)", () => {
   });
 });
 
-// D-881: the task list's search asks the server, so it reaches tasks past the everyday list's 100 rows
-describe("GET /api/tasks/list (D-881)", () => {
+// D-883: the task list's search asks the server, so it reaches tasks past the everyday list's 100 rows
+describe("GET /api/tasks/list (D-883)", () => {
   const list = async (q: string, h: Record<string, string> = {}) => {
     const r = await getTaskList(new Request(`http://localhost:3000/api/tasks/list${q}`, { headers: { host: "localhost:3000", ...h } }), deps);
     return { status: r.status, body: (await r.json()) as { tasks?: { id: string; text: string; label: string; project: string | null }[]; found?: number; error?: string } };

@@ -13,7 +13,7 @@ import type { Db } from "./sql";
 // units, final check, single-agent comparison and started task are its sub-sessions (D-554 folded them into one row);
 // "Ask first" conversations that are not a task or a job yet are sessions too (D-583). Each session carries its project.
 // D-624: the waiting count of the rail's badge and of the window title is this list's own, so all three say one number.
-// D-881: that everyday list is the newest 100 rows of what the board shows (20 per column, closed ones of the last week).
+// D-883: that everyday list is the newest 100 rows of what the board shows (20 per column, closed ones of the last week).
 // `all` is the whole list — every task and open conversation, however old — for the search and a project's page; the
 // everyday one, and with it Home, the badge and the dock, is unchanged.
 const EVERYDAY = 100;
@@ -56,7 +56,7 @@ export async function workspaceList(d: Db, uid: string, org: string, t: T, now: 
   return mergeByTime(sessions, convRows).slice(0, cut).map(({ at: _at, conversation: _c, ...rest }: WsTask & { at: string; conversation?: string }) => rest);
 }
 
-/** D-881: the projects that have a task or an open conversation, whatever its age — the list's project picker */
+/** D-883: the projects that have a task or an open conversation, whatever its age — the list's project picker */
 export async function projectsWithTasks(d: Db, uid: string, org: string): Promise<Set<string>> {
   return asUser(d, uid, async (sql) => new Set((await sql.query<{ id: string }>(
     `select distinct t.repo_id::text as id from public.tasks t where t.org_id = $1::uuid

@@ -97,7 +97,7 @@ export async function getInbox(req: Request, d: ApiDeps): Promise<Response> {
   return json(200, { ...ib, waiting: homeQueue(list).counts.waiting });
 }
 
-/** D-881: the task list's search — the rows of the whole list (not the everyday newest 100) that the filter leaves, in
+/** D-883: the task list's search — the rows of the whole list (not the everyday newest 100) that the filter leaves, in
  * the person's language. Read-only, for any member; the rows are those the pages already show. */
 export async function getTaskList(req: Request, d: ApiDeps): Promise<Response> {
   const c = await ctx(req, d);
