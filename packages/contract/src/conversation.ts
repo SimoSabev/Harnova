@@ -48,6 +48,8 @@ export const CHAT_QUESTIONS_LIMIT = 50;
 export const CHAT_BUDGET_USD = 0.5;
 export const CHAT_MINUTES = 120;
 export const CHAT_TEXT_MAX = 4000;
+/** D-903: the words of the model's reply (and of an assistant turn) — room for a widget it builds itself (≤ 64 KB row) */
+export const CHAT_SAY_MAX = 16000;
 
 const Line = z.string().trim().min(1).max(300);
 /** D-600: the answers a question offers — 2 to 8 short options, one or several to pick; the person can always write their own */
@@ -107,7 +109,7 @@ export type ChatToolCall = z.infer<typeof ChatToolCall>;
 
 /** what the model answers with: one JSON object, the words for the person and at most one tool call */
 export const ChatModelReply = z.object({
-  say: z.string().max(8000),
+  say: z.string().max(CHAT_SAY_MAX),
   call: ChatToolCall.nullable().default(null),
   /** D-599: in a project interview, the parts of the brief the model just learned (the server checks them like a call) */
   note: z.unknown().optional(),
@@ -132,7 +134,7 @@ export const ChatTurn = z.discriminatedUnion("kind", [
     .object({
       ...head,
       kind: z.literal("assistant"),
-      text: z.string().max(8000),
+      text: z.string().max(CHAT_SAY_MAX),
       questions: z.array(Line).max(CHAT_QUESTIONS_LIMIT),
       /** D-600: the answers each question offers (aligned with questions; null: free text) */
       choices: z.array(QuestionChoices.nullable()).max(CHAT_QUESTIONS_LIMIT).optional(),

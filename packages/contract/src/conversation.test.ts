@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Brief, CHAT_LIVE_MAX, CHAT_QUESTIONS_LIMIT, CHAT_TOOLS, ChatApproveBody, ChatLive, ChatMessageBody, ChatModelReply, ChatTurn, ConversationId, ConversationStatus, SessionPhase, briefText, capQuestions, ACCOUNT_NOT_RESPONDING, limitLikely, limitResetsAt, liveTail, partialSay, specHash, specText, subscriptionLimitError } from "./index.js";
+import { Brief, CHAT_LIVE_MAX, CHAT_SAY_MAX, CHAT_QUESTIONS_LIMIT, CHAT_TOOLS, ChatApproveBody, ChatLive, ChatMessageBody, ChatModelReply, ChatTurn, ConversationId, ConversationStatus, SessionPhase, briefText, capQuestions, ACCOUNT_NOT_RESPONDING, limitLikely, limitResetsAt, liveTail, partialSay, specHash, specText, subscriptionLimitError } from "./index.js";
 import type { Spec } from "./index.js";
 
 // E10а ф. 1 (D-531): a conversation before work — the turns, the phase of the session and the three tools.
@@ -89,6 +89,15 @@ describe("conversation contract (D-531)", () => {
     expect(ChatTurn.parse({ seq: 2, at: "2026-11-17T10:00:00.000Z", kind: "memory", query: "rounding", hits: [{ id: "00000000-0000-4000-8000-000000000001", text: "we round half up" }] }).kind).toBe("memory");
     expect(ChatModelReply.parse({ say: "Hello" })).toEqual({ say: "Hello", call: null });
     expect(ChatModelReply.parse({ say: "", call: { tool: "propose_brief", brief } }).call).toMatchObject({ tool: "propose_brief" });
+  });
+  // D-903: a reply may carry the model's own widget (a calculator, a chart): room for it, still far under the 64 KB row
+  it("the words of a reply and of an assistant turn go up to CHAT_SAY_MAX (16 000), not further", () => {
+    expect(CHAT_SAY_MAX).toBe(16000);
+    expect(ChatModelReply.safeParse({ say: "x".repeat(CHAT_SAY_MAX) }).success).toBe(true);
+    expect(ChatModelReply.safeParse({ say: "x".repeat(CHAT_SAY_MAX + 1) }).success).toBe(false);
+    const turn = { seq: 1, at: "2026-11-17T10:00:00.000Z", kind: "assistant", questions: [], brief: null, model: "m", usd: 0 };
+    expect(ChatTurn.safeParse({ ...turn, text: "ж".repeat(CHAT_SAY_MAX) }).success).toBe(true);
+    expect(ChatTurn.safeParse({ ...turn, text: "ж".repeat(CHAT_SAY_MAX + 1) }).success).toBe(false);
   });
   it("a message from the web: a known agent, a short text, an optional conversation", () => {
     expect(ConversationId.parse("c_abc123")).toBe("c_abc123");

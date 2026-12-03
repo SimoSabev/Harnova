@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CHAT_SAY_MAX } from "./conversation.js";
 
 // D-900 (Simo 3.12.2026: "while a task runs Harnova must feel alive"): a visual object is DATA. The app (its own
 // artifacts of a task) or a model (the agent, the interviewer, Nova) describes it as one of a few kinds; the app draws it
@@ -149,6 +150,7 @@ export function visualPromptHint(): string {
     '"story" {title, frames:[{caption, note?, browser?:{url,title?,blocks:[{type:"heading"|"text"|"button"|"input"|"link"|"image"|"list",text}],cursor?:block index}}]} screens shown one after another (e.g. how a browser opens a page and clicks) ·',
     '"steps" {title, steps:[{label,state:"done"|"now"|"you"|"next"|"fail"|"skip",note?}]} · "bars" {title, unit?, bars:[{label,value,max?,tone?}]} · "timeline" {title, spans:[{lane,label,start_s,end_s,tone?}]} ·',
     '"grid" {title, cells:[{label,tone,note?}]} · "metrics" {title, items:[{label,value}]} · "svg" {title, svg:"<svg …>…</svg>"} · "html" {title, html} an interactive widget (no network: inline everything).',
-    'tone is "ok"|"bad"|"warn"|"info"|"mute". Prefer diagram/story/doc over svg/html. Never put secrets, keys or hidden test contents in a visual.',
+    'tone is "ok"|"bad"|"warn"|"info"|"mute". Use a ready kind when it fits (diagram, story, doc, steps, bars…); for anything else (a chart, a calculator, a simulation, an explainer to play with) build your own "html" widget.',
+    `The widget runs in a closed frame: no network and no libraries to load, so inline all CSS and JS; it sizes itself; your whole reply stays under ${CHAT_SAY_MAX} characters. Never put secrets, keys or hidden test contents in a visual.`,
   ].join("\n");
 }

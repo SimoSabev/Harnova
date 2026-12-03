@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CHAT_SAY_MAX } from "./conversation.js";
 import { VISUAL_FENCE, VISUAL_HTML_MAX, VISUAL_SVG_MAX, VisualSpec, splitVisuals, visualPromptHint } from "./visual.js";
 
 // D-900: a visual object is data — a model (the agent, Nova) or the app describes it, the app draws it with its own parts.
@@ -111,5 +112,13 @@ describe("visualPromptHint (D-901)", () => {
     const h = visualPromptHint();
     expect(h).toContain(VISUAL_FENCE);
     for (const k of ["steps", "bars", "timeline", "grid", "metrics", "svg", "doc", "diagram", "story", "html"]) expect(h).toContain(`"${k}"`);
+  });
+  // D-903 (live test 3.12.2026): the ready kinds cannot cover everything — for the rest the model builds its own widget
+  it("offers html as the model's own container for anything no ready kind covers, with its limits", () => {
+    const h = visualPromptHint();
+    expect(h).not.toMatch(/Prefer diagram\/story\/doc over svg\/html/);
+    expect(h).toMatch(/anything else[^.]*build your own[^.]*"html"/i);
+    expect(h).toMatch(/no network/i);
+    expect(h).toContain(String(CHAT_SAY_MAX));
   });
 });
