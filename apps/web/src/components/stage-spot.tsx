@@ -37,12 +37,15 @@ export function StageSpot({ mark, find }: { mark: string | null; find(name: stri
     let frame = 0;
     let radiusOf = "";
     let radius = 14;
-    // D-882: Nova's bubble steps below the outlined module when it would cover it. Its own place is its layout box
-    // (offset*: fixed to the screen, and the step — a CSS translate — is not in it, so a step in motion never feeds back)
+    // D-882: Nova's bubble steps below the outlined module when it would cover it. The step is a bottom margin
+    // (globals.css); the bubble's own place is its box minus the margin it has right now (the computed value, so a
+    // step in motion never feeds back)
     let dockDy = 0;
     const stepDock = (mod: DOMRect | undefined) => {
       const d = document.querySelector<HTMLElement>(".nova-dock");
-      const dy = d && mod && d.offsetHeight > 0 ? dockShift({ top: d.offsetTop, left: d.offsetLeft, width: d.offsetWidth, height: d.offsetHeight }, { top: mod.top, left: mod.left, width: mod.width, height: mod.height }, window.innerHeight) : 0;
+      const b = d?.getBoundingClientRect();
+      const stepped = d ? -(Number.parseFloat(getComputedStyle(d).marginBottom) || 0) : 0;
+      const dy = b && mod && b.height > 0 ? dockShift({ top: b.top - stepped, left: b.left, width: b.width, height: b.height }, { top: mod.top, left: mod.left, width: mod.width, height: mod.height }, window.innerHeight) : 0;
       if (dy === dockDy) return;
       dockDy = dy;
       document.body.style.setProperty("--stage-dock-dy", `${dy}px`);

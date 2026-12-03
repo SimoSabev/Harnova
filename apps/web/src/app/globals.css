@@ -69,8 +69,10 @@ body {
 /* D-820: while the stage runs her dock stays above the blur (components/stage-spot.tsx, z-45) and her line wraps to
    three lines instead of being cut (the D-807 spotlight classes are gone: their shadow got stuck) */
 body[data-stage-on] .nova-dock { z-index: 50; }
-/* D-882: her bubble steps below the outlined module when it would cover it (components/stage-spot.tsx sets the step) */
-body[data-stage-on] .nova-dock { translate: 0 var(--stage-dock-dy, 0px); transition: translate 180ms ease-out; }
+/* D-882: her bubble steps below the outlined module when it would cover it (components/stage-spot.tsx sets the step).
+   A bottom margin, not a transform: the stage draws its own fixed parts inside the dock, and a transformed dock would
+   become the box they are fixed to. */
+body[data-stage-on] .nova-dock { margin-bottom: calc(-1 * var(--stage-dock-dy, 0px)); transition: margin-bottom 180ms ease-out; }
 /* any module can come to the middle of the screen (room below the last one); a field she types in shows one ring, ours */
 body[data-stage-on] main:not([class~="lg:h-screen"]) { padding-bottom: 40vh; }
 body[data-stage-on] [data-stage]:focus, body[data-stage-on] [data-stage] :focus { outline: none; box-shadow: none; border-color: transparent; }

@@ -242,6 +242,7 @@ test("the whole tour: every page in a line, the task from Simo's voice, his pres
   const work = worker();
   const approve = simo(page);
   let over: boolean | null | undefined;
+  let hintLeft: number | null = null;
   const { log, zoom, overlays, stray, hint } = await follow(page, {
     until: Date.now() + 260_000,
     onLog: async (l) => {
@@ -252,11 +253,14 @@ test("the whole tour: every page in a line, the task from Simo's voice, his pres
         over = null;
         await page.waitForTimeout(600);
         over = await bubbleOverMerge(page);
+        // …and the stage's own hint line stays in the bottom left corner (it is drawn inside her dock)
+        hintLeft = (await page.getByText("On stage · Esc ends").boundingBox())?.x ?? null;
       }
     },
   });
   expect(log.done).toBe(true);
   expect(over, "her bubble over the merge button").toBe(false);
+  expect(hintLeft, "the stage's hint line, from the left edge").toBeLessThan(40);
   timing("whole tour", log);
   const lines = aloud(log);
   // D-869: nothing but the tour's lines was heard — the live agent answered Simo by herself twice, unheard and unseen

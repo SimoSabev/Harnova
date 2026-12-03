@@ -72,12 +72,15 @@ describe("on stage the settings column starts below the badge (D-877)", () => {
 });
 
 // D-882: on stage Nova's bubble steps below the outlined module when it would cover it (lib/stage-spot.ts decides how
-// far; the outline component writes the step; the stylesheet moves the bubble by it, only on stage).
+// far; the outline component writes the step; the stylesheet moves the bubble by it, only on stage). The step is a
+// bottom margin, never a transform or a translate: the stage's own fixed parts (its hint line, its panel) are drawn
+// inside the dock, and a transformed dock would become the box they are fixed to.
 describe("on stage Nova's bubble can step aside (D-882)", () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
-  it("the stylesheet moves the bubble by the step the outline writes", () => {
+  it("the stylesheet moves the bubble by the step the outline writes, without a transform", () => {
     const css = readFileSync(path.join(here, "../app/globals.css"), "utf8");
-    expect(css).toMatch(/body\[data-stage-on\] \.nova-dock\s*\{\s*translate:\s*0 var\(--stage-dock-dy, 0px\)/);
+    expect(css).toMatch(/body\[data-stage-on\] \.nova-dock\s*\{\s*margin-bottom:\s*calc\(-1 \* var\(--stage-dock-dy, 0px\)\)/);
+    expect(css).not.toMatch(/\.nova-dock\s*\{[^}]*(translate|transform)\s*:/);
     const spot = readFileSync(path.join(here, "stage-spot.tsx"), "utf8");
     expect(spot).toContain('setProperty("--stage-dock-dy"');
     expect(spot).toContain('removeProperty("--stage-dock-dy")');
