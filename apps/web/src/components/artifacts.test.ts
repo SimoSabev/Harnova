@@ -101,7 +101,7 @@ describe("ModelText (D-900): a model draws by sending data", () => {
     expect(h).toContain("Drawn from the model&#x27;s data");
   });
   it("says so when a fence cannot be drawn, and draws nothing of it", () => {
-    const h = html(createElement(ModelText, { src: fence('{"kind":"html","title":"x","html":"<b>x</b>"}'), t }));
+    const h = html(createElement(ModelText, { src: fence('{"kind":"video","title":"x","html":"<b>x</b>"}'), t }));
     expect(h).toContain("A visual the model sent could not be drawn");
     expect(h).not.toContain("<b>x</b>");
   });

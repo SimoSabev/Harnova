@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { VISUAL_FENCE, VISUAL_SVG_MAX, VisualSpec, splitVisuals } from "./visual.js";
+import { VISUAL_FENCE, VISUAL_HTML_MAX, VISUAL_SVG_MAX, VisualSpec, splitVisuals, visualPromptHint } from "./visual.js";
 
 // D-900: a visual object is data — a model (the agent, Nova) or the app describes it, the app draws it with its own parts.
 describe("VisualSpec (D-900)", () => {
@@ -16,7 +16,7 @@ describe("VisualSpec (D-900)", () => {
   });
 
   it("refuses an unknown kind, extra keys, bad numbers and too much", () => {
-    expect(VisualSpec.safeParse({ kind: "html", title: "x", html: "<b>x</b>" }).success).toBe(false);
+    expect(VisualSpec.safeParse({ kind: "video", title: "x", src: "a.mp4" }).success).toBe(false);
     expect(VisualSpec.safeParse({ kind: "metrics", title: "x", items: [{ label: "a", value: "1" }], onclick: "x" }).success).toBe(false);
     expect(VisualSpec.safeParse({ kind: "bars", title: "x", bars: [{ label: "a", value: -1 }] }).success).toBe(false);
     expect(VisualSpec.safeParse({ kind: "bars", title: "x", bars: [{ label: "a", value: Number.NaN }] }).success).toBe(false);
@@ -50,7 +50,7 @@ describe("splitVisuals (D-900)", () => {
   });
 
   it("a fence that is not a valid visual is a bad part (shown as such), never drawn", () => {
-    const parts = splitVisuals(fence('{"kind":"html","title":"x"}'));
+    const parts = splitVisuals(fence('{"kind":"video","title":"x"}'));
     expect(parts).toHaveLength(1);
     expect(parts[0]?.kind).toBe("bad");
     expect(splitVisuals(fence("not json"))[0]?.kind).toBe("bad");
@@ -64,5 +64,52 @@ describe("splitVisuals (D-900)", () => {
   it("other code fences are untouched", () => {
     const text = "```ts\nconst a = 1;\n```";
     expect(splitVisuals(text)).toEqual([{ kind: "text", text }]);
+  });
+});
+
+// D-901: dynamic visuals — a document, a diagram played step by step, a story of screens (a browser), live HTML
+describe("dynamic VisualSpec kinds (D-901)", () => {
+  const diagram = {
+    kind: "diagram", title: "How the check works", direction: "right",
+    nodes: [{ id: "task", label: "Task" }, { id: "agent", label: "Agent in sandbox", tone: "info" }, { id: "check", label: "Hidden tests", tone: "warn" }, { id: "verdict", label: "Verdict", tone: "ok" }],
+    edges: [{ from: "task", to: "agent" }, { from: "agent", to: "check", label: "diff" }, { from: "check", to: "verdict" }],
+    steps: [{ note: "You give a task", nodes: ["task"] }, { note: "The agent works", nodes: ["agent"], edges: [0] }],
+  };
+  const story = {
+    kind: "story", title: "Opening the browser",
+    frames: [
+      { caption: "I open the shop", browser: { url: "http://localhost:5173/", title: "Shop", blocks: [{ type: "heading", text: "Shop" }, { type: "input", text: "Search" }, { type: "button", text: "Add to cart" }], cursor: 2 } },
+      { caption: "The cart has one item" },
+    ],
+  };
+  it("accepts a document, a diagram, a story and html", () => {
+    for (const s of [
+      { kind: "doc", title: "Plan", markdown: "# Plan\n\n- one\n- two" },
+      diagram,
+      story,
+      { kind: "html", title: "Counter", html: "<button onclick=\"this.textContent++\">0</button>" },
+    ]) expect(VisualSpec.safeParse(s).success, JSON.stringify(s).slice(0, 80)).toBe(true);
+  });
+  it("a diagram's edges and steps name nodes that exist", () => {
+    expect(VisualSpec.safeParse({ ...diagram, edges: [{ from: "task", to: "nowhere" }] }).success).toBe(false);
+    expect(VisualSpec.safeParse({ ...diagram, steps: [{ note: "x", nodes: ["ghost"] }] }).success).toBe(false);
+    expect(VisualSpec.safeParse({ ...diagram, steps: [{ note: "x", nodes: [], edges: [9] }] }).success).toBe(false);
+    expect(VisualSpec.safeParse({ ...diagram, nodes: [...diagram.nodes, { id: "task", label: "again" }] }).success).toBe(false);
+  });
+  it("a story's cursor points at a block of its frame", () => {
+    const bad = { ...story, frames: [{ caption: "x", browser: { url: "http://a/", blocks: [{ type: "text", text: "a" }], cursor: 3 } }] };
+    expect(VisualSpec.safeParse(bad).success).toBe(false);
+  });
+  it("refuses an empty document and html that is too long", () => {
+    expect(VisualSpec.safeParse({ kind: "doc", title: "x", markdown: "" }).success).toBe(false);
+    expect(VisualSpec.safeParse({ kind: "html", title: "x", html: "a".repeat(VISUAL_HTML_MAX + 1) }).success).toBe(false);
+  });
+});
+
+describe("visualPromptHint (D-901)", () => {
+  it("names the fence and every kind, so a model knows what it may draw", () => {
+    const h = visualPromptHint();
+    expect(h).toContain(VISUAL_FENCE);
+    for (const k of ["steps", "bars", "timeline", "grid", "metrics", "svg", "doc", "diagram", "story", "html"]) expect(h).toContain(`"${k}"`);
   });
 });
