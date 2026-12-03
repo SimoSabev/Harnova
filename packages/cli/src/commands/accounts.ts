@@ -70,6 +70,25 @@ export function sharedWhileRunning<T>(fn: () => Promise<T>): () => Promise<T> {
   }));
 }
 
+/** D-862: the last answer is kept for `ms` (an error is not); reset() forgets it, also an answer still on its way */
+export function freshFor<T>(fn: () => Promise<T>, ms: number, now: () => number = Date.now): (() => Promise<T>) & { reset(): void } {
+  let kept: { value: T; at: number } | null = null;
+  let gen = 0;
+  const get = async (): Promise<T> => {
+    if (kept && now() - kept.at < ms) return kept.value;
+    const mine = gen;
+    const value = await fn();
+    if (mine === gen) kept = { value, at: now() };
+    return value;
+  };
+  return Object.assign(get, {
+    reset: () => {
+      kept = null;
+      gen++;
+    },
+  });
+}
+
 export async function listAccounts(deps: Pick<CliDeps, "docker">): Promise<Account[]> {
   const r = await dockerText(deps.docker, ["volume", "ls", "--filter", "label=mandat.profile=1", "--format", "{{.Name}}"]);
   if (r.exitCode !== 0) return [];

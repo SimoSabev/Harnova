@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseClaudeStatus, sharedWhileRunning, subscriptionLabel } from "./commands/accounts.js";
+import { freshFor, parseClaudeStatus, sharedWhileRunning, subscriptionLabel } from "./commands/accounts.js";
 
 // D-295: what `claude auth status --json` tells about a profile (no token is ever read).
 describe("accounts (D-295)", () => {
@@ -179,5 +179,56 @@ describe("sharedWhileRunning (D-445)", () => {
     });
     await expect(shared()).rejects.toThrow("docker down");
     await expect(shared()).resolves.toBe(1);
+  });
+});
+
+// D-862: every page render listed the accounts with one container each (2–4 s a page on the stage machine); a short
+// memory of the last answer, forgotten on any login or logout, keeps pages fast without a stale sign-in
+describe("freshFor (D-862)", () => {
+  it("в рамките на прозореца връща последния отговор; после пита наново", async () => {
+    let runs = 0;
+    let t = 1000;
+    const f = freshFor(async () => ++runs, 20_000, () => t);
+    expect(await f()).toBe(1);
+    t += 19_999;
+    expect(await f()).toBe(1);
+    t += 2;
+    expect(await f()).toBe(2);
+    expect(runs).toBe(2);
+  });
+
+  it("reset() забравя отговора: следващото извикване пита наново", async () => {
+    let runs = 0;
+    const f = freshFor(async () => ++runs, 20_000, () => 0);
+    expect(await f()).toBe(1);
+    f.reset();
+    expect(await f()).toBe(2);
+  });
+
+  it("грешка не се помни", async () => {
+    let runs = 0;
+    const f = freshFor(async () => {
+      if (++runs === 1) throw new Error("docker down");
+      return runs;
+    }, 20_000, () => 0);
+    await expect(f()).rejects.toThrow("docker down");
+    await expect(f()).resolves.toBe(2);
+  });
+
+  it("reset() по време на работа: старият отговор не се запомня", async () => {
+    let runs = 0;
+    let finish: (v: number) => void = () => undefined;
+    const f = freshFor(() => {
+      runs++;
+      return new Promise<number>((resolve) => (finish = resolve));
+    }, 20_000, () => 0);
+    const a = f();
+    f.reset();
+    finish(1);
+    expect(await a).toBe(1);
+    const b = f();
+    expect(runs).toBe(2);
+    finish(2);
+    expect(await b).toBe(2);
   });
 });

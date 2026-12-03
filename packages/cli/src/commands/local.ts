@@ -17,7 +17,7 @@ import { startControl } from "./local-control.js";
 import type { Keys } from "./local-control.js";
 import { containerImage, proxyProviders, proxyStart, proxyStop, proxyVoice, setSearchKey, setVoiceKey } from "./proxy.js";
 import { hasSealedKeys, healTicker, proxyHealth, proxyStale } from "./proxy-heal.js";
-import { listAccounts, loginDeps, logoutProfile, sharedWhileRunning } from "./accounts.js";
+import { freshFor, listAccounts, loginDeps, logoutProfile, sharedWhileRunning } from "./accounts.js";
 import { Connections } from "./connections.js";
 import { findProjects, listFolder } from "./folders.js";
 import { LoginSessions } from "./login-session.js";
@@ -25,6 +25,9 @@ import { SystemJobs } from "./system-jobs.js";
 import type { JobRun } from "./system-jobs.js";
 import { researchEngine } from "./research.js";
 import { slotsFrom, workerCommand } from "./worker.js";
+
+/** D-862: how long the subscription accounts' answer is kept between page renders */
+const ACCOUNTS_FRESH_MS = 20_000;
 
 // D-292: `pnpm local` — everything on this machine with one command: Postgres in Docker (shim + migrations, no
 // Supabase CLI), the demo repo, the images, the web UI and the worker. D-368: no login — the web serves the one local
@@ -344,7 +347,9 @@ export async function localCommand(io: Io, o: { home: string; dbPort: number; si
     }
   };
   const restartProxy = async () => (await proxyStart({ ...io, stdout: () => undefined, env: clean }, deps, { mandatHome: o.home, host, json: true, force: true })) === 0;
-  const accounts = sharedWhileRunning(() => listAccounts(deps));
+  // D-862: a page render no longer starts one container per account every time; any login or logout forgets the answer
+  const accounts = freshFor(sharedWhileRunning(() => listAccounts(deps)), ACCOUNTS_FRESH_MS);
+  const logins = new LoginSessions(loginDeps(deps));
   const connections = new Connections({ store: connStore, fetch, restartProxy, accounts: async () => (await accounts()).map((a) => ({ name: a.name, cli: a.cli })) });
   // D-587: also a healthy proxy from an older image (after an update), or the new proxy code never runs
   const needsStart = async (): Promise<"ok" | "now" | "maybe"> => {
@@ -394,9 +399,15 @@ export async function localCommand(io: Io, o: { home: string; dbPort: number; si
       pronunciation: (b) => proxyVoice({ mandatHome: o.home, port: host.proxyAdminPort }, "pronunciation", b),
     },
     accounts,
-    login: new LoginSessions(loginDeps(deps)),
+    login: {
+      state: () => (accounts.reset(), logins.state()),
+      start: (name, cli) => (accounts.reset(), logins.start(name, cli)),
+      submit: (code) => (accounts.reset(), logins.submit(code)),
+      cancel: () => (accounts.reset(), logins.cancel()),
+    },
     logout: async (name, cli) => {
       const ok = await logoutProfile(deps, name, cli);
+      accounts.reset();
       if (ok && connStore.get(name)?.baseUrl === null) connStore.remove(name); // its saved models go with the account
       return ok;
     },
