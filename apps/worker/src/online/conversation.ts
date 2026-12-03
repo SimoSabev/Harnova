@@ -1,5 +1,5 @@
 import type { QuestionChoices } from "@mandat/contract";
-import { ACCOUNT_NOT_RESPONDING, AXIS_NAMES, CHAT_TOOLS, ChatModelReply, ChatToolCall, ChatTurn, MandatError, ProjectBrief, ProjectNote, Spec, TaskAxes, TaskProfileId, briefText, capQuestions, limitResetsAt, liveTail, parseAgentRef, partialSay, projectBriefHash, projectBriefMissing, projectBriefText, specHash, subscriptionLimitError, untestableCriteria } from "@mandat/contract";
+import { ACCOUNT_NOT_RESPONDING, AXIS_NAMES, CHAT_TOOLS, ChatModelReply, ChatToolCall, ChatTurn, MandatError, ProjectBrief, ProjectNote, Spec, TaskAxes, TaskProfileId, briefText, capQuestions, limitResetsAt, liveTail, parseAgentRef, partialSay, projectBriefHash, projectBriefMissing, projectBriefText, specHash, subscriptionLimitError, untestableCriteria, visualPromptHint } from "@mandat/contract";
 import type { AxisName, Brief, ChatLive, ConversationStatus, Sha256 } from "@mandat/contract";
 import { axesKey, deriveProfile, unknownAxes } from "@mandat/core";
 import { addMemory, loadMemory, rememberLines, searchMemory } from "@mandat/memory";
@@ -142,6 +142,16 @@ function stateBlock(turns: readonly NewTurn[]): string {
   const s = !spec ? "Spec: none yet." : spec.ready ? "Spec: ready for the person's approval." : `Spec: not ready (unknown axes: ${spec.unknown.join(", ") || "none"}; untestable criteria: ${spec.untestable.join(", ") || "none"}).`;
   return `<state>\n${a}\n${s}\n</state>`;
 }
+/**
+ * D-901: the system prompt of a conversation; with visuals on (MANDAT_VISUALS=1) the model is also told it may draw — a
+ * fenced visual block inside its "say" words, which the app validates and draws. Off: exactly today's prompt.
+ */
+export function chatSystemFor(purpose: "task" | "project" | undefined, visuals: boolean): string {
+  const base = purpose === "project" ? PROJECT_SYSTEM : CHAT_SYSTEM;
+  if (!visuals) return base;
+  return `${base}\n${visualPromptHint()}\nThe block goes inside "say" (a JSON string: newlines as \\n, quotes as \\"). Draw when a picture explains better than words (a plan, a flow, how something works); keep asking your questions as before.`;
+}
+
 /** D-557: purpose "project" shows the brief's state; a task conversation of a project with an approved brief gets it as data */
 export const renderConversation = (turns: readonly NewTurn[], o: { purpose?: "task" | "project"; project?: string | null } = {}): string =>
   `${o.project ? `<project>\n${fence(o.project)}\n</project>\n` : ""}<conversation>\n${turns.map(line).join("\n")}\n</conversation>\n${o.purpose === "project" ? projectState(turns) : stateBlock(turns)}\nAnswer with one JSON object.`;
@@ -329,6 +339,8 @@ export async function answerTurn(o: {
   saved?: (key: string) => Promise<string | null>;
   /** D-557: a project interview (its own instructions), or a task (the default) */
   purpose?: "task" | "project";
+  /** D-901: the model may draw (visual blocks in its words) */
+  visuals?: boolean;
   /** D-557: the approved brief of the project, as text; a task conversation starts from it */
   project?: string | null;
   signal?: AbortSignal;
@@ -352,7 +364,7 @@ export async function answerTurn(o: {
   const ask = async (extra: string): Promise<{ text: string } | { stop: ChatStop; error: string }> => {
     try {
       live?.(null);
-      const r = await o.client.complete({ system: o.purpose === "project" ? PROJECT_SYSTEM : CHAT_SYSTEM, user: `${renderConversation([...o.turns, ...out], { purpose: o.purpose ?? "task", project: o.project ?? null })}${extra}`, maxTokens: 8000, json: true, effort: "low", ...(onLive ? { onLive } : {}) }, o.signal);
+      const r = await o.client.complete({ system: chatSystemFor(o.purpose, o.visuals === true), user: `${renderConversation([...o.turns, ...out], { purpose: o.purpose ?? "task", project: o.project ?? null })}${extra}`, maxTokens: 8000, json: true, effort: "low", ...(onLive ? { onLive } : {}) }, o.signal);
       usd += r.usd;
       return { text: r.text };
     } catch (e) {
@@ -420,6 +432,8 @@ export interface ChatDeps {
   heartbeatMs?: number;
   /** D-808: at most one write of the live answer per this many ms */
   liveMs?: number;
+  /** D-901: the interviewer may draw (MANDAT_VISUALS=1); off by default */
+  visuals?: boolean;
 }
 interface ConvRow { id: string; org: string; repo: string | null; remote: string | null; user: string | null; agent: string; model: string | null; budget: number; usd: number; expires: number; purpose: "task" | "project" }
 
@@ -574,7 +588,7 @@ export async function processConversation(d: ChatDeps, c: ConvRow): Promise<Conv
     };
     // D-808: what the model thinks or writes, while it answers (only while this conversation is still the one running)
     const pump = livePump(async (l) => void (await d.db.query("update public.conversations set live = $2::jsonb where id = $1 and status = 'running'", [c.id, l === null ? null : JSON.stringify(l)])), d.liveMs ?? 700);
-    const r = await answerTurn({ client: choice.client, turns: turns.map(strip), budgetUsd: c.budget, spentUsd: c.usd, expiresAt: c.expires, now, search, repo, saved, purpose: c.purpose, project, onTurn, onLive: pump.set }).finally(() => pump.end());
+    const r = await answerTurn({ client: choice.client, turns: turns.map(strip), budgetUsd: c.budget, spentUsd: c.usd, expiresAt: c.expires, now, search, repo, saved, purpose: c.purpose, project, visuals: d.visuals === true, onTurn, onLive: pump.set }).finally(() => pump.end());
     await saveInterview(d.db, c.id, r.turns);
     const { status, error } = await causeOf(d.db, c, { status: r.stop ?? "idle", error: r.error }, now());
     await finish(d.db, c.id, status, r.usd, error);

@@ -10,7 +10,8 @@ import { fakeModel } from "@mandat/research";
 import type { ModelClient, ModelRequest, RouterChannel } from "@mandat/research";
 import { pgliteDb } from "./pglite-db.test-helper.js";
 import { DEMO_OWNER_ID, DEMO_ORG_ID, DEMO_REPO_ID, seedMinimal } from "./seed.js";
-import { CHAT_SYSTEM, HARNOVA_GLOSSARY, MAX_STEPS, PROJECT_SYSTEM, answerTurn, checkAxes, checkSpec, claimConversation, conversationLoop, loadTurns, parseReply, processConversation, readReply, reapStaleConversations, runConversationOnce } from "./conversation.js";
+import { VISUAL_FENCE } from "@mandat/contract";
+import { CHAT_SYSTEM, HARNOVA_GLOSSARY, chatSystemFor, MAX_STEPS, PROJECT_SYSTEM, answerTurn, checkAxes, checkSpec, claimConversation, conversationLoop, loadTurns, parseReply, processConversation, readReply, reapStaleConversations, runConversationOnce } from "./conversation.js";
 import { unavailableReader } from "./repo-tools.js";
 import type { RepoReader } from "./repo-tools.js";
 import type { ChatDeps, NewTurn } from "./conversation.js";
@@ -704,5 +705,20 @@ describe("D-811: several conversations at once, one at a time per agent", () => 
     await open("c_a", "codex");
     expect(await claimConversation(db, ["codex"])).toBeNull();
     expect((await claimConversation(db, []))?.id).toBe("c_a");
+  });
+});
+
+// D-901: with MANDAT_VISUALS=1 the interviewer is told it may draw (a fenced visual block inside "say"); off by default
+describe("chatSystemFor (D-901)", () => {
+  it("is today's prompt unless visuals are on", () => {
+    expect(chatSystemFor("task", false)).toBe(CHAT_SYSTEM);
+    expect(chatSystemFor("project", false)).toBe(PROJECT_SYSTEM);
+  });
+  it("with visuals: the same prompt plus the hint, and how to put the block inside the JSON string", () => {
+    const s = chatSystemFor("task", true);
+    expect(s.startsWith(CHAT_SYSTEM)).toBe(true);
+    expect(s).toContain(VISUAL_FENCE);
+    expect(s).toMatch(/inside "say"/);
+    expect(chatSystemFor("project", true).startsWith(PROJECT_SYSTEM)).toBe(true);
   });
 });
