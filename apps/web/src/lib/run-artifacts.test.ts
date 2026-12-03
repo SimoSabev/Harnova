@@ -51,7 +51,7 @@ describe("chatArtifacts: the seven steps and what is being done now (D-900)", ()
   it("hidden tests red on the old code: a grid right after that step", () => {
     const r = chatArtifacts(feed({ approved: true, oracle: { status: "ready", tests: 4, red_on_base: [{ criterion_id: "AC-1", red: true }, { criterion_id: "AC-2", red: true }, { criterion_id: "AC-3", red: false }] } }), t);
     expect(r.now).toBe("oracle");
-    expect(r.flow[2]?.note).toBe("4 tests · 2 red on the old code");
+    expect(r.flow[2]?.note).toBe("2 of 3 criteria red on the old code");
     expect(kinds(r)).toEqual(["oracle/grid"]);
     const g = r.artifacts[0]?.spec;
     expect(g?.kind === "grid" && g.cells.map((c) => c.tone)).toEqual(["bad", "bad", "warn"]);
@@ -68,7 +68,7 @@ describe("chatArtifacts: the seven steps and what is being done now (D-900)", ()
     expect(r.flow[3]?.note).toBe("1 of 2 units");
     expect(kinds(r)).toEqual(["oracle/grid", "sandbox/bars", "sandbox/metrics"]);
     const b = r.artifacts[1]?.spec;
-    expect(b?.kind === "bars" && b.bars.map((x) => [x.value, x.max])).toEqual([[0, 2], [1, 2]]);
+    expect(b?.kind === "bars" && b.bars.map((x) => [x.value, x.max])).toEqual([[2, 2], [1, 2]]);
     valid(r);
   });
 
@@ -80,12 +80,13 @@ describe("chatArtifacts: the seven steps and what is being done now (D-900)", ()
         status: "sealed",
         units: [{ id: "u1", title: "a", criteria: ["AC-1"], status: "passed", result: "VERIFIED", failing: [], task_id: "t_1", wave: 1, pilot: false, copy: null }],
         gates: [{ id: "D1.base_tests", status: "pass" }, { id: "D2.inventory", status: "pass" }, { id: "D11.mutation", status: "unknown" }],
-        seal: { hash: H, verdict: "VERIFIED", result_ref: "r", checked: ["D1"], unchecked: [], policy: null, untested: [], factor: false },
+        seal: { hash: `sha256:${H}`, verdict: "VERIFIED", result_ref: "r", checked: ["D1"], unchecked: [], policy: null, untested: [], factor: false },
       },
     }), t);
     expect(states(r)).toBe("interview:done spec:done oracle:done sandbox:done recheck:done verdict:done ledger:you");
     expect(r.now).toBe("ledger");
     expect(r.next).toBeNull();
+    expect(r.flow[6]?.note).toBe("seal aaaaaaaa");
     expect(kinds(r)).toContain("recheck/grid");
     expect(kinds(r)).toContain("verdict/metrics");
     const g = r.artifacts.find((a) => a.step === "recheck")?.spec;

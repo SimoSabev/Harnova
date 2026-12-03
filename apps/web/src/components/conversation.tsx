@@ -8,6 +8,8 @@ import { answeringLine, stopOf } from "../lib/chat";
 import { setupMode } from "../lib/project-setup";
 import { cleanTitle } from "../lib/task-groups";
 import { TaskPath } from "./task-path";
+import { chatArtifacts } from "../lib/run-artifacts";
+import { ArtifactGrid, ModelText, RunNow } from "./artifacts";
 import { OracleGrid, OracleTitles, adviceNote } from "./oracle-grid";
 import { useAgentName, whenShort } from "./agent-names";
 import type { Key, T } from "../i18n/t";
@@ -16,7 +18,6 @@ import type { ConversationFeed, ConversationRow, JobView, OracleView } from "../
 import type { BringReply } from "@mandat/contract";
 import { JobCard } from "./job-card";
 import { postJson } from "../lib/client/api";
-import { Markdown } from "./markdown";
 import { btn, input } from "./ui";
 import { useNeedsCode } from "./second-factor";
 import { usePresenting } from "../lib/client/presenting";
@@ -454,7 +455,7 @@ function Turn({ turn, t, a }: { turn: ChatTurn; t: T; a: SpecActions }) {
   return (
     <div className="max-w-[46rem] space-y-3">
       <p className="text-[11px] font-medium text-mute">{t("chat.assistant")}</p>
-      {turn.unreadable ? <p className="text-sm text-warn">{t("chat.unreadable")}</p> : turn.text.trim() !== "" && <Markdown src={turn.text} className="text-[15px]" />}
+      {turn.unreadable ? <p className="text-sm text-warn">{t("chat.unreadable")}</p> : turn.text.trim() !== "" && <ModelText src={turn.text} t={t} className="text-[15px]" />}
       {turn.questions.length > 0 && (
         <ol aria-label={t("chat.questions")} data-stage="questions" className="list-decimal space-y-1 pl-5 text-[15px]">
           {turn.questions.map((q) => <li key={q}>{q}</li>)}
@@ -535,6 +536,8 @@ export function ChatThread({ chat, onRetry, onNew, busy, canApprove = false, onA
     void end.current?.scrollIntoView({ block: "end" });
   }, [chat.turns.length, chat.row.status]);
   const stop = stopText(t, chat.row.status, chat.row.error);
+  // D-900: the seven steps (what is being done now, what comes) and the artifacts the work leaves
+  const run = chat.row.purpose === "task" ? chatArtifacts({ conversation: chat.row, turns: chat.turns, oracle_required: chat.oracleRequired ?? false, oracle: chat.oracle ?? null, job: chat.job ?? null }, t) : null;
   const retryable = chat.row.status === "overloaded" || chat.row.status === "failed" || chat.row.status === "limit";
   return (
     // D-715: on a phone the page scrolls, so the thread is no scroll box there — the seal's decision bar sticks to the screen
@@ -544,12 +547,15 @@ export function ChatThread({ chat, onRetry, onNew, busy, canApprove = false, onA
         <div data-stage="path" className="relative z-10 -mt-5 border-b border-line bg-canvas pb-3 pt-5 lg:sticky lg:-top-5">
           <TaskPath stops={pathOf({ conversation: chat.row, turns: chat.turns, oracle_required: chat.oracleRequired ?? false, oracle: chat.oracle ?? null, job: chat.job ?? null })} t={t} />
           <Runner agent={chat.row.agent} model={chat.row.model} t={t} />
+          {run && <div className="mt-2"><RunNow run={run} t={t} /></div>}
         </div>
       )}
       {/* D-819: the stage outlines the start of the interview */}
       <div data-stage="interview" className="space-y-4">{chat.turns.slice(0, 2).map((x) => <Turn key={x.seq} turn={x} t={t} a={{ row: chat.row, canApprove, busy, onApprove }} />)}</div>
       {chat.turns.slice(2).map((x) => <Turn key={x.seq} turn={x} t={t} a={{ row: chat.row, canApprove, busy, onApprove }} />)}
       {chat.row.approved_spec_hash !== null && chat.oracleRequired && <OracleCard oracle={chat.oracle ?? null} criteria={approvedCriteria(chat)} short={shortApproved(chat, t)} t={t} a={{ canApprove, busy, onBuild: onBuildOracle, onApprove: onApproveOracle, jobParked: chat.job?.status === "parked", jobDecided: chat.job !== undefined && chat.job !== null && ["sealed", "approved", "delivered"].includes(chat.job.status) }} />}
+      {/* D-900: the work's artifacts (red → green, cost, the check map, the verdict) as each step is reached; the oracle card draws its own grid */}
+      {run && chat.job && <ArtifactGrid artifacts={run.artifacts.filter((a) => a.step !== "oracle")} t={t} />}
       {chat.job && <JobCard job={chat.job} t={t} conversation={chat.row.id} a={{ canApprove, busy, onApprove: onApproveJob, brought, localApproval, ...(onBring ? { onBring } : {}), ...(onRecheckJob ? { onRecheck: onRecheckJob } : {}) }} />}
       {isAnswering(chat.row.status) && (
         // D-820: the stage outlines the model thinking live

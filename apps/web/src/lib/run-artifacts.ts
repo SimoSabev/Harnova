@@ -29,6 +29,8 @@ function finish(flow: FlowStep[], artifacts: Artifact[]): RunArtifacts {
   return { flow, now: at >= 0 ? (flow[at]?.id ?? null) : null, next: next?.id ?? null, artifacts };
 }
 
+/** a hash as a person reads it: the first characters after "sha256:" */
+const shortHash = (h: string, n: number): string => h.replace(/^sha256:/, "").slice(0, n);
 const step = (id: FlowStepId, state: VisualStepState, note?: string): FlowStep => (note ? { id, state, note } : { id, state });
 const GATE_TONE: Record<string, VisualTone> = { pass: "ok", fail: "bad", unknown: "warn", "n/a": "mute", pending: "mute" };
 const short = (detector: string): string => detector.split(".")[0] ?? detector;
@@ -93,11 +95,11 @@ export function chatArtifacts(f: ConversationFeed, t: T): RunArtifacts {
   const flow = [
     step("interview", interview),
     step("spec", spec),
-    step("oracle", oracle, o && o.tests > 0 ? t("art.note.tests", { n: o.tests, red }) : undefined),
+    step("oracle", oracle, o && o.red_on_base.length > 0 ? t("art.note.tests", { red, of: o.red_on_base.length }) : undefined),
     step("sandbox", sandbox, j && j.units.length > 0 ? t("art.note.units", { n: passedUnits, of: j.units.length }) : undefined),
     step("recheck", recheck, j && j.gates.length > 0 && recheck !== "next" ? t("art.note.gates", { n: ran, of: j.gates.length }) : undefined),
     step("verdict", verdict, j?.seal ? t(VERDICT_KEY[j.seal.verdict] ?? "verdict.unknown") : undefined),
-    step("ledger", ledger, j?.seal ? t("art.note.seal", { hash: j.seal.hash.slice(0, 8) }) : undefined),
+    step("ledger", ledger, j?.seal ? t("art.note.seal", { hash: shortHash(j.seal.hash, 8) }) : undefined),
   ];
 
   const artifacts: Artifact[] = [];
@@ -113,16 +115,16 @@ export function chatArtifacts(f: ConversationFeed, t: T): RunArtifacts {
     const criteria = new Set<string>([...(o?.red_on_base.map((x) => x.criterion_id) ?? []), ...j.units.flatMap((u) => u.criteria)]);
     const total = criteria.size;
     if (total > 0) {
-      const before = o ? o.red_on_base.filter((x) => !x.red).length : 0;
+      const redBefore = o ? o.red_on_base.filter((x) => x.red).length : 0;
       const green = new Set(j.units.filter((u) => u.status === "passed").flatMap((u) => u.criteria.filter((c) => !u.failing.includes(c))));
       artifacts.push({
         id: "red-green", step: "sandbox",
-        spec: { kind: "bars", title: t("art.redGreen"), bars: [{ label: t("art.greenBefore"), value: before, max: total, tone: "bad" }, { label: t("art.greenNow"), value: green.size, max: total, tone: green.size === total ? "ok" : "info" }] },
+        spec: { kind: "bars", title: t("art.redGreen"), bars: [{ label: t("art.redBefore"), value: redBefore, max: total, tone: "bad" }, { label: t("art.greenNow"), value: green.size, max: total, tone: green.size === total ? "ok" : "info" }] },
       });
     }
     artifacts.push({
       id: "cost", step: "sandbox",
-      spec: { kind: "metrics", title: t("art.cost"), items: [{ label: t("art.spent"), value: t.usd(c.usd) }, { label: t("art.budget"), value: t.usd(c.budget_usd) }, { label: t("art.units"), value: t("art.note.units", { n: passedUnits, of: j.units.length }) }] },
+      spec: { kind: "metrics", title: t("art.cost"), items: [{ label: t("art.spent"), value: t.usd(c.usd) }, { label: t("art.budget"), value: t.usd(c.budget_usd) }, { label: t("art.units"), value: `${passedUnits}/${j.units.length}` }] },
     });
   }
   if (j && j.gates.length > 0 && (recheck === "now" || recheck === "done")) artifacts.push({ id: "map", step: "recheck", spec: checkMap(t, j.gates) });
@@ -133,7 +135,7 @@ export function chatArtifacts(f: ConversationFeed, t: T): RunArtifacts {
         { label: t("art.verdict"), value: t(VERDICT_KEY[j.seal.verdict] ?? "verdict.unknown") },
         { label: t("art.checked"), value: String(j.seal.checked.length) },
         { label: t("art.unchecked"), value: String(j.seal.unchecked.length) },
-        { label: t("art.seal"), value: j.seal.hash.slice(0, 12) },
+        { label: t("art.seal"), value: shortHash(j.seal.hash, 12) },
       ] },
     });
   }

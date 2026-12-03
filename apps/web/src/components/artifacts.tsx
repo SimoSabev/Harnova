@@ -110,17 +110,17 @@ const fmtS = (n: number): string => (n >= 10 ? String(Math.round(n)) : String(Ma
 function Timeline({ spec, t }: { spec: Extract<VisualSpec, { kind: "timeline" }>; t: T }) {
   const lanes = [...new Set(spec.spans.map((s) => s.lane))].slice(0, 10);
   const end = Math.max(1, ...spec.spans.map((s) => s.end_s));
-  const W = 600;
-  const L = 86;
-  const ROW = 20;
+  const W = 900;
+  const L = 96;
+  const ROW = 18;
   const H = lanes.length * ROW + 18;
   const x = (s: number): number => L + (s / end) * (W - L - 6);
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={spec.title}>
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto max-h-56 w-full" role="img" aria-label={spec.title}>
       {lanes.map((lane, i) => (
         <g key={lane}>
           <line x1={L} x2={W - 6} y1={i * ROW + ROW / 2} y2={i * ROW + ROW / 2} stroke="var(--line)" strokeWidth={1} />
-          <text x={L - 6} y={i * ROW + ROW / 2 + 4} textAnchor="end" fontSize={11} fill="var(--mute)" fontFamily="var(--font-mono)">{lane.slice(0, 12)}</text>
+          <text x={L - 6} y={i * ROW + ROW / 2 + 4} textAnchor="end" fontSize={10} fill="var(--mute)" fontFamily="var(--font-mono)">{lane.slice(0, 12)}</text>
         </g>
       ))}
       {spec.spans.map((s, k) => {
