@@ -11,11 +11,11 @@ const typeName = (t: T, type: string) => ((TYPES as readonly string[]).includes(
 const ROLE: Record<string, Key> = { planner: "job.role.planner", writer: "job.role.writer", advisor: "job.role.advisor", reviewer: "presenting.role.reviewer", lead: "presenting.role.lead" };
 const SHOWN = 6;
 
-function Block({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
+function Block({ id, title, page, children }: { id: string; title: string; page: boolean; children: React.ReactNode }) {
   return (
-    <div data-stage={id} className="flex min-w-0 flex-col gap-2 rounded-[14px] border border-line bg-canvas p-5">
-      <h4 className="text-lg font-semibold text-accent-text">{title}</h4>
-      <div className="flex flex-col gap-2 text-base leading-relaxed">{children}</div>
+    <div data-stage={id} className={`flex min-w-0 flex-col gap-2 rounded-[14px] border border-line bg-canvas ${page ? "p-4" : "p-5"}`}>
+      <h4 className={`${page ? "text-base" : "text-lg"} font-semibold text-accent-text`}>{title}</h4>
+      <div className={`flex flex-col gap-2 ${page ? "text-sm" : "text-base"} leading-relaxed`}>{children}</div>
     </div>
   );
 }
@@ -32,19 +32,21 @@ function Chips({ xs }: { xs: readonly string[] }) {
 
 const None = ({ text }: { text: string }) => <p className="text-mute">{text}</p>;
 
-export function ProjectFrameView({ frame, t }: { frame: ProjectFrame; t: T }) {
+// D-867: `page` is the everyday size on the project's own page; the room size (D-850) stays the default
+export function ProjectFrameView({ frame, t, size = "room" }: { frame: ProjectFrame; t: T; size?: "room" | "page" }) {
   const { brief, rules, profile, done } = frame;
+  const page = size === "page";
   return (
-    <section aria-label={t("presenting.project.title")} className="mt-5 flex flex-col gap-3">
+    <section aria-label={t("presenting.project.title")} className={`${page ? "" : "mt-5"} flex flex-col gap-3`}>
       <div>
-        <h3 className="text-xl font-semibold">{t("presenting.project.title")}</h3>
-        <p className="text-base text-mute">{t("presenting.project.lead")}</p>
+        <h3 className={`${page ? "font-display text-lg" : "text-xl"} font-semibold`}>{t("presenting.project.title")}</h3>
+        <p className={`${page ? "text-sm" : "text-base"} text-mute`}>{t("presenting.project.lead")}</p>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Block id="project-brief" title={t("presenting.project.brief")}>
+        <Block id="project-brief" page={page} title={t("presenting.project.brief")}>
           {brief ? (
             <>
-              <p className="text-lg">{brief.product}</p>
+              <p className={page ? "text-base" : "text-lg"}>{brief.product}</p>
               {brief.users.length > 0 && <p><span className="text-mute">{t("presenting.project.users")}: </span>{brief.users.join(" · ")}</p>}
               {brief.must_not_break.length > 0 && (
                 <div>
@@ -55,7 +57,7 @@ export function ProjectFrameView({ frame, t }: { frame: ProjectFrame; t: T }) {
             </>
           ) : <None text={t("presenting.project.briefNone")} />}
         </Block>
-        <Block id="project-rules" title={t("presenting.project.rules")}>
+        <Block id="project-rules" page={page} title={t("presenting.project.rules")}>
           {rules ? (
             <>
               <ul className="flex flex-col gap-1.5">
@@ -76,7 +78,7 @@ export function ProjectFrameView({ frame, t }: { frame: ProjectFrame; t: T }) {
             </>
           ) : <None text={t("presenting.project.rulesNone")} />}
         </Block>
-        <Block id="project-profile" title={t("presenting.project.profile")}>
+        <Block id="project-profile" page={page} title={t("presenting.project.profile")}>
           {profile ? (
             <>
               <p className="text-ok">{t("presenting.project.profileVersion", { v: profile.version })}</p>
@@ -86,7 +88,7 @@ export function ProjectFrameView({ frame, t }: { frame: ProjectFrame; t: T }) {
             </>
           ) : <None text={t("presenting.project.profileNone")} />}
         </Block>
-        <Block id="project-plan" title={t("presenting.project.plan")}>
+        <Block id="project-plan" page={page} title={t("presenting.project.plan")}>
           {done.length === 0 && !rules ? <None text={t("presenting.project.planNone")} /> : (
             <>
               {done.map((d) => (
