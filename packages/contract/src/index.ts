@@ -54,3 +54,4 @@ export * from "./limit-windows.js";
 export * from "./stage.js";
 export * from "./stage-tour.js";
 export * from "./home-layout.js";
+export * from "./visual.js";

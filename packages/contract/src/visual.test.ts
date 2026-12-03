@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import { VISUAL_FENCE, VISUAL_SVG_MAX, VisualSpec, splitVisuals } from "./visual.js";
+
+// D-900: a visual object is data — a model (the agent, Nova) or the app describes it, the app draws it with its own parts.
+describe("VisualSpec (D-900)", () => {
+  it("accepts each kind the app draws", () => {
+    const specs: unknown[] = [
+      { kind: "steps", title: "Flow", steps: [{ label: "Interview", state: "done" }, { label: "Spec", state: "now", note: "3 criteria" }, { label: "Tests", state: "next" }] },
+      { kind: "bars", title: "Tests", unit: "tests", bars: [{ label: "before", value: 0, max: 9, tone: "bad" }, { label: "after", value: 9, max: 9, tone: "ok" }] },
+      { kind: "timeline", title: "Agent", spans: [{ lane: "read", label: "src/a.ts", start_s: 0, end_s: 2.5 }, { lane: "edit", label: "src/a.ts", start_s: 2.5, end_s: 4, tone: "info" }] },
+      { kind: "grid", title: "Verdict", cells: [{ label: "D1", tone: "ok", note: "9/9" }, { label: "D2", tone: "warn" }] },
+      { kind: "metrics", title: "Cost", items: [{ label: "Tokens", value: "12 400" }, { label: "Cost", value: "$0.12", hint: "budget $2" }] },
+      { kind: "svg", title: "Sketch", svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>' },
+    ];
+    for (const s of specs) expect(VisualSpec.safeParse(s).success, JSON.stringify(s)).toBe(true);
+  });
+
+  it("refuses an unknown kind, extra keys, bad numbers and too much", () => {
+    expect(VisualSpec.safeParse({ kind: "html", title: "x", html: "<b>x</b>" }).success).toBe(false);
+    expect(VisualSpec.safeParse({ kind: "metrics", title: "x", items: [{ label: "a", value: "1" }], onclick: "x" }).success).toBe(false);
+    expect(VisualSpec.safeParse({ kind: "bars", title: "x", bars: [{ label: "a", value: -1 }] }).success).toBe(false);
+    expect(VisualSpec.safeParse({ kind: "bars", title: "x", bars: [{ label: "a", value: Number.NaN }] }).success).toBe(false);
+    expect(VisualSpec.safeParse({ kind: "timeline", title: "x", spans: [{ lane: "a", label: "b", start_s: 3, end_s: 1 }] }).success).toBe(false);
+    expect(VisualSpec.safeParse({ kind: "steps", title: "x", steps: [] }).success).toBe(false);
+    expect(VisualSpec.safeParse({ kind: "grid", title: "x".repeat(200), cells: [{ label: "a", tone: "ok" }] }).success).toBe(false);
+    expect(VisualSpec.safeParse({ kind: "svg", title: "x", svg: `<svg>${"a".repeat(VISUAL_SVG_MAX)}</svg>` }).success).toBe(false);
+  });
+
+  it("an svg must be one svg element, never a page", () => {
+    expect(VisualSpec.safeParse({ kind: "svg", title: "x", svg: "<html><body><svg></svg></body></html>" }).success).toBe(false);
+    expect(VisualSpec.safeParse({ kind: "svg", title: "x", svg: "<p>hi</p>" }).success).toBe(false);
+  });
+});
+
+describe("splitVisuals (D-900)", () => {
+  const fence = (body: string): string => "```" + VISUAL_FENCE + "\n" + body + "\n```";
+
+  it("text without a fence stays one text part", () => {
+    expect(splitVisuals("plain words")).toEqual([{ kind: "text", text: "plain words" }]);
+  });
+
+  it("cuts a fenced visual out of the text, in order", () => {
+    const spec = { kind: "metrics", title: "Cost", items: [{ label: "Tokens", value: "10" }] };
+    const parts = splitVisuals(`Before\n${fence(JSON.stringify(spec))}\nAfter`);
+    expect(parts).toEqual([
+      { kind: "text", text: "Before\n" },
+      { kind: "visual", spec },
+      { kind: "text", text: "\nAfter" },
+    ]);
+  });
+
+  it("a fence that is not a valid visual is a bad part (shown as such), never drawn", () => {
+    const parts = splitVisuals(fence('{"kind":"html","title":"x"}'));
+    expect(parts).toHaveLength(1);
+    expect(parts[0]?.kind).toBe("bad");
+    expect(splitVisuals(fence("not json"))[0]?.kind).toBe("bad");
+  });
+
+  it("an unclosed fence (the model still writing) is left as text", () => {
+    const text = "Look:\n```" + VISUAL_FENCE + '\n{"kind":"metrics"';
+    expect(splitVisuals(text)).toEqual([{ kind: "text", text }]);
+  });
+
+  it("other code fences are untouched", () => {
+    const text = "```ts\nconst a = 1;\n```";
+    expect(splitVisuals(text)).toEqual([{ kind: "text", text }]);
+  });
+});
