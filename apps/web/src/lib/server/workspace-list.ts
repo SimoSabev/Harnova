@@ -5,23 +5,29 @@ import { agoShort } from "../side-list";
 import { taskTitle } from "../task-title";
 import { conversationState, mergeByTime, openConversationsToList, pastTime, sessionState, sessionSubs, sessionsOf } from "../task-list";
 import { openConversations } from "./conversation";
-import { board, latestJobs, repos } from "./queries";
+import { allTasks, board, latestJobs, repos } from "./queries";
+import { asUser } from "./sql";
 import type { Db } from "./sql";
 
 // The workspace's list (the tasks page's left column), built once. D-633: a conversation is one session — its oracle,
 // units, final check, single-agent comparison and started task are its sub-sessions (D-554 folded them into one row);
 // "Ask first" conversations that are not a task or a job yet are sessions too (D-583). Each session carries its project.
 // D-624: the waiting count of the rail's badge and of the window title is this list's own, so all three say one number.
-export async function workspaceList(d: Db, uid: string, org: string, t: T, now: Date = new Date()): Promise<WsTask[]> {
-  const [b, convs, projects, jobs] = await Promise.all([board(d, uid, org), openConversations(d, uid, org), repos(d, uid, org), latestJobs(d, uid, org)]);
+// D-881: that everyday list is the newest 100 rows of what the board shows (20 per column, closed ones of the last week).
+// `all` is the whole list — every task and open conversation, however old — for the search and a project's page; the
+// everyday one, and with it Home, the badge and the dock, is unchanged.
+const EVERYDAY = 100;
+export async function workspaceList(d: Db, uid: string, org: string, t: T, now: Date = new Date(), o: { all?: boolean } = {}): Promise<WsTask[]> {
+  const cut = o.all ? Number.POSITIVE_INFINITY : EVERYDAY;
+  const [tasks, convs, projects, jobs] = await Promise.all([o.all ? allTasks(d, uid, org) : board(d, uid, org).then((b) => b.columns.flatMap((col) => col.items)), openConversations(d, uid, org, o.all ? 1000 : 50), repos(d, uid, org), latestJobs(d, uid, org)]);
   const names = new Map(projects.map((p) => [p.id, p.full_name]));
   const project = (id: string | null | undefined) => ({ project: id ?? null, projectName: (id && names.get(id)) || "" });
-  const rows = b.columns.flatMap((col) => col.items).sort((x, y) => (x.updated_at < y.updated_at ? 1 : -1));
+  const rows = tasks.sort((x, y) => (x.updated_at < y.updated_at ? 1 : -1));
   const sub = (x: (typeof rows)[number]): WsSub => {
     const s = statusOf(x, t.lang);
     return { id: x.id, href: `/?task=${x.id}`, text: taskTitle(x, t), tone: s.tone, label: s.label, ago: ago(x.updated_at, now, t.lang), when: agoShort(x.updated_at, now, t.lang) };
   };
-  const sessions = sessionsOf(rows).slice(0, 100).map((it) => {
+  const sessions = sessionsOf(rows).slice(0, cut).map((it) => {
     if (it.kind === "task") return { ...sub(it.row), ...project(it.row.repo_id), at: it.row.updated_at };
     const newest = it.rows[0] as (typeof rows)[number];
     // D-709: the session's state is its latest job's (a sealed job waits for the person though its tasks are closed);
@@ -47,5 +53,14 @@ export async function workspaceList(d: Db, uid: string, org: string, t: T, now: 
     // D-827: a project's interview is marked, so Home counts it apart and folds a project's older ones
     return { id: v.id, href: `/?chat=${v.id}`, text: v.text || t("task.conv.untitled"), tone: st.tone, label: t(st.key), ago: ago(v.updated_at, now, t.lang), when: agoShort(v.updated_at, now, t.lang), ...project(v.repo), ...(v.purpose === "project" ? { interview: true } : {}), at: v.updated_at };
   });
-  return mergeByTime(sessions, convRows).slice(0, 100).map(({ at: _at, conversation: _c, ...rest }: WsTask & { at: string; conversation?: string }) => rest);
+  return mergeByTime(sessions, convRows).slice(0, cut).map(({ at: _at, conversation: _c, ...rest }: WsTask & { at: string; conversation?: string }) => rest);
+}
+
+/** D-881: the projects that have a task or an open conversation, whatever its age — the list's project picker */
+export async function projectsWithTasks(d: Db, uid: string, org: string): Promise<Set<string>> {
+  return asUser(d, uid, async (sql) => new Set((await sql.query<{ id: string }>(
+    `select distinct t.repo_id::text as id from public.tasks t where t.org_id = $1::uuid
+     union select distinct c.repo_id::text from public.conversations c where c.org_id = $1::uuid and c.repo_id is not null and c.job_id is null and c.task_id is null`,
+    [org],
+  )).rows.map((r) => r.id)));
 }

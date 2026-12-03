@@ -1,9 +1,10 @@
 import { workspaceList } from "./workspace-list";
-import { translator } from "../../i18n/t";
+import { parseLang, translator } from "../../i18n/t";
+import { filterTasks, listFilterOf } from "../side-list";
 import { homeQueue } from "../home";
 import { ApproveBody, CreateTaskBody, FailureLabelBody, applyComments, approve, createTask, fixCiTask, labelFailure, retryTask, stopTask } from "./actions";
 import type { Result, SecondFactor } from "./actions";
-import { checkCsrf, checkOrigin, readJsonBody } from "./guard";
+import { checkCsrf, checkOrigin, cookieValue, readJsonBody } from "./guard";
 import type { RateLimiter } from "./guard";
 import { SwitchBody, listChannels, switchChannel } from "./channels";
 import { SubscribeBody, subscribePush } from "./push";
@@ -94,6 +95,18 @@ export async function getInbox(req: Request, d: ApiDeps): Promise<Response> {
   // D-624: `waiting` is the list's own count, so the desktop's badge says what the list and the window title say
   const [ib, list] = await Promise.all([inbox(d.db, c.uid, c.org), workspaceList(d.db, c.uid, c.org, translator("en"))]);
   return json(200, { ...ib, waiting: homeQueue(list).counts.waiting });
+}
+
+/** D-881: the task list's search — the rows of the whole list (not the everyday newest 100) that the filter leaves, in
+ * the person's language. Read-only, for any member; the rows are those the pages already show. */
+export async function getTaskList(req: Request, d: ApiDeps): Promise<Response> {
+  const c = await ctx(req, d);
+  if (c instanceof Response) return c;
+  const f = listFilterOf(new URL(req.url).searchParams);
+  if (!f) return json(400, { error: "bad_query" });
+  const t = translator(parseLang(cookieValue(req, "lang") ?? undefined, req.headers.get("accept-language")));
+  const found = filterTasks(await workspaceList(d.db, c.uid, c.org, t, new Date(), { all: true }), f);
+  return json(200, { tasks: found.rows, found: found.matched });
 }
 
 export async function getBoard(req: Request, d: ApiDeps): Promise<Response> {

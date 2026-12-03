@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { translator } from "../i18n/t";
-import { DONE_SHOWN, DONE_STEP, agoShort, doneShown, filterOn, filterTasks, listProject, listProjects, rowNote, shortProject, sideSections, titleHit } from "./side-list";
+import { DONE_SHOWN, DONE_STEP, ListFound, agoShort, doneShown, filterOn, filterTasks, listFilterOf, listProject, listProjects, listSearchUrl, rowNote, shortProject, sideSections, titleHit, withOpen } from "./side-list";
 
 // D-874 (Simo 3.12.2026: "the side bar is very messy"): the list in the order of what the person does — what waits for
 // them, then what runs, then what is done; one kind of row everywhere; the done ones folded after the first few.
@@ -126,6 +126,54 @@ describe("filterTasks", () => {
   });
   it("nothing found is an empty list and a zero", () => {
     expect(filterTasks(tasks, { q: "zzz", project: "p1" })).toEqual({ rows: [], matched: 0 });
+  });
+});
+
+// D-881: with a filter on, the list asks the server, which searches the whole list (the everyday one is the newest 100)
+describe("the search's address and what the server reads from it", () => {
+  const P = "d0000000-0000-4000-8000-0000000000b1";
+  it("the words and the project go in the address; the server reads the same filter back", () => {
+    const url = listSearchUrl({ q: "  dual  prices ", project: P });
+    expect(url).toBe(`/api/tasks/list?q=dual+prices&project=${P}`);
+    expect(listFilterOf(new URL(url, "http://x").searchParams)).toEqual({ q: "dual prices", project: P });
+    expect(listSearchUrl({ q: "цени в евро", project: null })).toBe("/api/tasks/list?q=%D1%86%D0%B5%D0%BD%D0%B8+%D0%B2+%D0%B5%D0%B2%D1%80%D0%BE");
+    expect(listFilterOf(new URLSearchParams("q=%D1%86%D0%B5%D0%BD%D0%B8"))).toEqual({ q: "цени", project: null });
+    expect(listSearchUrl({ q: "", project: P })).toBe(`/api/tasks/list?project=${P}`);
+  });
+  it("no filter, a project that is not an id, or words too long: nothing to search", () => {
+    expect(listFilterOf(new URLSearchParams(""))).toBeNull();
+    expect(listFilterOf(new URLSearchParams("q=+++"))).toBeNull();
+    expect(listFilterOf(new URLSearchParams("project=shop"))).toBeNull();
+    expect(listFilterOf(new URLSearchParams(`q=${"a".repeat(201)}`))).toBeNull();
+    expect(listFilterOf(new URLSearchParams(`q=${"a".repeat(200)}`))).toEqual({ q: "a".repeat(200), project: null });
+  });
+});
+
+describe("ListFound", () => {
+  const row = { id: "t_1", href: "/?task=t_1", text: "Fix", tone: "green", label: "Closed", ago: "2 hours ago", when: "2h", project: null, projectName: "" };
+  it("the server's reply is read as rows of the list", () => {
+    const r = ListFound.safeParse({ tasks: [{ ...row, subs: [{ id: "t_2", href: "/?task=t_2", text: "Part", tone: "gray", label: "Closed", ago: "1h" }], review: true }], found: 1 });
+    expect(r.success && r.data.tasks[0]?.subs?.[0]?.id).toBe("t_2");
+  });
+  it("anything else is refused", () => {
+    expect(ListFound.safeParse({ tasks: [{ ...row, tone: "pink" }], found: 1 }).success).toBe(false);
+    expect(ListFound.safeParse({ tasks: [{ ...row, href: "https://evil.example/" }], found: 1 }).success).toBe(false);
+    expect(ListFound.safeParse({ error: "not_signed_in" }).success).toBe(false);
+  });
+});
+
+describe("withOpen", () => {
+  const rows = [{ id: "a" }, { id: "b", subs: [{ id: "b1" }] }];
+  const local = [{ id: "x" }, { id: "y", subs: [{ id: "y1" }] }, { id: "a" }];
+  it("the open task stays in what the server found: taken from the page's own list, put first", () => {
+    expect(withOpen(rows, local, "x").map((r) => r.id)).toEqual(["x", "a", "b"]);
+    expect(withOpen(rows, local, "y1").map((r) => r.id)).toEqual(["y", "a", "b"]);
+  });
+  it("nothing is added when it is already there, when nothing is open, or when the page does not have it", () => {
+    expect(withOpen(rows, local, "a")).toBe(rows);
+    expect(withOpen(rows, local, "b1")).toBe(rows);
+    expect(withOpen(rows, local, null)).toBe(rows);
+    expect(withOpen(rows, local, "zzz")).toBe(rows);
   });
 });
 
