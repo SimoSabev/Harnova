@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { E2E_DB } from "../playwright.config";
-import { RUN_WAIT_MS, TOUR, TOUR_ASK, TOUR_GO_AHEAD, TOUR_HEARD, TOUR_HELLO, TOUR_LINE_WORDS, TOUR_STARTED, TOUR_TYPED, tourBudgetMs, wordsOf } from "../src/lib/stage-tour";
+import { RUN_MORE_MS, RUN_QUIET_MS, TOUR, TOUR_ASK, TOUR_GO_AHEAD, TOUR_HEARD, TOUR_HELLO, TOUR_LINE_WORDS, TOUR_LIVE_READY, TOUR_STARTED, TOUR_TYPED, tourBudgetMs, wordsOf } from "../src/lib/stage-tour";
 import { notStageLines } from "../src/lib/stage-gate";
 import { advanceJob, stageProofs, stageTemplate } from "./stage-fixture";
 
@@ -15,12 +15,11 @@ import { advanceJob, stageProofs, stageTemplate } from "./stage-fixture";
 // D-870 (Simo 3.12.2026: "it is good, but you cannot understand how one task works"): a quick pass through every page,
 // one line each; then one task run by her — she takes it from "Simo", sends it, shows that Harnova asks first, opens the
 // same task prepared earlier, explains its criteria and tests, asks Simo to approve the start (his press, never hers:
-// the test clicks it as a person would) and says a line at each real state of the job — with a quarter of a minute on
-// the task the check caught while the agent writes; when it is sealed she says so by herself and shows the result — the change, the checks, what remains
-// (the merge, which she asks Simo for and never presses) — and hands back. There is no worker in the e2e: the job the
-// stage really starts is moved on by the test as a worker would move it (e2e/stage-fixture.ts advanceJob). When the job
-// gives no result (it never moves, nobody starts it, the clicker moves her on), she says how it stands and shows the
-// same task finished earlier, as such.
+// the test clicks it as a person would). After the rehearsal with a real run (Simo: "far too long a wait"): no dead
+// waiting — right after the start one line about the agent, then the task the check caught, then the walk through the
+// same task finished earlier (said as such), then back to the live run: sealed — "ours is done" and its verdict; else
+// its new states, 10 s of silence at most, "still working". There is no worker in the e2e: the job Simo's press really
+// starts is moved on by the test as a worker would move it (e2e/stage-fixture.ts advanceJob).
 interface Line { text: string; sent: number; start: number | null; end: number | null; loud: boolean; via: "live" | "ready"; own: boolean }
 interface Log {
   shows: string[];
@@ -54,6 +53,8 @@ const TASK = [
   "Harnova написа тестовете преди работата. Сега са червени — работата още я няма.",
 ];
 const RUN = ["Агентът първо разделя работата на части.", "Сега пише кода, част по част — отделно от твоя проект.", "Агентът казва, че е готов. Harnova сама проверява кода му — със скритите тестове."];
+/** a state that lasts gets one more line (what the job's card says of it) */
+const MORE = ["Още пише. Всяка част се проверява с тестовете, щом е готова.", "Сега Harnova пуска всички тестове върху цялата работа."];
 /** the caught task of the fixture, shown while the agent works: a test file that was never run */
 const CAUGHT = ["Докато работи — друга задача, от по-рано. Там агентът каза, че е готов.", "Harnova я провери сама: провал.", "Ето защо. Един тестов файл изобщо не е пуснат."];
 const READY = "Симо, готово е. Ето, виж.";
@@ -61,16 +62,19 @@ const CHANGE = "Това е промяната — кодът, който аге
 const RULE = "Присъдата идва от тези проверки, а не от думите на агента.";
 const REMAINS = "Остава кодът да влезе в папката ти. Този бутон натискаш ти, Симо.";
 const END = "Симо, сега си ти. Продължи — аз отивам да работя.";
-const EARLIER = "Ето същата задача, свършена по-рано.";
-/** the finished copy of the fixture: "Passed, with a note" — eight of its ten checks, one changed line no test checks */
-const EARLIER_RESULT = [EARLIER, CHANGE, "Мина, с бележка: 8 от 10 проверки.", "Ето защо. Нарочно счупен ред — а тестовете не забелязаха.", RULE, REMAINS, END];
+const REMAINS_SHOWN = "Остава кодът да влезе в папката ти. Този бутон натиска само човек.";
+const EARLIER = "Симо, същата задача, пусната по-рано, е готова. Ето, виж.";
+const STILL = "Още работи. Ще я видим след въпросите.";
+/** the walk through the finished copy of the fixture: "Passed, with a note" — eight of its ten checks, one changed line
+ * no test checks; its merge is named, not asked for */
+const EARLIER_RESULT = [EARLIER, CHANGE, "Мина, с бележка: 8 от 10 проверки.", "Ето защо. Нарочно счупен ред — а тестовете не забелязаха.", RULE, REMAINS_SHOWN];
 /** what the test Nova says by herself when she re-engages (lib/stage-fake-nova.ts FAKE_STRAY) */
 const STRAY = "Мълча и слушам.";
 /** every line the stage may say with the fixture's tasks (anything else heard aloud is a failure of the demo's rule) */
 const STAGE_LINES = [
   TOUR_HELLO, TOUR_GO_AHEAD, ...PAGES, TOUR_ASK, TOUR_HEARD, TOUR_TYPED, ...TASK, LAUNCH, TOUR_STARTED, ...RUN, ...CAUGHT,
   READY, CHANGE, "Проверено: минаха 9 от 10 проверки.", RULE, REMAINS, END,
-  "Още работи.", "Не е пусната.", ...EARLIER_RESULT,
+  TOUR_LIVE_READY, STILL, "Не е пусната.", ...EARLIER_RESULT, ...MORE,
 ];
 /** the lines that could be heard, in order (the live agent's own words with her sound off are not among them) */
 const aloud = (log: Log): Line[] => log.fake.lines.filter((l) => l.loud);
@@ -85,8 +89,8 @@ function onlyStageLines(log: Log, seenStray: boolean): void {
 }
 const OVERLAYS = "[data-stage-card], [data-stage-kicker], [data-stage-proof]";
 const BUDGET = new Map(TOUR.map((s) => [s.id, tourBudgetMs(s)]));
-/** the steps of a run that reaches the live task's own result (nothing failed in it: no "why") */
-const LIVE_STEPS = TOUR.map((s) => s.id).filter((id) => id !== "why");
+/** the steps of a run whose live task is sealed once she is back on it: every step of the tour */
+const LIVE_STEPS = TOUR.map((s) => s.id);
 let proofs: { caught: string; done: string };
 
 test.beforeAll(async () => {
@@ -169,11 +173,10 @@ function order(lines: Line[], ms: number, but: readonly string[] = []): string[]
   }
   return gaps;
 }
-/** her waits: for Simo's press on the approval, for the job's states (also once she is back from the caught task), and
- * for his press on the merge */
-const WAITS = [LAUNCH, TOUR_STARTED, ...RUN, CAUGHT.at(-1)!, REMAINS];
-/** her waits for the agent's own work: the two steps on the live run */
-const runMs = (log: Log): number => log.steps.filter((s) => s.id === "run" || s.id === "run-on").reduce((n, s) => n + (s.ms ?? 0), 0);
+/** her waits: for Simo's press on the approval, and — back on the live run after the walk-through — for its states */
+const WAITS = [LAUNCH, REMAINS_SHOWN, ...RUN, ...MORE];
+/** her wait for the agent's own work: the step back on the live run */
+const runMs = (log: Log): number => log.steps.filter((s) => s.id === "run-on").reduce((n, s) => n + (s.ms ?? 0), 0);
 
 /** what a run took, step by step, for the report (her part with and without the agent's own time) */
 function timing(name: string, log: Log): void {
@@ -204,19 +207,25 @@ function simo(page: Page): (l: Log) => Promise<void> {
     if (box) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   };
 }
-/** the worker's part, by hand: each state of the job comes a moment after she has named the one before it */
+/** the worker's part, by hand: the agent writes while she shows the caught task; each later state comes a moment after
+ * she has named the one before it — so back on the live run she finds it writing, then checking, then sealed */
 function worker(): (l: Log) => Promise<void> {
   const did = new Set<string>();
   return async (l) => {
-    for (const [seen, to] of [["run:planning", "running"], ["run:running", "converging"], ["run:converging", "sealed"]] as const) {
-      if (did.has(to) || !l.shows.includes(seen)) continue;
+    const moves: [boolean, "running" | "converging" | "sealed"][] = [
+      [l.steps.some((s) => s.id === "caught"), "running"],
+      [l.shows.includes("run:running"), "converging"],
+      [l.shows.includes("run:converging"), "sealed"],
+    ];
+    for (const [seen, to] of moves) {
+      if (did.has(to) || !seen) continue;
       did.add(to);
       await advanceJob(E2E_DB, liveOf(l), to);
     }
   };
 }
 
-test("the whole tour: every page in a line, the task from Simo's voice, his press approves the start, she follows the agent's real states (the caught task meanwhile), the result, the hand-over — and nothing heard but its lines", async ({ page }) => {
+test("the whole tour: every page in a line, the task from Simo's voice, his press approves the start; the caught task and the earlier result while the agent works; back on the live run its states, its seal and its verdict; the hand-over — and nothing heard but its lines", async ({ page }) => {
   test.setTimeout(300_000);
   await arm(page, { done: proofs.done, caught: proofs.caught });
   // the clicker wakes her (→ / PageDown)
@@ -224,17 +233,11 @@ test("the whole tour: every page in a line, the task from Simo's voice, his pres
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.presenting ?? null), { timeout: 5000 }).toBe("1");
   const work = worker();
   const approve = simo(page);
-  let merged = false;
   const { log, zoom, overlays, stray, hint } = await follow(page, {
     until: Date.now() + 260_000,
     onLog: async (l) => {
       await approve(l);
       await work(l);
-      // Simo presses the merge bar's button when she asks him to (a real, trusted click)
-      if (merged || !l.fake.lines.some((x) => x.text === REMAINS && x.end !== null)) return;
-      merged = true;
-      const box = await page.locator("[data-stage='job-approve'] button").last().boundingBox();
-      if (box) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     },
   });
   expect(log.done).toBe(true);
@@ -256,9 +259,14 @@ test("the whole tour: every page in a line, the task from Simo's voice, his pres
   for (const l of lines) expect(wordsOf(l.text), l.text).toBeLessThanOrEqual(TOUR_LINE_WORDS);
   // the story, word for word: the pages, the task, her run as the job really moved, its own result, the hand-over
   expect(lines.map((l) => l.text)).toEqual([
-    TOUR_HELLO, TOUR_GO_AHEAD, ...PAGES, TOUR_ASK, TOUR_HEARD, ...TASK, LAUNCH, TOUR_STARTED, RUN[0], RUN[1], ...CAUGHT, RUN[2],
-    READY, CHANGE, "Проверено: минаха 9 от 10 проверки.", RULE, REMAINS, END,
+    TOUR_HELLO, TOUR_GO_AHEAD, ...PAGES, TOUR_ASK, TOUR_HEARD, ...TASK, LAUNCH, TOUR_STARTED, RUN[0], ...CAUGHT, ...EARLIER_RESULT,
+    RUN[1], RUN[2], TOUR_LIVE_READY, "Проверено: минаха 9 от 10 проверки.", END,
   ]);
+  // no dead waiting: from her line about the started agent to the caught task there is no pause to speak of
+  const gapAfter = (text: string): number => lines[lines.findIndex((l) => l.text === text) + 1]!.start! - lines.find((l) => l.text === text)!.end!;
+  expect(gapAfter(RUN[0]!)).toBeLessThanOrEqual(3000);
+  // back on the live run she was never silent for longer than her limit
+  for (const t of [REMAINS_SHOWN, RUN[1]!, RUN[2]!]) expect(gapAfter(t), t).toBeLessThanOrEqual(RUN_QUIET_MS + 3000);
   // "starting it" was said only after Simo's press had really started the job
   expect(lines.find((l) => l.text === TOUR_STARTED)!.sent).toBeGreaterThan(log.steps.find((s) => s.id === "launch")!.at);
   // without the agent's own time, her part is short
@@ -277,11 +285,14 @@ test("the whole tour: every page in a line, the task from Simo's voice, his pres
   expect(at("interview").path).toMatch(/^\/\?chat=c_/);
   expect(at("interview").path).not.toBe(at("spec").path);
   expect(at("spec").path).toMatch(/^\/\?chat=c_stage/);
-  // the result is the live task's own, on its own page
-  for (const id of ["launch", "run", "run-on", "ready", "change", "verdict", "rule", "remains", "end"]) expect(at(id).path, id).toBe(at("spec").path);
+  // the live task on its own page, before and after the walk-through — and the hand-over stays there
+  for (const id of ["launch", "run", "run-on", "live-verdict", "end"]) expect(at(id).path, id).toBe(at("spec").path);
   // the caught task on its own page, with the check that failed outlined
   for (const id of ["caught", "caught-verdict", "caught-why"]) expect(at(id).path, id).toMatch(/^\/\?chat=c_caught/);
   expect(at("caught-why").mark).toBe("check-bad|job-question|checks|gates");
+  // the walk-through is the same task finished earlier, on its own page
+  for (const id of ["ready", "change", "verdict", "why", "rule", "remains"]) expect(at(id).path, id).toMatch(/^\/\?chat=c_done/);
+  expect(at("why").mark).toBe("check-bad");
   for (const s of log.steps) expect(s.mark, `${s.id} outlined`).not.toBeNull();
   expect(at("page-research").mark).toBe("research|research-form|css:main");
   expect(at("page-settings").mark).toBe("settings-hub|css:main");
@@ -291,9 +302,9 @@ test("the whole tour: every page in a line, the task from Simo's voice, his pres
   expect(at("remains").mark).toBe("job-approve");
   const shows = log.shows;
   expect(shows).toContain("hop:project-rules");
-  // no step held the tour: each inside its budget, none ran out, nothing left unsaid; only "why" had nothing to say
+  // no step held the tour: each inside its budget, none ran out, nothing left unsaid
   for (const s of log.steps) expect(s.ms, `${s.id} took`).toBeLessThanOrEqual(BUDGET.get(s.id)!);
-  expect(shows.filter((s) => /^(budget|skip|line|nav):/.test(s))).toEqual(["skip:why"]);
+  expect(shows.filter((s) => /^(budget|skip|line|nav):/.test(s))).toEqual([]);
   // the task came from Simo's voice and was typed and sent; the microphone was open only for his two answers (the
   // go-ahead and the task), each time closed again before the next line; his reminder stood on the screen meanwhile
   expect(shows).toContain("task:voice");
@@ -302,10 +313,11 @@ test("the whole tour: every page in a line, the task from Simo's voice, his pres
   // the start was Simo's own press (the stage never approves); she followed the job's three real states to the seal
   expect(shows.filter((s) => s.startsWith("start:"))).toEqual(["start:person"]);
   expect(shows.filter((s) => s.startsWith("run:"))).toEqual(["run:planning", "run:running", "run:converging", "run:sealed"]);
-  // the merge was his press as well: the stage pressed the send, nothing else
+  // the merge of the earlier task was only named: nothing was asked there and nobody pressed it; the stage pressed the
+  // send, nothing else
   expect(shows.filter((s) => s === "click").length).toBe(1);
-  expect(shows).toContain("approve:person");
-  expect(log.byPerson).toBe(2);
+  expect(shows.filter((s) => s.startsWith("approve:"))).toEqual(["approve:shown"]);
+  expect(log.byPerson).toBe(1);
   // the badge: PREPARED on the task made before the show, LIVE on the pages and once the agent runs; the agent's real time
   expect(shows).toContain("badge:live");
   expect(shows).toContain("badge:prepared");
@@ -326,7 +338,7 @@ test("the whole tour: every page in a line, the task from Simo's voice, his pres
   expect(((await readLog(page)) as Log).fake.ended).toBe(true);
 });
 
-test("a quiet Simo and a job that does not finish: T types the task; the clicker moves her on; she says it still works and shows the same task finished earlier", async ({ page }) => {
+test("a quiet Simo and a job that does not finish: T types the task; back on the live run she is silent for her limit at most, says it still works and hands over", async ({ page }) => {
   test.setTimeout(300_000);
   await page.addInitScript(() => {
     (window as unknown as { __harnovaFakeSimoQuiet: boolean }).__harnovaFakeSimoQuiet = true;
@@ -336,8 +348,6 @@ test("a quiet Simo and a job that does not finish: T types the task; the clicker
   // ⌥⌘N in the desktop app sends this event
   await page.evaluate(() => window.dispatchEvent(new Event("harnova:stage-wake")));
   let typed = false;
-  let moved = false;
-  let movedOn = false;
   const approve = simo(page);
   const { log, stray } = await follow(page, {
     until: Date.now() + 260_000,
@@ -348,17 +358,6 @@ test("a quiet Simo and a job that does not finish: T types the task; the clicker
         typed = true;
         await page.keyboard.press("t");
       }
-      // the job was started and never moves (no worker): a while after her first line about it, Simo's clicker —
-      // it ends her first look (on to the caught task)…
-      if (!moved && l.fake.lines.some((x) => x.text === RUN[0] && x.end !== null && Date.now() - x.end > 2500)) {
-        moved = true;
-        await page.keyboard.press("ArrowRight");
-      }
-      // …and, back on the run that still does not move, the clicker again ends the wait itself
-      if (moved && !movedOn && l.steps.some((s) => s.id === "run-on") && l.fake.lines.some((x) => x.text === CAUGHT.at(-1) && x.end !== null && Date.now() - x.end > 3500)) {
-        movedOn = true;
-        await page.keyboard.press("ArrowRight");
-      }
     },
   });
   expect(log.done).toBe(true);
@@ -367,26 +366,30 @@ test("a quiet Simo and a job that does not finish: T types the task; the clicker
   const said = aloud(log).map((x) => x.text);
   expect(log.shows).toContain("task:typed");
   expect(said).toContain(TOUR_TYPED);
-  // Simo approved it; it is really working, so that is what she says — on its own screen — before she moves on
+  // Simo approved it; the job was started and never moves (no worker). She did not wait on its screen: the caught
+  // task, the earlier result — and back on it, still splitting the work, she says so and hands over
   expect(log.shows).toContain("start:person");
-  expect(log.shows.filter((s) => s.startsWith("run:"))).toEqual(["run:planning", "run:on", "run:skipped"]);
-  expect(said.slice(said.indexOf(LAUNCH))).toEqual([LAUNCH, TOUR_STARTED, RUN[0], ...CAUGHT, "Още работи.", ...EARLIER_RESULT]);
+  expect(log.shows.filter((s) => s.startsWith("run:"))).toEqual(["run:planning", "run:late"]);
+  expect(said.slice(said.indexOf(LAUNCH))).toEqual([LAUNCH, TOUR_STARTED, RUN[0], ...CAUGHT, ...EARLIER_RESULT, STILL, END]);
   const at = (id: string) => log.steps.find((s) => s.id === id)!;
-  expect(at("run").path).toBe(at("spec").path);
-  expect(at("run-on").path).toBe(at("spec").path);
-  // …then the same task finished earlier, with its own numbers and its own reason
-  for (const id of ["ready", "change", "verdict", "why", "rule", "remains", "end"]) expect(at(id).path, id).toMatch(/^\/\?chat=c_done/);
+  for (const id of ["run", "run-on", "end"]) expect(at(id).path, id).toBe(at("spec").path);
+  for (const id of ["ready", "change", "verdict", "why", "rule", "remains"]) expect(at(id).path, id).toMatch(/^\/\?chat=c_done/);
   expect(at("why").mark).toBe("check-bad");
-  expect(log.steps.map((s) => s.id)).toEqual(TOUR.map((s) => s.id));
-  // nobody pressed the merge: the stage did not either; after her 8 s she handed over
-  expect(log.shows).toContain("approve:none");
+  // no verdict is said for a task that is not sealed
+  expect(log.steps.map((s) => s.id)).toEqual(TOUR.map((s) => s.id).filter((id) => id !== "live-verdict"));
+  expect(log.shows.filter((s) => /^(budget|skip|line|nav):/.test(s))).toEqual(["skip:live-verdict"]);
+  // nobody pressed anything but the approval of the start
+  expect(log.shows.filter((s) => s.startsWith("approve:"))).toEqual(["approve:shown"]);
   expect(log.byPerson).toBe(1);
   expect(log.shows.filter((s) => s === "click").length).toBe(1);
-  // the waits ended with the clicker, long before their own end
-  expect(at("run").ms! + at("run-on").ms!).toBeLessThan(RUN_WAIT_MS / 4);
+  // her silence on the live screen: the limit, not more (and the line after it)
+  const lines = aloud(log);
+  const still = lines.find((l) => l.text === STILL)!;
+  const before = lines[lines.indexOf(still) - 1]!;
+  expect(still.start! - before.end!).toBeLessThanOrEqual(RUN_QUIET_MS + 4000);
+  expect(at("run-on").ms).toBeLessThanOrEqual(RUN_QUIET_MS + 8000);
   expect(log.fake.cut).toEqual([]);
-  expect(order(aloud(log), 3000, WAITS)).toEqual([]);
-  expect(log.shows.filter((s) => /^(budget|skip|line|nav):/.test(s))).toEqual([]);
+  expect(order(lines, 3000, WAITS)).toEqual([]);
   for (const s of log.steps) expect(s.ms, `${s.id} took`).toBeLessThanOrEqual(BUDGET.get(s.id)!);
   await page.keyboard.press("Escape");
   await clean(page);
@@ -396,6 +399,95 @@ test("a quiet Simo and a job that does not finish: T types the task; the clicker
   const n = after.fake.lines.length;
   await page.waitForTimeout(3000);
   expect(((await readLog(page)) as Log).fake.lines.length).toBe(n);
+});
+
+test("a live task that is sealed before the walk-through begins: its own result is the one she walks through, she asks Simo for the merge and never presses it", async ({ page }) => {
+  test.setTimeout(300_000);
+  await arm(page, { done: proofs.done, caught: proofs.caught });
+  await page.keyboard.press("PageDown");
+  const approve = simo(page);
+  let sealedNow = false;
+  let merged = false;
+  const { log, stray } = await follow(page, {
+    until: Date.now() + 260_000,
+    onLog: async (l) => {
+      await approve(l);
+      // a very fast agent: the job is sealed while she says her first line about it
+      if (!sealedNow && l.shows.includes("run:planning")) {
+        sealedNow = true;
+        await advanceJob(E2E_DB, liveOf(l), "sealed");
+      }
+      // Simo presses the merge bar's button when she asks him to (a real, trusted click)
+      if (merged || !l.fake.lines.some((x) => x.text === REMAINS && x.end !== null)) return;
+      merged = true;
+      const box = await page.locator("[data-stage='job-approve'] button").last().boundingBox();
+      if (box) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    },
+  });
+  expect(log.done).toBe(true);
+  timing("sealed at once", log);
+  onlyStageLines(log, stray);
+  const said = aloud(log).map((x) => x.text);
+  // the caught task is not shown beside a task that no longer works; the earlier copy is not needed
+  expect(said.slice(said.indexOf(LAUNCH))).toEqual([LAUNCH, TOUR_STARTED, RUN[0], READY, CHANGE, "Проверено: минаха 9 от 10 проверки.", RULE, REMAINS, END]);
+  const at = (id: string) => log.steps.find((s) => s.id === id)!;
+  for (const id of ["ready", "change", "verdict", "rule", "remains", "end"]) expect(at(id).path, id).toBe(at("spec").path);
+  expect(log.steps.map((s) => s.id)).toEqual(TOUR.filter((s) => s.path !== "caught" && !["why", "run-on", "live-verdict"].includes(s.id)).map((s) => s.id));
+  // the start and the merge were Simo's presses; the stage pressed the send, nothing else
+  expect(log.shows.filter((s) => s.startsWith("approve:"))).toEqual(["approve:person"]);
+  expect(log.byPerson).toBe(2);
+  expect(log.shows.filter((s) => s === "click").length).toBe(1);
+  expect(log.shows).toContain("run:sealed");
+  expect(log.fake.cut).toEqual([]);
+  for (const s of log.steps) expect(s.ms, `${s.id} took`).toBeLessThanOrEqual(BUDGET.get(s.id)!);
+  await page.keyboard.press("Escape");
+  await clean(page);
+});
+
+test("a slow agent: back on the live run a state that lasts gets its one more line — she is never silent there for more than her limit, and its seal is still caught", async ({ page }) => {
+  test.setTimeout(300_000);
+  await arm(page, { done: proofs.done, caught: proofs.caught });
+  await page.keyboard.press("PageDown");
+  const approve = simo(page);
+  const did = new Set<string>();
+  const { log, stray } = await follow(page, {
+    until: Date.now() + 260_000,
+    onLog: async (l) => {
+      await approve(l);
+      // the agent already writes when she first looks and still writes when she is back; the final check and the seal
+      // come only after her second line about the state before
+      const moves: [boolean, "running" | "converging" | "sealed"][] = [
+        [l.shows.includes("start:person"), "running"],
+        [l.shows.includes("run:running+"), "converging"],
+        [l.shows.includes("run:converging+"), "sealed"],
+      ];
+      for (const [seen, to] of moves) {
+        if (did.has(to) || !seen) continue;
+        did.add(to);
+        await advanceJob(E2E_DB, liveOf(l), to);
+      }
+    },
+  });
+  expect(log.done).toBe(true);
+  timing("slow agent", log);
+  onlyStageLines(log, stray);
+  const lines = aloud(log);
+  const said = lines.map((x) => x.text);
+  expect(said.slice(said.indexOf(LAUNCH))).toEqual([LAUNCH, TOUR_STARTED, RUN[1], ...CAUGHT, ...EARLIER_RESULT, MORE[0], RUN[2], MORE[1], TOUR_LIVE_READY, "Проверено: минаха 9 от 10 проверки.", END]);
+  expect(log.shows.filter((s) => s.startsWith("run:"))).toEqual(["run:running", "run:running+", "run:converging", "run:converging+", "run:sealed"]);
+  // each "one more" line comes after a real silence, and before the limit
+  for (const m of MORE) {
+    const i = said.indexOf(m);
+    const gap = lines[i]!.start! - lines[i - 1]!.end!;
+    expect(gap, m).toBeGreaterThanOrEqual(RUN_MORE_MS - 500);
+    expect(gap, m).toBeLessThanOrEqual(RUN_QUIET_MS);
+  }
+  expect(log.fake.cut).toEqual([]);
+  expect(order(lines, 3000, WAITS)).toEqual([]);
+  for (const s of log.steps) expect(s.ms, `${s.id} took`).toBeLessThanOrEqual(BUDGET.get(s.id)!);
+  expect(log.byPerson).toBe(1);
+  await page.keyboard.press("Escape");
+  await clean(page);
 });
 
 test("it never freezes: a line that never ends and a module that is not there are left behind; an approval Simo did not press is said as it is", async ({ page }) => {
@@ -425,8 +517,8 @@ test("it never freezes: a line that never ends and a module that is not there ar
   expect(log.shows).toContain("skip:exam-point");
   expect(log.shows).toContain("skip:exam-red");
   // everything after them still came, in order, to the hand-over
-  // (the caught task is shown only while an agent works: none was started, so it is left out as well)
-  expect(log.steps.map((s) => s.id)).toEqual(TOUR.filter((s) => s.id !== "exam-point" && s.id !== "exam-red" && s.path !== "caught").map((s) => s.id));
+  // (the caught task is shown only while an agent works, and there is no live run to come back to: none was started)
+  expect(log.steps.map((s) => s.id)).toEqual(TOUR.filter((s) => !["exam-point", "exam-red", "run-on", "live-verdict"].includes(s.id) && s.path !== "caught").map((s) => s.id));
   // she asked Simo for the approval and never pressed it herself: nothing was started, no clock, and she says so
   const said = aloud(log).map((x) => x.text);
   expect(said).toContain(LAUNCH);
@@ -435,7 +527,7 @@ test("it never freezes: a line that never ends and a module that is not there ar
   expect(log.byPerson).toBe(0);
   expect(log.shows).not.toContain("clock");
   expect(log.shows.filter((s) => s === "click").length).toBe(1);
-  expect(said.slice(said.indexOf(LAUNCH))).toEqual([LAUNCH, "Не е пусната.", ...EARLIER_RESULT]);
+  expect(said.slice(said.indexOf(LAUNCH))).toEqual([LAUNCH, "Не е пусната.", ...EARLIER_RESULT, END]);
   // the next line started only after the stuck one was stopped (never two voices at once)
   expect(log.fake.cut).toEqual([]);
   // the whole run: far inside the sum of the budgets
@@ -476,9 +568,20 @@ test("D-869: a live agent that talks by herself all the time — nothing of hers
   });
   await arm(page, { done: proofs.done, caught: proofs.caught });
   await page.keyboard.press("PageDown");
-  const work = worker();
   const approve = simo(page);
-  const { log, stray } = await follow(page, { until: Date.now() + 260_000, onLog: async (l) => { await approve(l); await work(l); } });
+  let moved = false;
+  const { log, stray } = await follow(page, {
+    until: Date.now() + 260_000,
+    onLog: async (l) => {
+      await approve(l);
+      // the job never moves (no worker); back on its screen, Simo's clicker ends her wait at once
+      const back = l.steps.find((s) => s.id === "run-on");
+      if (!moved && back && Date.now() - back.at > 2500) {
+        moved = true;
+        await page.keyboard.press("ArrowRight");
+      }
+    },
+  });
   expect(log.done).toBe(true);
   timing("chatty agent", log);
   // she said a lot by herself…
@@ -486,9 +589,12 @@ test("D-869: a live agent that talks by herself all the time — nothing of hers
   // …and none of it was heard, none of it was on the screen, and every line heard was the stage's own
   onlyStageLines(log, stray);
   expect(aloud(log).every((l) => l.via === "ready")).toBe(true);
-  // the tour did not wait for her: the same story to the live task's own result, no step out of its budget
-  expect(log.shows.filter((s) => /^(budget|skip|line|nav):/.test(s))).toEqual(["skip:why"]);
-  expect(log.steps.map((s) => s.id)).toEqual(LIVE_STEPS);
+  // the tour did not wait for her: the same story, no step out of its budget; the clicker ended the look at the live run
+  expect(log.shows.filter((s) => /^(budget|skip|line|nav):/.test(s))).toEqual(["skip:live-verdict"]);
+  expect(log.steps.map((s) => s.id)).toEqual(LIVE_STEPS.filter((id) => id !== "live-verdict"));
+  expect(log.shows.filter((s) => s.startsWith("run:"))).toEqual(["run:planning", "run:skipped"]);
+  expect(log.steps.find((s) => s.id === "run-on")!.ms).toBeLessThan(RUN_QUIET_MS);
+  expect(aloud(log).map((l) => l.text).slice(-2)).toEqual([STILL, END]);
   expect(order(aloud(log), 3000, WAITS)).toEqual([]);
   expect(aloud(log).at(-1)!.text).toBe(END);
   await page.keyboard.press("Escape");
@@ -522,7 +628,7 @@ test("D-869: the stage's voice cannot make its lines — the live agent says the
   expect(log.stray.length).toBeGreaterThanOrEqual(1);
   expect(log.fake.cut).toEqual([]);
   for (const s of log.steps) expect(s.ms, `${s.id} took`).toBeLessThanOrEqual(BUDGET.get(s.id)! + 500);
-  expect(log.shows.filter((s) => /^(budget|skip):/.test(s))).toEqual(["skip:why"]);
+  expect(log.shows.filter((s) => /^(budget|skip):/.test(s))).toEqual([]);
   await page.keyboard.press("Escape");
   await clean(page);
 });
