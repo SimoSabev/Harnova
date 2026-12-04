@@ -15,16 +15,6 @@ export const en = {
   "nav.skip": "Skip to content",
 
   "home.title": "Give AI agents tasks. Get a verdict you can check.",
-  "home.s1": "You write a task, and an AI coding agent does it in a locked Docker sandbox on your computer, without your real API keys.",
-  "home.s2": "The change leaves the sandbox only through a safe export, and checks the agent cannot write to decide the verdict: VERIFIED, UNKNOWN or FAILED.",
-  "home.s3": "Every step goes into a ledger that shows any later edit, so you can see afterwards what happened and why.",
-  "home.flowTitle": "How a task flows",
-  "home.flowAlt": "A task goes to an agent in a sandbox, then through a safe export to the verdict, and everything is written to the ledger.",
-  "flow.task": "Task",
-  "flow.sandbox": "Agent in sandbox",
-  "flow.export": "Safe export",
-  "flow.verdict": "Verdict",
-  "flow.ledger": "Ledger",
   "home.free": "Free software (GPL-3.0-or-later) for macOS, Windows and Linux.",
 
   // D-905: the home page — the scroll story of one task, then what Harnova is for, security, agents, screens, download
