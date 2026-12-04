@@ -9,9 +9,10 @@ import { Hex, Tip, btn } from "./ui";
 import { Select } from "./select";
 import { ChatThread, useConversation } from "./conversation";
 import { ProjectProfile } from "./project-profile";
-import { GROUP_LABEL, cleanTitle } from "../lib/task-groups";
+import { GROUP_LABEL, cleanTitle, groupOf } from "../lib/task-groups";
 import type { GroupId } from "../lib/task-groups";
-import { DONE_STEP, ListFound, doneShown, filterOn, filterTasks, listProject, listProjects, listSearchUrl, rowNote, shortProject, sideSections, titleHit, withOpen } from "../lib/side-list";
+import { DONE_STEP, ListFound, doneShown, filterOn, filterTasks, listProject, listProjects, listSearchUrl, listView, projectSections, rowNote, shortProject, sideSections, titleHit, withOpen } from "../lib/side-list";
+import type { ListView } from "../lib/side-list";
 import { AgentNames, whenShort } from "./agent-names";
 import { InterviewStep } from "./interview-step";
 import { openQuestions } from "../lib/interview";
@@ -71,6 +72,20 @@ function useListProject(): [string | null, (id: string | null) => void] {
   return [project, set];
 }
 
+// D-885: by project or in the order of action, remembered on this device like the picker above
+const VIEW_KEY = "harnova.list.view";
+function useListView(): [ListView, (v: ListView) => void] {
+  const [view, setView] = useState<ListView>("projects");
+  useLayoutEffect(() => {
+    try { setView(listView(localStorage.getItem(VIEW_KEY))); } catch { /* nothing remembered */ }
+  }, []);
+  const set = (v: ListView) => {
+    setView(v);
+    try { localStorage.setItem(VIEW_KEY, v); } catch { /* kept for this page */ }
+  };
+  return [view, set];
+}
+
 // D-883: with a filter on, the list asks the server, which searches the whole list (the page's own is the newest 100
 // rows). The page's rows that match show at once; the server's replace them when they come. A short wait after the last
 // key, so a word is one request, not one per letter.
@@ -120,10 +135,10 @@ export function ListRow({ x, selected, note, small = false }: { x: WsSub; select
   );
 }
 
-function SessionItem({ x, group, selected, fold, setFold, unfold = false }: { x: WsTask; group: GroupId; selected: string | null; fold: Record<string, boolean>; setFold: (id: string, open: boolean) => void; /** D-881: the search found it by one of its parts, so they are in sight */ unfold?: boolean }) {
+function SessionItem({ x, group, selected, fold, setFold, unfold = false, inProject = false }: { x: WsTask; group: GroupId; selected: string | null; fold: Record<string, boolean>; setFold: (id: string, open: boolean) => void; /** D-881: the search found it by one of its parts, so they are in sight */ unfold?: boolean; /** D-885: under its project's heading the row does not repeat the project */ inProject?: boolean }) {
   const t = useT();
   const subs = x.subs ?? [];
-  const note = rowNote(x.label, group, shortProject(x.projectName), t);
+  const note = rowNote(x.label, group, inProject ? "" : shortProject(x.projectName), t);
   if (subs.length === 0) return <li className="flex"><ListRow x={x} selected={selected} note={note} /></li>;
   const open = unfold || subs.some((s) => s.id === selected) || (fold[x.id] ?? false);
   return (
@@ -159,6 +174,9 @@ export function TaskList({ tasks, selected, projects: given }: { tasks: WsTask[]
   const [stored, setStored] = useListProject();
   // the pages of done rows the person opened; a new filter starts from the first
   const [more, setMore] = useState(0);
+  const [view, setView] = useListView();
+  // D-885: the projects whose done rows all show
+  const [allDone, setAllDone] = useState<string[]>([]);
   const projects = useMemo(() => given ?? listProjects(tasks), [given, tasks]);
   const project = listProject(stored, projects);
   const on = filterOn({ q, project });
@@ -168,6 +186,7 @@ export function TaskList({ tasks, selected, projects: given }: { tasks: WsTask[]
     [server.found, tasks, q, project, selected],
   );
   const sections = sideSections(found.rows, { shown: doneShown(on, more), selected });
+  const bySection = view === "projects" ? projectSections(found.rows, { selected, allDone: on ? found.rows.map((x) => x.project ?? "") : allDone }) : [];
   // nothing among the page's own rows is not "nothing" until the server has looked through the whole list
   const searching = on && found.matched === 0 && !server.found && !server.failed;
   const empty = on && found.matched === 0 && !searching;
@@ -195,6 +214,16 @@ export function TaskList({ tasks, selected, projects: given }: { tasks: WsTask[]
           )}
         </div>
       )}
+      {tasks.length > 0 && (
+        <div role="group" aria-label={t("ws.view")} className="flex items-center gap-1 px-1 pt-1 text-[11px]">
+          {(["projects", "action"] as const).map((v) => (
+            <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}
+              className="rounded-md px-2 py-0.5 text-mute transition hover:bg-raised hover:text-ink aria-pressed:bg-raised aria-pressed:text-ink">
+              {t(v === "projects" ? "ws.view.projects" : "ws.view.action")}
+            </button>
+          ))}
+        </div>
+      )}
       {/* what the filter found, said to a screen reader too; nothing found is one line in sight, with the way back */}
       {tasks.length > 0 && (
         <div className={empty || searching ? "flex flex-wrap items-baseline gap-x-2 px-2 pt-3 text-sm" : "sr-only"}>
@@ -205,7 +234,33 @@ export function TaskList({ tasks, selected, projects: given }: { tasks: WsTask[]
       {/* the server did not answer: what shows is from the page's own rows, and that is said */}
       {server.failed && <p role="alert" className="px-2 pt-1 text-xs text-mute">{t("ws.searchPartial")}</p>}
       <div className="relative min-h-0 flex-1 overflow-y-auto">
-        {sections.map((s) => (
+        {view === "projects" && bySection.map((p) => {
+          const open = on || (fold[`p:${p.id}`] ?? p.open);
+          const name = p.label ?? t("ws.listNoProject");
+          return (
+            <section key={p.id || "none"} aria-label={name} className="pt-2 first:pt-1">
+              <button type="button" aria-expanded={open} onClick={() => setFold(`p:${p.id}`, !open)}
+                className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-medium text-mute transition hover:bg-raised hover:text-ink">
+                <svg viewBox="0 0 24 24" aria-hidden="true" className={`size-3 shrink-0 transition ${open ? "rotate-90" : ""}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>
+                <span className="min-w-0 flex-1 truncate">{name}</span>
+                {p.waiting > 0 && <span className="tabular-nums text-warn" title={t("ws.group.waiting")}>{p.waiting}</span>}
+                <span className="tabular-nums text-faint">{p.items.length + p.hidden}</span>
+              </button>
+              {open && (
+                <>
+                  <ul>{p.items.map((x) => <SessionItem key={x.id} x={x} group={groupOf(x.tone)} selected={selected} fold={fold} setFold={setFold} unfold={q.trim() !== "" && !titleHit(x, q)} inProject />)}</ul>
+                  {!on && (p.hidden > 0 || allDone.includes(p.id)) && (
+                    <button type="button" onClick={() => setAllDone(p.hidden > 0 ? [...allDone, p.id] : allDone.filter((id) => id !== p.id))}
+                      className="mt-0.5 w-full rounded-md px-2 py-1 text-left text-xs text-mute transition hover:bg-raised hover:text-ink">
+                      {p.hidden > 0 ? t("ws.showDone", { n: p.hidden }) : t("ws.fewerDone")}
+                    </button>
+                  )}
+                </>
+              )}
+            </section>
+          );
+        })}
+        {view === "action" && sections.map((s) => (
           <section key={s.id} aria-labelledby={`ws-g-${s.id}`} className="pt-3 first:pt-2">
             <h2 id={`ws-g-${s.id}`} className="flex items-center gap-2 px-2 pb-1 text-xs font-medium text-mute">
               <span className="min-w-0 flex-1 truncate">{t(GROUP_LABEL[s.id])}</span>

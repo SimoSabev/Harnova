@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { translator } from "../i18n/t";
-import { DONE_SHOWN, DONE_STEP, ListFound, agoShort, doneShown, filterOn, filterTasks, listFilterOf, listProject, listProjects, listSearchUrl, rowNote, shortProject, sideSections, titleHit, withOpen } from "./side-list";
+import { DONE_SHOWN, DONE_STEP, ListFound, PROJECT_DONE_SHOWN, agoShort, doneShown, filterOn, filterTasks, listFilterOf, listProject, listProjects, listSearchUrl, listView, projectSections, rowNote, shortProject, sideSections, titleHit, withOpen } from "./side-list";
 
 // D-874 (Simo 3.12.2026: "the side bar is very messy"): the list in the order of what the person does — what waits for
 // them, then what runs, then what is done; one kind of row everywhere; the done ones folded after the first few.
@@ -246,5 +246,55 @@ describe("rowNote", () => {
     expect(rowNote("Ready for your review", "waiting", "online-shop", en)).toBe("Ready for your review · online-shop");
     expect(rowNote("Failed", "waiting", "", en)).toBe("Failed");
     expect(rowNote("Running", "done", "x", en)).toBe("Running · x");
+  });
+});
+
+// D-885 (Simo 4.12.2026: "the tasks ordered by project, the filters as they are, a search, and the projects split with
+// a dropdown"): the list can show one section per project that opens and closes; inside it the rows keep the order of
+// what the person does (waiting, running, done).
+describe("projectSections (D-885)", () => {
+  const task = (id: string, tone: "amber" | "red" | "blue" | "green" | "gray", project: string | null, projectName = project ? `local/${project}` : "") => ({ id, tone, project, projectName });
+  it("one section per project; inside it waiting, then running, then done", () => {
+    const s = projectSections([task("d1", "green", "shop"), task("r1", "blue", "shop"), task("w1", "amber", "shop")]);
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({ id: "shop", label: "shop", waiting: 1, running: 1, hidden: 0 });
+    expect(s[0]?.items.map((x) => x.id)).toEqual(["w1", "r1", "d1"]);
+  });
+  it("the project with something waiting comes first, then the one that runs, then the done ones", () => {
+    const s = projectSections([task("a", "green", "old"), task("b", "blue", "busy"), task("c", "red", "urgent")]);
+    expect(s.map((x) => x.id)).toEqual(["urgent", "busy", "old"]);
+  });
+  it("a project with waiting or running work starts open, one with only done work closed, the open task's always open", () => {
+    const s = projectSections([task("w", "amber", "a"), task("r", "blue", "b"), task("d", "green", "c"), task("e", "gray", "d")], { selected: "e" });
+    expect(Object.fromEntries(s.map((x) => [x.id, x.open]))).toEqual({ a: true, b: true, c: false, d: true });
+  });
+  it("tasks without a project have their own section, last", () => {
+    const s = projectSections([task("n", "amber", null), task("d", "green", "shop")]);
+    expect(s.map((x) => [x.id, x.label])).toEqual([["shop", "shop"], ["", null]]);
+  });
+  it("a long done part of a project shows its first few; the open task stays in sight", () => {
+    const done = Array.from({ length: PROJECT_DONE_SHOWN + 3 }, (_, i) => task(`d${i}`, "green", "shop"));
+    const last = `d${PROJECT_DONE_SHOWN + 2}`;
+    const s = projectSections(done, { selected: last })[0];
+    expect(s?.items.map((x) => x.id)).toContain(last);
+    expect(s?.items).toHaveLength(PROJECT_DONE_SHOWN + 1);
+    expect(s?.hidden).toBe(2);
+    expect(projectSections(done, { allDone: ["shop"] })[0]?.hidden).toBe(0);
+  });
+  it("two projects with the same short name keep their whole names", () => {
+    const s = projectSections([task("1", "amber", "p1", "acme/api"), task("2", "amber", "p2", "local/api")]);
+    expect(s.map((x) => x.label)).toEqual(["acme/api", "local/api"]);
+  });
+  it("an empty list has no sections", () => {
+    expect(projectSections([])).toEqual([]);
+  });
+});
+
+describe("listView (D-885)", () => {
+  it("by project unless the person chose the order of action", () => {
+    expect(listView(null)).toBe("projects");
+    expect(listView("action")).toBe("action");
+    expect(listView("projects")).toBe("projects");
+    expect(listView("junk")).toBe("projects");
   });
 });

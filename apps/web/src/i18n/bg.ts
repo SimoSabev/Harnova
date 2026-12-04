@@ -2233,6 +2233,10 @@ export const bg: Record<Key, string> = {
   "ws.found": "Намерени задачи: {n}",
   "ws.searching": "Търся…",
   "ws.searchPartial": "Претърсени са само най-новите задачи. До по-старите не стигнах.",
+  // D-885: the list by project, each one opens and closes
+  "ws.view": "Подреди списъка",
+  "ws.view.projects": "По проекти",
+  "ws.view.action": "По действие",
   "chat.spec.more": "Покажи още {n}",
   "nav.tip.tasks": "Разговори и задачи",
   "nav.tip.research": "Проучване в мрежата и източниците",

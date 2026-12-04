@@ -6,6 +6,8 @@ import type { Tone } from "./status";
 // model's "Goal:" prefix.
 export type GroupId = "waiting" | "running" | "done";
 const OF: Record<Tone, GroupId> = { amber: "waiting", red: "waiting", blue: "running", green: "done", gray: "done" };
+/** D-885: the group of one row */
+export const groupOf = (tone: Tone): GroupId => OF[tone];
 export const GROUP_LABEL: Record<GroupId, Key> = { waiting: "ws.group.waiting", running: "ws.group.running", done: "ws.group.done" };
 
 export function groupTasks<T extends { tone: Tone }>(tasks: readonly T[]): { id: GroupId; items: T[] }[] {

@@ -2257,6 +2257,10 @@ export const en = {
   "ws.found": "Tasks found: {n}",
   "ws.searching": "Searching…",
   "ws.searchPartial": "Only the newest tasks were searched. The older ones could not be reached.",
+  // D-885: the list by project, each one opens and closes
+  "ws.view": "Order the list",
+  "ws.view.projects": "By project",
+  "ws.view.action": "By action",
   "chat.spec.more": "Show {n} more",
   "nav.tip.tasks": "Conversations and tasks",
   "nav.tip.research": "Research across the web and sources",

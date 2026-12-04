@@ -64,10 +64,47 @@ const bakery = (page: Page) => list(page).getByRole("link", { name: /Bakery task
 const shop = (page: Page) => list(page).getByRole("link", { name: /README/ });
 const archive = (page: Page) => list(page).getByRole("link", { name: /Archive task/ });
 
+// D-885 (Simo 4.12.2026): the list opens by project; each project is a section that opens and closes. Inside it the rows
+// keep the order of action; a project with only done work starts closed, the one that runs open.
+test("the list by project: a section per project that opens and closes, remembered", async ({ page }) => {
+  await login(page, EMAIL.approver);
+  await page.goto("/");
+  const nav = list(page);
+  await expect(nav.getByRole("button", { name: "By project" })).toHaveAttribute("aria-pressed", "true");
+  const head = (name: string) => nav.getByRole("button", { name: new RegExp(`^${name}\\b`) });
+  // the seed's project runs a task: open; the bakery has only done work: closed, its rows not drawn
+  await expect(head("shop")).toHaveAttribute("aria-expanded", "true");
+  await expect(shop(page)).toHaveCount(1);
+  await expect(head("bakery")).toHaveAttribute("aria-expanded", "false");
+  await expect(bakery(page)).toHaveCount(0);
+  // opened: its first few done rows, the rest on a click
+  await head("bakery").click();
+  await expect(bakery(page)).toHaveCount(5);
+  await nav.getByRole("button", { name: `Show ${N - 5} more done` }).click();
+  await expect(bakery(page)).toHaveCount(N);
+  // the open section is remembered on this device
+  await page.reload();
+  await expect(head("bakery")).toHaveAttribute("aria-expanded", "true");
+  // closing hides its rows again
+  await head("bakery").click();
+  await expect(bakery(page)).toHaveCount(0);
+  // a search opens every section that has a match
+  await nav.getByRole("searchbox", { name: "Search tasks" }).fill("bakery task");
+  await expect(bakery(page)).toHaveCount(ALL);
+  await nav.getByRole("searchbox", { name: "Search tasks" }).fill("");
+  // the order of action is one click away, and remembered
+  await nav.getByRole("button", { name: "By action" }).click();
+  await expect(nav.getByRole("heading", { name: /^Done/ })).toBeVisible();
+  await page.reload();
+  await expect(list(page).getByRole("button", { name: "By action" })).toHaveAttribute("aria-pressed", "true");
+});
+
 test("the list: a search by title and a project picker narrow the three groups", async ({ page }) => {
   await login(page, EMAIL.approver);
   await page.goto("/");
   const nav = list(page);
+  // D-885: the three groups are the list's order of action
+  await nav.getByRole("button", { name: "By action" }).click();
   const search = nav.getByRole("searchbox", { name: "Search tasks" });
   // without a filter the list is as before: the groups in the order of action, the done one folded to its first few
   await expect(nav.getByRole("heading", { name: /^Waiting for you/ })).toBeVisible();

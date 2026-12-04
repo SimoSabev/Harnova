@@ -150,3 +150,55 @@ export function rowNote(label: string, group: GroupId, project: string, t: T): s
   const state = label === t(GROUP_LABEL[group]) ? "" : group === "waiting" && label === t("task.conv.waiting") ? t("ws.rowConversation") : label;
   return state && project ? t("ws.rowState", { state, project }) : state || project;
 }
+
+// D-885 (Simo 4.12.2026: "the tasks ordered by project, the filters as they are, a search, and the projects split with
+// a dropdown"): the list shows one section per project that opens and closes; inside a project the rows keep the order
+// of what the person does (D-874). The search and the project picker above narrow it as before (D-881).
+export type ListView = "projects" | "action";
+/** the remembered way of the list: by project unless the person chose the order of action */
+export function listView(stored: string | null): ListView {
+  return stored === "action" ? "action" : "projects";
+}
+
+/** the done rows of a project shown before "Show more" */
+export const PROJECT_DONE_SHOWN = 5;
+export interface ProjectSection<T> {
+  /** the project's id; "" — the tasks without a project */
+  id: string;
+  /** its short name (whole when two share it); null — no project */
+  label: string | null;
+  items: T[];
+  waiting: number;
+  running: number;
+  /** done rows not shown yet */
+  hidden: number;
+  /** starts open: something waits or runs in it, or it holds the open task */
+  open: boolean;
+}
+
+export function projectSections<T extends { id: string; tone: Tone; project: string | null; projectName: string; subs?: readonly { id: string }[] | undefined }>(tasks: readonly T[], o: { selected?: string | null; /** projects whose done rows all show */ allDone?: readonly string[] } = {}): ProjectSection<T>[] {
+  const labels = new Map(listProjects(tasks).map((p) => [p.id, p.label]));
+  const by = new Map<string, Record<GroupId, T[]>>();
+  // in the order of action, so the project with something waiting comes first, then the one that runs
+  for (const g of groupTasks(tasks)) {
+    for (const x of g.items) {
+      const key = x.project && labels.has(x.project) ? x.project : "";
+      const parts = by.get(key) ?? { waiting: [], running: [], done: [] };
+      parts[g.id].push(x);
+      by.set(key, parts);
+    }
+  }
+  const keys = [...by.keys()].sort((a, b) => (a === "" ? 1 : 0) - (b === "" ? 1 : 0));
+  return keys.map((id) => {
+    const p = by.get(id) ?? { waiting: [], running: [], done: [] };
+    const all = o.allDone?.includes(id) ?? false;
+    let done = p.done;
+    if (!all && done.length > PROJECT_DONE_SHOWN) {
+      const open = done.find((x, i) => i >= PROJECT_DONE_SHOWN && holds(x, o.selected));
+      done = open ? [...done.slice(0, PROJECT_DONE_SHOWN), open] : done.slice(0, PROJECT_DONE_SHOWN);
+    }
+    const items = [...p.waiting, ...p.running, ...done];
+    const holdsOpen = [...p.waiting, ...p.running, ...p.done].some((x) => holds(x, o.selected));
+    return { id, label: id === "" ? null : (labels.get(id) ?? null), items, waiting: p.waiting.length, running: p.running.length, hidden: p.done.length - done.length, open: p.waiting.length > 0 || p.running.length > 0 || holdsOpen };
+  });
+}
