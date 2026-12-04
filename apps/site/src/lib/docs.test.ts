@@ -1,15 +1,33 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { en } from "../i18n/en";
-import { DOCS, DOC_SLUGS, docNeighbours, docPath, docSections } from "./docs";
+import { DOCS, DOC_GROUPS, DOC_SLUGS, docNeighbours, docPath, docSections } from "./docs";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 import { reasonText } from "./reasons";
 
 // E9g B step 7 (D-378): the pages of /docs as data.
 describe("docs pages (E9g B)", () => {
-  it("the eight pages of the plan, in order, with their addresses", () => {
-    expect(DOC_SLUGS).toEqual(["getting-started", "how-it-works", "verdicts", "desktop", "night-shift", "security", "keys", "faq"]);
+  it("the nine pages, in order, with their addresses (D-905: + the command line)", () => {
+    expect(DOC_SLUGS).toEqual(["getting-started", "how-it-works", "verdicts", "desktop", "night-shift", "security", "keys", "cli", "faq"]);
     expect(docPath("faq")).toBe("/docs/faq/");
     expect(docNeighbours("getting-started")).toEqual({ prev: null, next: "how-it-works" });
-    expect(docNeighbours("faq")).toEqual({ prev: "keys", next: null });
+    expect(docNeighbours("faq")).toEqual({ prev: "cli", next: null });
+  });
+  it("D-905: every page belongs to one group of the side list, in order", () => {
+    expect(DOC_GROUPS.flatMap((g) => g.pages)).toEqual([...DOC_SLUGS]);
+    for (const g of DOC_GROUPS) expect(en[g.title], g.title).toBeTruthy();
+  });
+  it("D-905: every command on the command-line page is a real command of packages/cli", () => {
+    const cli = readFileSync(path.join(repo, "packages/cli/src/cli.ts"), "utf8");
+    const codes = DOCS.cli.blocks.flatMap((b) => ("table" in b ? b.table.rows.map((r) => r[0]) : [])).flatMap((c) => (typeof c === "object" && "code" in c ? [c.code] : []));
+    expect(codes.length).toBeGreaterThanOrEqual(10);
+    for (const c of codes) {
+      const name = c.replace(/^pnpm mandat /, "").split(" ")[0] ?? "";
+      expect(cli, c).toContain(`.command("${name}`);
+    }
   });
   it("section ids are unique per page and kebab-case", () => {
     for (const s of DOC_SLUGS) {
@@ -36,7 +54,7 @@ describe("docs pages (E9g B)", () => {
     }
   });
   it("code blocks are commands, not prose (no translation needed)", () => {
-    for (const s of DOC_SLUGS) for (const b of DOCS[s].blocks) if ("code" in b) expect(b.code).toMatch(/^pnpm /);
+    for (const s of DOC_SLUGS) for (const b of DOCS[s].blocks) if ("code" in b) for (const line of b.code.split("\n")) expect(line).toMatch(/^(pnpm |docker |git clone )/);
     expect(en["docs.title"]).toBe("Documentation");
   });
 });

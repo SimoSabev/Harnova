@@ -2,8 +2,15 @@ import type { Key } from "../i18n/t";
 
 // E9g B step 7 (D-378): the pages of /docs as data — each page is a list of blocks that one renderer turns into HTML
 // (views/doc-page.tsx). Text is always a catalog key (en + bg); commands are code and stay as they are in both languages.
-export const DOC_SLUGS = ["getting-started", "how-it-works", "verdicts", "desktop", "night-shift", "security", "keys", "faq"] as const;
+export const DOC_SLUGS = ["getting-started", "how-it-works", "verdicts", "desktop", "night-shift", "security", "keys", "cli", "faq"] as const;
 export type DocSlug = (typeof DOC_SLUGS)[number];
+
+/** D-905: the side list in three groups, like a product's docs: start, the guides, the reference. */
+export const DOC_GROUPS: readonly { title: Key; pages: readonly DocSlug[] }[] = [
+  { title: "docs.group.start", pages: ["getting-started", "how-it-works"] },
+  { title: "docs.group.guides", pages: ["verdicts", "desktop", "night-shift", "security", "keys"] },
+  { title: "docs.group.reference", pages: ["cli", "faq"] },
+];
 
 export type DiagramName = "flow" | "permissions" | "night" | "keys";
 export type ShotName = "inbox" | "task-verified" | "task-failed" | "night" | "board";
@@ -42,6 +49,25 @@ const DETECTORS: readonly (readonly Cell[])[] = [
   [{ code: "D10" }, "docs.verdicts.D10", "docs.verdicts.D10.ex"],
   [{ code: "D11" }, "docs.verdicts.D11", { reason: "D11:survived:src/cart.ts:42" }],
   [{ code: "D12" }, "docs.verdicts.D12", { reason: "D12:visual_diff:/cart" }],
+];
+
+/** D-905: the commands a person runs (the ones `mandat --help` lists, packages/cli/src/cli.ts); docs.test.ts checks each. */
+const CLI_COMMANDS: readonly (readonly Cell[])[] = [
+  [{ code: "pnpm mandat local" }, "docs.cli.cmd.local"],
+  [{ code: "pnpm mandat doctor" }, "docs.cli.cmd.doctor"],
+  [{ code: "pnpm mandat images build" }, "docs.cli.cmd.images"],
+  [{ code: "pnpm mandat init --repo <folder>" }, "docs.cli.cmd.init"],
+  [{ code: "pnpm mandat run --contract <file> --agent <agent>" }, "docs.cli.cmd.run"],
+  [{ code: "pnpm mandat apply --task <id>" }, "docs.cli.cmd.apply"],
+  [{ code: "pnpm mandat login --agent claude --name <name>" }, "docs.cli.cmd.login"],
+  [{ code: "pnpm mandat accounts" }, "docs.cli.cmd.accounts"],
+  [{ code: "pnpm mandat logout" }, "docs.cli.cmd.logout"],
+  [{ code: "pnpm mandat verify-log" }, "docs.cli.cmd.verifyLog"],
+  [{ code: "pnpm mandat audit export" }, "docs.cli.cmd.audit"],
+  [{ code: "pnpm mandat stats" }, "docs.cli.cmd.stats"],
+  [{ code: "pnpm mandat tui" }, "docs.cli.cmd.tui"],
+  [{ code: "pnpm mandat backup" }, "docs.cli.cmd.backup"],
+  [{ code: "pnpm mandat restore <dir>" }, "docs.cli.cmd.restore"],
 ];
 
 const OTHER_CHECKS: readonly (readonly Cell[])[] = [
@@ -214,11 +240,33 @@ export const DOCS: Record<DocSlug, DocPageData> = {
       { p: "docs.keys.sub.p3" },
       h2("docs.keys.api.h", "api-keys"),
       { p: "docs.keys.api.p" },
+      h2("docs.keys.local.h", "local-models"),
+      { p: "docs.keys.local.p" },
+      h2("docs.keys.other.h", "other-providers"),
+      { p: "docs.keys.other.p" },
       h2("docs.keys.limits.h", "limits"),
       { p: "docs.keys.limits.p1" },
       { p: "docs.keys.limits.p2" },
       h2("docs.keys.demo.h", "demo"),
       { p: "docs.keys.demo.p" },
+    ],
+  },
+  cli: {
+    title: "docs.cli.title",
+    lead: "docs.cli.lead",
+    blocks: [
+      h2("docs.cli.setup.h", "setup"),
+      { p: "docs.cli.setup.p1" },
+      { code: "git clone https://github.com/SimoSabev/Harnova.git\npnpm install --frozen-lockfile\npnpm build\npnpm mandat images build" },
+      { p: "docs.cli.setup.p2" },
+      { code: "pnpm local" },
+      h2("docs.cli.commands.h", "commands"),
+      { table: { caption: "docs.cli.commands.table", head: ["docs.cli.col.command", "docs.cli.col.does"], rows: CLI_COMMANDS } },
+      h2("docs.cli.options.h", "options"),
+      { ul: ["docs.cli.options.json", "docs.cli.options.home", "docs.cli.options.exit"] },
+      h2("docs.cli.check.h", "check"),
+      { p: "docs.cli.check.p" },
+      { code: "pnpm mandat doctor --deep\npnpm mandat verify-log --json" },
     ],
   },
   faq: {
