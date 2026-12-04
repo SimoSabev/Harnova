@@ -38,7 +38,7 @@ export const docsEn = {
   "docs.start.first.p1": "The app checks your computer first (Docker, CPUs, free disk, the port) and says exactly what is missing.",
   "docs.start.first.p2": "The first time, it builds the sandbox images on your computer. That takes 5 to 15 minutes; later starts reuse them.",
   "docs.start.first.p3": "Then the window shows Harnova: the same screens as the web app, served only on your computer (127.0.0.1), without a login.",
-  "docs.start.shot.inbox": "The Home screen of Harnova: the list of tasks on the left, and in the middle the field where you write what the agent should do, with the agent to choose and the Run button.",
+  "docs.start.shot.inbox": "The Home screen of Harnova: the list of tasks by project on the left, and in the middle the question What are we working on?, the field where you ask, describe the change or just say hi, and the project to choose. Nothing runs until you press Start work.",
   "docs.start.shot.inboxCaption": "Home: your tasks and the field for a new one.",
   "docs.start.project.h": "3. Add a project",
   "docs.start.project.p1": "A project is a git repository. Harnova comes with a demo project, shop, so you can try a task before you add your own.",
@@ -50,7 +50,7 @@ export const docsEn = {
   "docs.start.task.h": "5. Write a task",
   "docs.start.task.p1": "On Home, write what the agent should do, as you would to a colleague, choose the agent and press Run.",
   "docs.start.task.p2": "The card shows the agent working, then Harnova's checks, then the verdict. A checked change waits for your decision.",
-  "docs.start.shot.task": "A task card with the state Awaiting approval: the three steps Agent working, Mandat checks and Decision are done, the line says Mandat checked the change and it passed, and the buttons are Approve the change and Reject.",
+  "docs.start.shot.task": "A task page with the state Awaiting approval: the steps from Interview to Ledger, the line says the change passed the check, the verdict is VERIFIED with 20 of 20 project tests, and the buttons are Approve the change and Reject.",
   "docs.start.shot.taskCaption": "A checked change waits for you: approve it or reject it.",
   "docs.start.cli.h": "Without the desktop app",
   "docs.start.cli.p1": "All of Harnova also runs from a copy of the repository with one command (Node 24 and pnpm needed). Then open http://localhost:3000:",
@@ -72,7 +72,7 @@ export const docsEn = {
   "docs.how.verdict.p2": "What happens next depends on the trust level of this agent, for this kind of task, in this project: at level 0 the change stays on a branch, at level 1 it waits for you, from level 2 it can merge by itself after CI. A new agent starts at level 0 and climbs with VERIFIED changes that stay merged.",
   "docs.how.ledger.h": "6. The ledger",
   "docs.how.ledger.p": "Every decision is written to the ledger. Each line carries the hash of the line before it, so a later edit shows; it can be anchored with RFC 3161 timestamps. You can check it at any time:",
-  "docs.how.shot.board": "The Board: columns New, Working, Checking, Waiting for you, Blocked or Failed, Delivered and Outcome, with task cards that show the agent, the test counts of runs A and B and the ladder level.",
+  "docs.how.shot.board": "The Board: columns New, Working, Checking, Waiting for you, Blocked / Failed, Delivered and Outcome, with task cards that show the agent's provider, the test counts of runs A and B and the ladder level.",
   "docs.how.shot.boardCaption": "The Board follows every task along the path.",
 
   // Verdicts
@@ -89,7 +89,7 @@ export const docsEn = {
   "docs.verdicts.unknown.do": "Read the reason; the change waits for you. Often a test is missing: add one, or ask the agent to, and run it again.",
   "docs.verdicts.failed.means": "At least one check failed.",
   "docs.verdicts.failed.do": "Run it again (the agent gets what was caught), switch the agent, or close the task.",
-  "docs.verdicts.shot.failed": "A FAILED task card: the line says Mandat rejected the change, and the reason is that a test exists on base and is missing after the change, because a deleted test cannot pass. Below it is the Run again button.",
+  "docs.verdicts.shot.failed": "A FAILED task page: the line says the check rejected the change, and the reason is that a test exists on base and is missing after the change, because a deleted test cannot pass. The check map shows D2 failed.",
   "docs.verdicts.shot.failedCaption": "A real FAILED card: the agent deleted a test, and D2 caught it.",
   "docs.verdicts.detectors.h": "The checks (detectors)",
   "docs.verdicts.detectors.p": "Each detector writes one line of evidence: passed, failed, unclear or not applicable. The examples are the sentences Harnova shows on the card, with sample file and test names.",
@@ -178,8 +178,8 @@ export const docsEn = {
   "docs.night.fail.p3": "Only two things stop the whole shift: the budget runs out, or a security incident.",
   "docs.night.morning.h": "In the morning",
   "docs.night.morning.p": "The report on the Night shift page says what merged, what waits, what is parked with a question, what failed and what it cost. Each question has Answer and continue (the next attempt gets your answer in its contract), Close and Make a task.",
-  "docs.night.shot": "The Night shift page: the window 23:00 to 07:00 with 6 tasks and an 18 dollar budget, the rules of the night, the plan by the hour in slots, the queue with risks, and the morning report with merged, waiting and failed tasks. The page is marked SAMPLE.",
-  "docs.night.shotCaption": "The page with its labelled sample (SAMPLE), before a real night is recorded.",
+  "docs.night.shot": "The Night shift page: tonight 23:00 to 07:00 with 5 tasks and an 18 dollar budget, the rules of the night, the plan by the hour in slots, the queue with risks, and the morning report of last night: 2 added automatically, 1 waiting for you, 1 failed, 9.40 of 15 dollars spent.",
+  "docs.night.shotCaption": "A planned night and the morning report of the last one, on the demo project.",
 
   // Security
   "docs.security.title": "Security",

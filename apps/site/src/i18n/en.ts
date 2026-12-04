@@ -70,7 +70,7 @@ export const en = {
   "why.title": "Agents say done. Harnova checks.",
   "why.p1": "An AI coding agent can report that a task is finished when it is not: a test deleted, a check skipped, a file changed that should not be. Reading every diff by hand does not scale.",
   "why.p2": "Harnova puts a fixed path around the agent. It works where it cannot reach your keys or your files, and the verdict comes from checks it cannot see or change. You decide what to do with a checked change, and the trust you give an agent grows only with changes that stay merged.",
-  "why.shot": "A task card in Harnova with the state Awaiting approval: the steps Agent working, Mandat checks and Decision are done, the line says Mandat checked the change and it passed, and the buttons are Approve the change and Reject.",
+  "why.shot": "A task page in Harnova with the state Awaiting approval: the steps from Interview to Ledger, the line says the change passed the check, the check map shows D1 and D2 passed, the verdict is VERIFIED with 20 of 20 project tests, below is the agent's change in src/cart.ts and the buttons Approve the change and Reject.",
   "why.shotCaption": "A checked change waits for your decision.",
   "why.ladder": "Trust grows per agent, per kind of task, per project: at level 0 the change stays on a branch, at level 1 it waits for you, from level 2 it can merge by itself after CI.",
 
@@ -104,9 +104,9 @@ export const en = {
 
   "screens.title": "The real app",
   "screens.lead": "Screenshots of Harnova as it runs, with the sample data of the demo project.",
-  "screens.board": "The Board of Harnova: columns New, Working, Checking, Waiting for you, Blocked or Failed, Delivered and Outcome, with task cards that show the agent, the test counts of runs A and B and the trust level.",
+  "screens.board": "The Board of Harnova: columns New, Working, Checking, Waiting for you, Blocked / Failed, Delivered and Outcome, with task cards that show the agent's provider, the test counts of runs A and B and the trust level.",
   "screens.boardCaption": "The Board follows every task along the path.",
-  "screens.failed": "A FAILED task card in Harnova: the reason is that a test exists on base and is missing after the change, because a deleted test cannot pass. Below it is the Run again button.",
+  "screens.failed": "A FAILED task page in Harnova: it stopped at Verdict, and the reason is that the test tests/cart.spec.ts > cart > applies 10% over 50 exists on base and is missing after the change, because a deleted test cannot pass. The check map shows D2 failed. Below is a field for a note to the agent.",
   "screens.failedCaption": "A FAILED verdict: the agent deleted a test, and the D2 check caught it.",
 
   "get.title": "Try it on your computer",
