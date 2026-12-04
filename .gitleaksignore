@@ -1,2 +1,11 @@
+# Made-up keys in tests, matched by commit fingerprint. The history was rewritten on 4.12.2026 (D-906), so these are
+# the fingerprints of the new commits; the files themselves build such values at runtime or use obvious fakes.
 # a fake JWT in a scrubber test (D-752), built at runtime since 90b80da0
-3cce731368c18b66fd74b93ae85337363a5f149d:packages/contract/src/diagnostics.test.ts:jwt:23
+0341650c7024345f38a42a0857d4837c35bdde9e:packages/contract/src/diagnostics.test.ts:jwt:23
+# a fake GitHub token the outbound check must refuse (D-491)
+ce3688fecee760cc87dc0c2410389e20f50b09cb:packages/sync/src/outbound.test.ts:github-pat:16
+# made-up provider keys in connection tests (D-392): "sk-rejected-…", "sk-0123…"
+7c767420f6adb3cf12217f50abd69c0ac42f92a8:apps/web/src/lib/server/connections-api.test.ts:generic-api-key:20
+7c767420f6adb3cf12217f50abd69c0ac42f92a8:apps/web/src/lib/server/connections-api.test.ts:generic-api-key:43
+e2590b597dc4739e182200e2e262a4c8490fc8e6:packages/contract/src/connections.test.ts:generic-api-key:54
+e2590b597dc4739e182200e2e262a4c8490fc8e6:packages/contract/src/connections.test.ts:generic-api-key:55

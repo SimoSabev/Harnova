@@ -19,6 +19,11 @@ jobs:
           node-version: 24.22.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # D-906: apps/desktop is outside the workspace (D-303); the licence check reads its packages, so install them
+      # here without their scripts (no Electron download, no node-pty build) — only package.json files are needed.
+      - run: pnpm --dir apps/desktop install --frozen-lockfile --ignore-scripts
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       # D-291: no Docker in this job; docker tests run in docker-it.
       - run: pnpm check
         env:

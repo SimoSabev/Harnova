@@ -9088,3 +9088,22 @@ Claude 5 не са в изследването — това не се твърд
 `src/i18n/brand-name.test.ts`, `scripts/site-shots.test.ts` — 67 от 67. `e2e/site.spec.ts` (херото на 1280 и 375 px, намалено движение, търсене на
 английски и български, „/“, копиране, менюто на телефон) и axe на всички страници в тъмна и светла тема — 11 от 11.
 `pnpm --filter @mandat/site build`, tsc и eslint — чисти.
+
+## D-906 — CI отново зелен след пренаписаната история: gitleaks и лицензите на desktop (4.12.2026)
+
+**Какво.** (1) `.gitleaksignore` сочи шестте измислени ключа в тестовете по отпечатъците на новите комити (стария
+отпечатък `3cce7313…` го няма след пренаписването на историята от 4.12). Стойностите са очевидно фалшиви:
+`sk-rejected-…`, `sk-0123…`, примерен JWT и GitHub токен, който проверката за изходящи данни трябва да спре.
+(2) В `ci.yml` задачата `check` инсталира пакетите на `apps/desktop` с `pnpm --dir apps/desktop install
+--frozen-lockfile --ignore-scripts` и `ELECTRON_SKIP_BINARY_DOWNLOAD=1` преди `pnpm check`.
+
+**Защо.** Симо (4.12.2026) показа два червени теста в GitHub. gitleaks падаше, защото отпечатъците в списъка с
+изключения съдържат номера на комитите, а те се смениха при махането на Claude от историята. Проверката на
+лицензите падаше с „Unknown“ за всички пакети на desktop: `apps/desktop` е извън workspace-а (D-303), в CI пакетите му
+не са инсталирани и `pnpm licenses list` няма от къде да прочете лиценза. Локално минава, защото там са инсталирани.
+Без скриптовете не се тегли Electron и не се строи node-pty; за проверката трябват само `package.json` файловете.
+`--ignore-scripts` е флаг на pnpm install (https://pnpm.io/cli/install#--ignore-scripts, 4.12.2026);
+`ELECTRON_SKIP_BINARY_DOWNLOAD` спира свалянето на Electron (https://www.electronjs.org/docs/latest/tutorial/installation#skip-binary-download, 4.12.2026).
+
+**Проверка.** gitleaks v8.30.1 върху историята на `main`: 1566 комита, „no leaks found“. `node scripts/check-licenses.mjs`
+локално: „licenses ok (core: 50, harness: 444)“. Червената задача в CI се проверява от следващия push.
