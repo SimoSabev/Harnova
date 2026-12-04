@@ -54,6 +54,7 @@ describe("Home and a new task are two pages (D-809)", () => {
   });
 });
 
+// Since D-885 the list opens by project; these render the "by action" view it keeps one click away.
 // D-874 (Simo 3.12.2026, replaces D-633's groups by project): the left list in the order of what the person does —
 // waiting for them, running, done — one kind of row (the project is a word under it); a session with sub-sessions folds
 describe("the list by what the person does (D-874)", () => {
@@ -65,7 +66,7 @@ describe("the list by what the person does (D-874)", () => {
   ];
   it("waiting first, then running, then done; the project is the short name under the row; the sub-sessions fold", async () => {
     const { TaskList } = await import("./workspace");
-    const html = renderToStaticMarkup(createElement(TaskList, { tasks, selected: null }));
+    const html = renderToStaticMarkup(createElement(TaskList, { tasks, selected: null, view: "action" }));
     const order = ["ws-g-waiting", "ws-g-running", "ws-g-done"].map((k) => html.indexOf(k));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -79,7 +80,7 @@ describe("the list by what the person does (D-874)", () => {
   // the same three groups; the parts of a folded session are not drawn at all
   it("a search field and, with two projects, a project picker stand above the groups", async () => {
     const { TaskList } = await import("./workspace");
-    const html = renderToStaticMarkup(createElement(TaskList, { tasks, selected: null }));
+    const html = renderToStaticMarkup(createElement(TaskList, { tasks, selected: null, view: "action" }));
     expect(html).toContain('type="search"');
     expect(html).toContain('aria-label="ws.search"');
     expect(html).toContain("ws.filterProject");

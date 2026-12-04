@@ -74,8 +74,8 @@ function useListProject(): [string | null, (id: string | null) => void] {
 
 // D-885: by project or in the order of action, remembered on this device like the picker above
 const VIEW_KEY = "harnova.list.view";
-function useListView(): [ListView, (v: ListView) => void] {
-  const [view, setView] = useState<ListView>("projects");
+function useListView(initial: ListView = "projects"): [ListView, (v: ListView) => void] {
+  const [view, setView] = useState<ListView>(initial);
   useLayoutEffect(() => {
     try { setView(listView(localStorage.getItem(VIEW_KEY))); } catch { /* nothing remembered */ }
   }, []);
@@ -167,14 +167,14 @@ function SessionItem({ x, group, selected, fold, setFold, unfold = false, inProj
 // D-881 (Simo 3.12.2026: "how will I navigate with over 500 tasks?"): above the same three groups, a search by title and
 // a project picker narrow all of them; with a filter on the done group is not folded to its first few, and a long one
 // opens a page at a time. Without a filter the list is exactly D-874's.
-export function TaskList({ tasks, selected, projects: given }: { tasks: WsTask[]; selected: string | null; /** D-883: every project that has tasks; without it, those of the rows in the list */ projects?: readonly { id: string; label: string }[] }) {
+export function TaskList({ tasks, selected, projects: given, view: initialView }: { tasks: WsTask[]; selected: string | null; /** D-885: the order before the remembered one is read; "projects" unless given */ view?: ListView; /** D-883: every project that has tasks; without it, those of the rows in the list */ projects?: readonly { id: string; label: string }[] }) {
   const t = useT();
   const [fold, setFold] = useFold();
   const [q, setQ] = useState("");
   const [stored, setStored] = useListProject();
   // the pages of done rows the person opened; a new filter starts from the first
   const [more, setMore] = useState(0);
-  const [view, setView] = useListView();
+  const [view, setView] = useListView(initialView);
   // D-885: the projects whose done rows all show
   const [allDone, setAllDone] = useState<string[]>([]);
   const projects = useMemo(() => given ?? listProjects(tasks), [given, tasks]);
