@@ -59,7 +59,8 @@ export function pickStage(cands: readonly { id: string; feed: StageFeed; goal: s
 /** D-816: the live task was used (its job started) or is missing — the stage makes a fresh copy of the template */
 export const needsCopy = (live: StageFeed | null): boolean => live === null || jobStarted(live) || live.tests === 0;
 /** D-904 (critics, 4.12.2026): where Prepare takes a new live task from — a fresh copy of the demo task set in the panel
- * (its template); the server's newest unused task only when no template is set. The newest one may be any task of the
+ * (its template, as the person left it before this Prepare); the server's newest unused task only when none was set. The
+ * newest one may be any task of the
  * org (on 4.12 it was another subject, on a local model, and Nova called it "the same task") */
 export function liveSource(o: { template: string; serverLive: string | null }): "copy" | "server" | "none" {
   if (o.template.trim()) return "copy";

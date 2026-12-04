@@ -287,10 +287,11 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       // D-904: a fresh copy of the demo task set in the panel; the server's newest unused task only without one
       let copied = false;
       if (needsCopy(next.live.trim() ? await readFeed(next.live.trim()) : null)) {
-        const from = liveSource({ template: next.template, serverLive: r?.live ?? null });
+        // the template as the person left it (one Prepare filled in just now is only the server's newest guess)
+        const from = liveSource({ template: cur.template, serverLive: r?.live ?? null });
         if (from === "server" && r?.live) next.live = r.live;
-        else if (from === "copy") {
-          const c = await postJson("/api/stage/copy", { id: next.template.trim() }).catch(() => null);
+        else if (from === "copy" || next.template.trim()) {
+          const c = await postJson("/api/stage/copy", { id: (from === "copy" ? cur.template : next.template).trim() }).catch(() => null);
           if (c && c.status === 201 && typeof c.body.id === "string") {
             next.live = c.body.id;
             copied = true;
