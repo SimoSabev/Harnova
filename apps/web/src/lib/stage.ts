@@ -58,6 +58,23 @@ export function pickStage(cands: readonly { id: string; feed: StageFeed; goal: s
 
 /** D-816: the live task was used (its job started) or is missing — the stage makes a fresh copy of the template */
 export const needsCopy = (live: StageFeed | null): boolean => live === null || jobStarted(live) || live.tests === 0;
+/** D-904 (critics, 4.12.2026): where Prepare takes a new live task from — a fresh copy of the demo task set in the panel
+ * (its template); the server's newest unused task only when no template is set. The newest one may be any task of the
+ * org (on 4.12 it was another subject, on a local model, and Nova called it "the same task") */
+export function liveSource(o: { template: string; serverLive: string | null }): "copy" | "server" | "none" {
+  if (o.template.trim()) return "copy";
+  return o.serverLive ? "server" : "none";
+}
+
+/** D-904: how long her greeting waits for Simo's answer — the hall hears nothing meanwhile (it was 15 s; an answer not
+ * heard by the live agent left that whole silence before her "go ahead" line) */
+export const GREETING_WAIT_MS = 6000;
+
+/** D-822: how long Nova stays connected ahead after Arm without a clap. D-904 (critics, 4.12.2026): 10 → 20 min — the
+ * script arms five minutes before the talk and the clap comes about five minutes into it; past this a clap connects her
+ * again (up to 20 s of a still screen before her first word) */
+export const ARM_LIVE_MS = 20 * 60_000;
+
 /** D-816: the finished task stays only while it is VERIFIED (it is optional: one task on stage without it).
  * D-872: and only while it still waits for its merge — a merged one is let go, and the picker offers what there is */
 export const keepDone = (done: StageFeed | null): boolean => done !== null && showable(done) && done.job?.status === "sealed";

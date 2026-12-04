@@ -12,8 +12,10 @@ export interface LinePlayer { readonly kind: "voice" | "fake"; prepare(lines: re
 const AHEAD = 2;
 const END_MARGIN_MS = 2000;
 /** D-868 (Simo 3.12.2026: "it froze"): a line's audio that is not there this soon after its screen is ready is not
- * waited for (the request had no limit of its own; the proxy's is 30 s) — the live agent says the line instead */
-export const LINE_READY_MS = 1500;
+ * waited for (the request had no limit of its own; the proxy's is 30 s) — the live agent says the line instead.
+ * D-904 (critics, 4.12.2026): 1.5 → 3 s. The voice makes a line in 1.1–2.8 s on a good link (measured), and the live
+ * agent's stand-in (a model turn, then its own speech) is slower than the wait it saves */
+export const LINE_READY_MS = 3000;
 /** this many lines in a row that could not be made: the voice is not asked again in this run */
 const OFF_AFTER = 2;
 

@@ -9,7 +9,7 @@ import type { Key } from "../i18n/t";
 import { desktopBridge } from "../lib/client/desktop";
 import { CLAP_START, clapStep } from "../lib/stage-clap";
 import type { ClapState } from "../lib/stage-clap";
-import { fillNotes, keepDone, needsCopy, stageFeedOf, stagePreflight, tourStartPath } from "../lib/stage";
+import { ARM_LIVE_MS, GREETING_WAIT_MS, fillNotes, keepDone, liveSource, needsCopy, stageFeedOf, stagePreflight, tourStartPath } from "../lib/stage";
 import { postJson } from "../lib/client/api";
 import { typeVisibly } from "../lib/voice-dom";
 import { VOICE_IDLE, lineState, markOf, voiceStep } from "../lib/stage-say";
@@ -83,8 +83,6 @@ export interface NovaStageApi { start(h: StageHooks, context?: string, opts?: { 
 // while the live task's agent works; optional
 interface Settings { live: string; done: string; caught: string; task: string; project: string; wait: number; template: string; autoArm: boolean }
 const EMPTY: Settings = { live: "", done: "", caught: "", task: "", project: "", wait: 60, template: "", autoArm: false };
-/** Simo's answer to her greeting */
-const GREETING_WAIT_MS = 15_000;
 /** her greeting, and her reply to his answer: each at most this long */
 const HELLO_BUDGET_MS = 12_000;
 const NAV_WAIT_MS = 5000;
@@ -126,8 +124,6 @@ const DEAF_REPLY_MS = 1500;
 const TYPE_PROMPT_MS = 1400;
 /** D-869: how often the stage looks whether a presence signal is due (lib/stage-gate.ts pingDue: every three seconds) */
 const PING_TICK_MS = 500;
-/** D-822: how long Nova stays connected ahead after Arm without a clap */
-const ARM_LIVE_MS = 10 * 60_000;
 // D-868: the show's timing — quick moves
 const CURSOR_GLIDE_MS = 420;
 const CURSOR_LINGER_MS = 600;
@@ -288,18 +284,27 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
       const next: Settings = { ...cur };
       if (!next.template.trim() && r?.template) next.template = r.template;
       const out: Key[] = [];
+      // D-904: a fresh copy of the demo task set in the panel; the server's newest unused task only without one
+      let copied = false;
       if (needsCopy(next.live.trim() ? await readFeed(next.live.trim()) : null)) {
-        if (r?.live) next.live = r.live;
-        else if (next.template.trim()) {
+        const from = liveSource({ template: next.template, serverLive: r?.live ?? null });
+        if (from === "server" && r?.live) next.live = r.live;
+        else if (from === "copy") {
           const c = await postJson("/api/stage/copy", { id: next.template.trim() }).catch(() => null);
-          if (c && c.status === 201 && typeof c.body.id === "string") next.live = c.body.id;
-          else out.push("stage.fill.copyFailed");
+          if (c && c.status === 201 && typeof c.body.id === "string") {
+            next.live = c.body.id;
+            copied = true;
+          } else out.push("stage.fill.copyFailed");
         }
       }
       if (next.done.trim() && !keepDone(await readFeed(next.done.trim()))) next.done = "";
       if (!next.done.trim() && r?.done) next.done = r.done;
-      // a new live task brings its own words (the template's goal); words typed for the same task stay
-      if (r?.task && (next.live !== cur.live || !next.task.trim())) next.task = r.task;
+      // a new live task brings its own words (the template's goal); words typed for the same task stay. D-904: a copy's
+      // words are its own — asked again once it exists (the first answer named another task)
+      const words = copied
+        ? await fetch("/api/stage", { credentials: "same-origin", cache: "no-store" }).then((x) => (x.ok ? (x.json() as Promise<{ live: string | null; task: string }>) : null)).then((x) => (x?.live === next.live ? x.task : null)).catch(() => null)
+        : r?.task ?? null;
+      if (words && (next.live !== cur.live || !next.task.trim())) next.task = words;
       setNotes([...fillNotes(r ? { live: next.live.trim() || null } : null), ...out]);
       update(next);
       return await check(next);
@@ -573,6 +578,8 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     setMark(null);
     presenting(true);
     const wokeAt = Date.now();
+    // D-904: the window comes in front of the slides at the clap, not after her connection (up to 20 s when Arm ran out)
+    void desktopBridge()?.call("stageFront", {});
     // D-822: the session made at Arm (silent, already connected) — the clap goes straight to the greeting; else a new one,
     // silent as well (D-868: one greeting, the stage's short one — never her everyday first words before it)
     const pre = ahead.current;
@@ -607,7 +614,6 @@ export function Stage({ nova }: { nova: NovaStageApi }) {
     // D-869: from the first moment nothing of the live agent is heard and she hears nothing
     s0.volume(0);
     s0.mute(true);
-    void desktopBridge()?.call("stageFront", {});
     session.current = s0;
     setOnAir(true);
     setFake(s0.fake === true);

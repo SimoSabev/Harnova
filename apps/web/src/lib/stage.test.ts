@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StageFeed } from "@mandat/contract";
-import { fillNotes, keepDone, needsCopy, pickStage, stageFeedOf, stagePreflight, tourStartPath } from "./stage";
+import { ARM_LIVE_MS, GREETING_WAIT_MS, fillNotes, keepDone, liveSource, needsCopy, pickStage, stageFeedOf, stagePreflight, tourStartPath } from "./stage";
 import type { ConversationFeed } from "./conversation-types";
 
 // D-807 (Simo 30.11.2026): before the show the stage checks the two tasks it will show; the feed gives it the numbers.
@@ -163,5 +163,31 @@ describe("a finished task 'Passed, with a note' (D-844)", () => {
   it("a VERIFIED one first, else the newest noted one", () => {
     expect(pickStage([c("c_live", feed()), c("c_noted", feed({ job: noted })), c("c_ver", feed({ job: verified }))]).done).toBe("c_ver");
     expect(pickStage([c("c_live", feed()), c("c_noted", feed({ job: noted })), c("c_unk", feed({ job: { status: "sealed", verdict: "UNKNOWN", gates: [] } }))]).done).toBe("c_noted");
+  });
+});
+
+// D-904 (critics, 4.12.2026): the stage took the newest unused task of the whole org — a task on another subject, on a
+// local model — and Nova called it "the same task". Prepare now copies the demo task set in the panel.
+describe("Prepare copies the demo task it was given (D-904)", () => {
+  it("a set template is copied; a newer unused task elsewhere is not taken in its place", () => {
+    expect(liveSource({ template: "c_shop", serverLive: "c_other" })).toBe("copy");
+    expect(liveSource({ template: "c_shop", serverLive: null })).toBe("copy");
+  });
+  it("without a template the newest unused task is taken; with neither, nothing", () => {
+    expect(liveSource({ template: "", serverLive: "c_other" })).toBe("server");
+    expect(liveSource({ template: "  ", serverLive: null })).toBe("none");
+  });
+});
+
+describe("her greeting does not wait long for Simo's answer (D-904)", () => {
+  it("at most 6 s of silence after her question, even when his answer is not heard", () => {
+    expect(GREETING_WAIT_MS).toBeLessThanOrEqual(6000);
+    expect(GREETING_WAIT_MS).toBeGreaterThanOrEqual(4000);
+  });
+});
+
+describe("Arm holds her connection through Simo's opening (D-904)", () => {
+  it("at least 20 min: armed five minutes before, then five minutes of slides, the clap still finds her connected", () => {
+    expect(ARM_LIVE_MS).toBeGreaterThanOrEqual(20 * 60_000);
   });
 });

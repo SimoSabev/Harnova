@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fakePlayer, voicePlayer } from "./stage-voice";
+import { LINE_READY_MS, fakePlayer, voicePlayer } from "./stage-voice";
 import type { FakeLog } from "./stage-fake-nova";
 
 // D-821 (Simo 1.12.2026: "slow, and the voice is not natural"): the tour's lines are made in Nova's voice ahead (the TTS,
@@ -101,6 +101,23 @@ describe("the tour's lines in her voice (D-821)", () => {
     arrive("x");
     await vi.runAllTimersAsync();
     expect(played).toEqual([]);
+  });
+
+  it("D-904 (critics, 4.12.2026): a line still being made is waited for as long as the voice takes on a good link (1.1–2.8 s measured) — the live agent's stand-in is slower", async () => {
+    expect(LINE_READY_MS).toBeGreaterThanOrEqual(3000);
+    let arrive!: (b: string) => void;
+    const played: string[] = [];
+    const p = voicePlayer({
+      fetchAudio: () => new Promise<string>((r) => (arrive = r)),
+      decode: async () => ({ duration: 1 }) as AudioBuffer,
+      play: () => (played.push("x"), { ended: Promise.resolve(), stop: () => undefined }),
+    });
+    const a = p.play("Бавничко.");
+    await vi.advanceTimersByTimeAsync(2800);
+    arrive("x");
+    await vi.runAllTimersAsync();
+    expect(await a).toBe("done");
+    expect(played).toEqual(["x"]);
   });
 
   it("D-868: a voice that cannot make lines (the plan, the network) is asked once, not for every line", async () => {
