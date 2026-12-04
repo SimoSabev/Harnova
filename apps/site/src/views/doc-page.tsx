@@ -123,9 +123,28 @@ function BlockView({ block, lang, t }: { block: Block; lang: Lang; t: T }): Reac
         </dl>
       </div>
     );
+  // D-905: on a phone a table of three columns does not fit; each row is shown as a card, every cell under its heading
   if ("table" in block)
     return (
-      <div className={`${card} mt-4 overflow-x-auto`}>
+      <>
+      <div className={`${card} mt-4 sm:hidden`} data-table-phone="true">
+        <p className={`${label} px-4 pt-3`}>{t(block.table.caption)}</p>
+        <div className="mt-2 divide-y divide-line">
+          {block.table.rows.map((row, i) => (
+            <dl key={i} className="space-y-2 px-4 py-3 text-sm leading-relaxed">
+              {row.map((c, j) => (
+                <div key={j}>
+                  <dt className="text-xs font-medium text-mute">{t(block.table.head[j] ?? block.table.caption)}</dt>
+                  <dd className="mt-0.5">
+                    <CellView cell={c} lang={lang} t={t} />
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ))}
+        </div>
+      </div>
+      <div className={`${card} mt-4 hidden overflow-x-auto sm:block`}>
         <table className="w-full min-w-[520px] border-collapse text-left text-sm">
           <caption className={`${label} px-4 pt-3 text-left`}>{t(block.table.caption)}</caption>
           <thead>
@@ -156,6 +175,7 @@ function BlockView({ block, lang, t }: { block: Block; lang: Lang; t: T }): Reac
           </tbody>
         </table>
       </div>
+      </>
     );
   if ("diagram" in block) return <Diagram name={block.diagram} t={t} />;
   if ("shot" in block) return <Shot name={block.shot} lang={lang} alt={t(block.alt)} caption={t(block.caption)} />;

@@ -176,6 +176,9 @@ describe("site export (E9g B)", () => {
         expect(html, `${lang}${page}`).toMatch(/<input[^>]*type="search"/);
         const pre = (html.match(/<pre\b/g) ?? []).length;
         expect((html.match(/data-copy="true"/g) ?? []).length, `${lang}${page} copy`).toBe(pre);
+        // every table has a phone layout next to it
+        const tables = (html.match(/<table\b/g) ?? []).length;
+        expect((html.match(/data-table-phone="true"/g) ?? []).length, `${lang}${page} phone tables`).toBe(tables);
       }
       const start = read(`${lang}docs/getting-started/index.html`);
       expect(start).toMatch(/data-toc="true"/);
