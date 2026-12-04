@@ -192,6 +192,14 @@ describe("Harnova is said with the stress on the first syllable (D-820)", () => 
 describe("Simo hears the variants and picks one; the tour's lines in her voice (D-821)", () => {
   const ready = async () => ensureVoiceAgent({ fetch: fakeEleven().f, key: KEY, voiceId: "voice_1", prev: null });
 
+  it("say: the voice reads the Bulgarian stress (D-907), the length check is on the line as written", async () => {
+    const st = await ready();
+    const { f, calls } = fakeEleven();
+    await voiceSay({ fetch: f, key: KEY, state: st, text: "Проекти: всеки има описание и правила." });
+    const tts = calls.find((c) => c.url.includes("/v1/text-to-speech/"));
+    expect(tts?.body).toMatchObject({ text: "Проекти: всеки има описание и правила\u0301." });
+  });
+
   it("say: the text in the agent's voice, through the chosen variant's dictionary, as mp3 (base64)", async () => {
     const st = await ready();
     const { f, calls } = fakeEleven();
