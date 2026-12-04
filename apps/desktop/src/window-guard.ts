@@ -29,6 +29,8 @@ export function secureWebPreferences(preload: string) {
     allowRunningInsecureContent: false,
     webviewTag: false,
     experimentalFeatures: false,
+    // D-904: the stage's window waits behind the slides; its timers (Nova's presence signal, the clap) must keep time
+    backgroundThrottling: false,
     preload,
   } as const;
 }

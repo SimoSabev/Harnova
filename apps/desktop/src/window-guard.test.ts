@@ -130,8 +130,15 @@ describe("secureWebPreferences (D1)", () => {
       allowRunningInsecureContent: false,
       webviewTag: false,
       experimentalFeatures: false,
+      backgroundThrottling: false,
       preload: "/app/dist/preload.cjs",
     });
+  });
+
+  // D-904 (critics, 4.12.2026): on stage the window waits behind the slides for minutes; Chromium slows the timers of a
+  // hidden page (after five minutes, once a minute) — Nova's presence signal every 3 s and the clap's watch must keep time
+  it("a window behind the slides keeps its timers (no background throttling)", () => {
+    expect(secureWebPreferences("/p").backgroundThrottling).toBe(false);
   });
 
   it("main.ts opens every window with it (no other webPreferences in the desktop source)", () => {
