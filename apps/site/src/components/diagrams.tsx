@@ -57,8 +57,11 @@ function Frame({ id, name, t, view, minW, children }: { id: string; name: Diagra
   const title = t(`dg.${id}.title` as Parameters<T>[0]);
   const desc = t(`dg.${id}.desc` as Parameters<T>[0]);
   return (
-    <figure className="my-6 overflow-x-auto rounded-xl border border-line bg-canvas p-3" data-diagram={name}>
-      <svg viewBox={view} className="w-full" style={{ minWidth: minW }} role="img" aria-labelledby={`${id}-t ${id}-d`}>
+    <figure className="my-6 rounded-xl border border-line bg-canvas p-3" data-diagram={name}>
+      {/* D-905: in the docs' middle column a diagram can be wider than the column; the scroll area takes the focus, so a
+          keyboard can scroll it too */}
+      <div className="overflow-x-auto rounded-lg" tabIndex={0} role="region" aria-label={title}>
+        <svg viewBox={view} className="w-full" style={{ minWidth: minW }} role="img" aria-labelledby={`${id}-t ${id}-d`}>
         <title id={`${id}-t`}>{title}</title>
         <desc id={`${id}-d`}>{desc}</desc>
         <defs>
@@ -67,8 +70,9 @@ function Frame({ id, name, t, view, minW, children }: { id: string; name: Diagra
           </marker>
         </defs>
         {children}
-      </svg>
-      <figcaption className="mt-2 px-1 text-[11px] font-medium uppercase tracking-[0.12em] text-mute">{title}</figcaption>
+        </svg>
+      </div>
+      <figcaption className="mt-2 px-1 text-xs text-mute">{title}</figcaption>
     </figure>
   );
 }

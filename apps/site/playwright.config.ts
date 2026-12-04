@@ -2,7 +2,8 @@ import { defineConfig } from "@playwright/test";
 
 // E9g B step 7 (D-378): axe on every page of the static export (apps/site/out), served the way a static host does.
 // Run: pnpm --filter @mandat/site build && pnpm --filter @mandat/site e2e  (MANDAT_CHROMIUM = a local Chromium, optional)
-const PORT = 3101;
+// SITE_E2E_PORT: another port when 3101 is taken (for example by `pnpm site:mac`)
+const PORT = Number(process.env.SITE_E2E_PORT ?? 3101);
 
 export default defineConfig({
   testDir: "e2e",

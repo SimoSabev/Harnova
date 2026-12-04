@@ -42,6 +42,7 @@ test("docs search: typing finds a section, Enter opens the first result", async 
 
 test("docs search in Bulgarian, and / focuses the box", async ({ page }) => {
   await page.goto("/bg/docs/verdicts/");
+  await page.waitForLoadState("networkidle"); // the "/" key is the search box's once the page has hydrated
   await page.keyboard.press("/");
   await expect(page.getByRole("searchbox")).toBeFocused();
   await page.keyboard.type("пясъчник");
