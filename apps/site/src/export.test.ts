@@ -154,6 +154,35 @@ describe("site export (E9g B)", () => {
     expect(bad).toEqual([]);
   });
 
+  it("D-905: the home page tells one task in five steps beside a stage, with the sections of the site", () => {
+    for (const [page, code] of [["index.html", "en"], ["bg/index.html", "bg"]] as const) {
+      const html = read(page);
+      expect(html, page).toMatch(/data-hero="true"/);
+      expect(html, page).toMatch(/data-step="task"/);
+      for (const step of ["task", "sandbox", "checks", "verdict", "ledger"]) {
+        expect(html, `${page} step ${step}`).toContain(`data-hero-step="${step}"`);
+        expect(html, `${page} scene ${step}`).toContain(`data-scene="${step}"`);
+      }
+      for (const id of ["why", "security", "agents", "screens", "get"]) expect(ids(html).has(id), `${page} #${id}`).toBe(true);
+      expect(html, page).toContain(`src="/shots/task-verified-${code}-dark.png"`);
+      expect(html, page).toContain(`src="/shots/board-${code}-dark.png"`);
+    }
+  });
+
+  it("D-905: every docs page has the search, the sections on the side and a copy button on each code block", () => {
+    for (const lang of ["", "bg/"]) {
+      for (const page of DOC_PAGES) {
+        const html = read(`${lang}${page}`);
+        expect(html, `${lang}${page}`).toMatch(/<input[^>]*type="search"/);
+        const pre = (html.match(/<pre\b/g) ?? []).length;
+        expect((html.match(/data-copy="true"/g) ?? []).length, `${lang}${page} copy`).toBe(pre);
+      }
+      const start = read(`${lang}docs/getting-started/index.html`);
+      expect(start).toMatch(/data-toc="true"/);
+      expect(start).toMatch(/<pre\b/);
+    }
+  });
+
   it("docs: the diagrams of step 7 and real UI screenshots, dark and light, are on the pages", () => {
     const docs = (slug: string, lang = "") => read(`${lang}docs/${slug}/index.html`);
     expect(docs("how-it-works")).toContain('data-diagram="flow"');

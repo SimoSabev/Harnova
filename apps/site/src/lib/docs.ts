@@ -22,7 +22,7 @@ export type Block =
   | { ul: readonly Key[] }
   | { code: string }
   | { requirements: true }
-  | { table: { caption: Key; head: readonly Key[]; rows: readonly (readonly Cell[])[] } }
+  | { table: { caption: Key; head: readonly Key[]; rows: readonly (readonly Cell[])[]; stack?: true } }
   | { diagram: DiagramName }
   | { shot: ShotName; alt: Key; caption: Key }
   | { faq: readonly (readonly [Key, Key])[] };
@@ -261,7 +261,7 @@ export const DOCS: Record<DocSlug, DocPageData> = {
       { p: "docs.cli.setup.p2" },
       { code: "pnpm local" },
       h2("docs.cli.commands.h", "commands"),
-      { table: { caption: "docs.cli.commands.table", head: ["docs.cli.col.command", "docs.cli.col.does"], rows: CLI_COMMANDS } },
+      { table: { caption: "docs.cli.commands.table", head: ["docs.cli.col.command", "docs.cli.col.does"], rows: CLI_COMMANDS, stack: true } },
       h2("docs.cli.options.h", "options"),
       { ul: ["docs.cli.options.json", "docs.cli.options.home", "docs.cli.options.exit"] },
       h2("docs.cli.check.h", "check"),
