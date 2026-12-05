@@ -38,13 +38,15 @@ export function AddProjectForm({ path: given, interview = null, onAdded, byUrl =
   const t = useT();
   const router = useRouter();
   const [path, setPath] = useState(given ?? "");
+  // D-918: a private GitHub repository — the person's token, sent with this one request and kept nowhere
+  const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ name: string; created: boolean; repo: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const add = async (p: string) => {
     setBusy(true);
     setErr(null);
-    const r = await postJson("/api/repos", byUrl ? { url: p.trim() } : { path: p.trim() });
+    const r = await postJson("/api/repos", byUrl ? { url: p.trim(), ...(token.trim() ? { token: token.trim() } : {}) } : { path: p.trim() });
     setBusy(false);
     const reply = AddProjectReply.safeParse(r.body);
     if (r.status === 200 && reply.success && reply.data.ok) {
@@ -57,6 +59,8 @@ export function AddProjectForm({ path: given, interview = null, onAdded, byUrl =
       return;
     }
     const code = reply.success && !reply.data.ok ? reply.data.error : typeof r.body.error === "string" ? r.body.error : "failed";
+    // by address, a refused body is a bad address or a bad token, never a folder path
+    if (byUrl && code === "bad_path") return void setErr(t(token.trim() ? "add.err.bad_token" : "add.err.bad_url"));
     setErr(t(ERR[code] ?? "add.err.failed"));
   };
   // D-557: before any task, the harness gets to know the whole project in an interview
@@ -91,6 +95,11 @@ export function AddProjectForm({ path: given, interview = null, onAdded, byUrl =
             <span className="text-sm font-medium">{t("add.url.label")}</span>
             <input className={`${input} mt-1 font-mono`} type="url" inputMode="url" value={path} onChange={(e) => setPath(e.target.value)} placeholder="https://github.com/owner/repo" spellCheck={false} autoComplete="off" required aria-describedby="url-hint" />
             <span id="url-hint" className="mt-1 block text-xs text-mute">{t("add.url.hint")}</span>
+          </label>
+          <label className="w-full">
+            <span className="text-sm font-medium">{t("add.url.token")}</span>
+            <input className={`${input} mt-1 font-mono`} type="password" value={token} onChange={(e) => setToken(e.target.value)} spellCheck={false} autoComplete="off" aria-describedby="token-hint" data-testid="add-url-token" />
+            <span id="token-hint" className="mt-1 block text-xs text-mute">{t("add.url.tokenHint")}</span>
           </label>
           <button type="submit" className={btn.primary} disabled={busy || path.trim() === ""}>{busy ? t("add.registering") : t("add.register")}</button>
         </form>

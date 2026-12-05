@@ -121,10 +121,10 @@ export function onlineKeys(d: OnlineKeysDeps): KeysClient {
       return true;
     })) ?? false,
     // D-911: a project from its public git address → the server's own mirror in the profile's org (as `mandat local` does for a folder)
-    addProjectUrl: async (url) => {
+    addProjectUrl: async (url, token) => {
       const home = d.home;
       if (!home) return null;
-      return as(false, (w) => addRemoteProject({ db: sql, home, org: w.org, url }));
+      return as(false, (w) => addRemoteProject({ db: sql, home, org: w.org, url, ...(token ? { token } : {}) }));
     },
     // the key check needs a request through the proxy of the worker; online it is not offered (unknown = null)
     checkConnection: nothing(null),

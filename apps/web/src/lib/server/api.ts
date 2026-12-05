@@ -597,7 +597,8 @@ export async function postProject(req: Request, d: ApiDeps): Promise<Response> {
   const u = AddProjectUrlBody.safeParse(k.body);
   if (u.success) {
     if (!k.keys.addProjectUrl) return json(400, { error: "bad_path" });
-    const r = await k.keys.addProjectUrl(u.data.url);
+    // D-918: a GitHub token (private repository) goes to the one clone; it is never stored or sent back
+    const r = await k.keys.addProjectUrl(u.data.url, u.data.token);
     return r === null ? json(502, { error: "control_unavailable" }) : json(200, r);
   }
   const b = AddProjectBody.safeParse(k.body);
