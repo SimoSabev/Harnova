@@ -33,4 +33,9 @@ describe("online config (D-909)", () => {
   it("the local owner wins: the desktop never turns into the online web by a stray variable", () => {
     expect(onlineConfig({ ...BASE, MANDAT_LOCAL_OWNER: "d0000000-0000-4000-8000-0000000000a1" })).toBeNull();
   });
+  it("D-917: MANDAT_TRUSTED_PROXIES names the proxies whose X-Forwarded-For is believed; a malformed entry trusts nothing", () => {
+    expect(onlineConfig(BASE)?.trustedProxies).toEqual([]);
+    expect(onlineConfig({ ...BASE, MANDAT_TRUSTED_PROXIES: "203.0.113.7, 2001:db8::/32 198.51.100.0/24" })?.trustedProxies).toEqual(["203.0.113.7", "2001:db8::/32", "198.51.100.0/24"]);
+    expect(onlineConfig({ ...BASE, MANDAT_TRUSTED_PROXIES: "203.0.113.7,evil.example,10.0.0.0/33,1.2.3.4/x" })?.trustedProxies).toEqual(["203.0.113.7"]);
+  });
 });

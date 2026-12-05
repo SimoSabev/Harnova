@@ -110,3 +110,41 @@ describe("online sign-in (D-909)", () => {
     expect(((await on.json()) as { url: string }).url).toContain("github.com/login/oauth/authorize");
   });
 });
+
+// D-917: behind Caddy (and maybe a CDN) the sign-in limit counts each real client, never the proxy's one address, and a
+// client cannot pick its own address by writing X-Forwarded-For: only the hops of a configured proxy are skipped.
+describe("the sign-in limit behind a proxy (D-917)", () => {
+  const CDN = "203.0.113.7";
+  let n = 0;
+  const behind = () => {
+    const store: Record<string, unknown[]> = { user: [], session: [], account: [], verification: [] };
+    const auth = createOnlineAuth({ database: memoryAdapter(store), secret: SECRET, baseURL: BASE, provision: (p) => provisionProfile(db, p), trustedProxies: [CDN] });
+    const signIn = (xff: string) => auth.handler(new Request(`${BASE}${ONLINE_AUTH_PATH}/sign-in/email`, { method: "POST", headers: { origin: BASE, "content-type": "application/json", "x-forwarded-for": xff }, body: JSON.stringify({ email: `nobody${++n}@online.test`, password: "wrong-password-123456" }) }));
+    return { signIn };
+  };
+  const tenTimes = async (f: () => Promise<Response>) => {
+    for (let i = 0; i < 10; i++) expect((await f()).status).toBe(401);
+  };
+
+  it("two clients through the same proxy have their own limits", async () => {
+    const s = behind();
+    await tenTimes(() => s.signIn(`192.0.2.10, ${CDN}`));
+    expect((await s.signIn(`192.0.2.10, ${CDN}`)).status).toBe(429);
+    expect((await s.signIn(`192.0.2.11, ${CDN}`)).status).toBe(401);
+  });
+
+  it("a client that writes its own X-Forwarded-For is still counted by the address the proxy saw", async () => {
+    const s = behind();
+    let fake = 0;
+    await tenTimes(() => s.signIn(`10.9.9.${++fake}, 192.0.2.20, ${CDN}`));
+    expect((await s.signIn(`10.9.9.${++fake}, 192.0.2.20, ${CDN}`)).status).toBe(429);
+  });
+
+  it("without a configured proxy a forwarded chain is not believed: only Caddy's single address counts", async () => {
+    const s = setup();
+    // setup() sends one address per profile, as Caddy does after dropping the client's own header
+    await tenTimes(() => s.call("/sign-in/email", { method: "POST", json: { email: "x@online.test", password: "wrong-password-123456" } }));
+    expect((await s.call("/sign-in/email", { method: "POST", json: { email: "x@online.test", password: "wrong-password-123456" } })).status).toBe(429);
+  });
+});
+

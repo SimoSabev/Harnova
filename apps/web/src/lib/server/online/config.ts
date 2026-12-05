@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { z } from "zod";
 
 // D-909: the online web (hosted, many people, sign-in by Better Auth) is on only with MANDAT_ONLINE=1 and a complete
@@ -16,7 +17,18 @@ export interface OnlineConfig {
   /** D-911: MANDAT_HOME, the folder the web shares with the worker (project mirrors); null = projects cannot be added */
   home: string | null;
   trustedOrigins: string[];
+  /** D-917: proxies in front of Caddy (a CDN) whose X-Forwarded-For hops are skipped; empty = only one address is believed */
+  trustedProxies: string[];
 }
+
+/** D-917: an IP or IP/prefix; anything else (a name, a bad prefix) is dropped, so a typo trusts nothing rather than all. */
+function proxyEntry(v: string): boolean {
+  const [ip = "", prefix, ...rest] = v.split("/");
+  const fam = isIP(ip);
+  if (fam === 0 || rest.length > 0) return false;
+  return prefix === undefined || (/^\d{1,3}$/.test(prefix) && Number(prefix) <= (fam === 4 ? 32 : 128));
+}
+const trustedProxies = (v: string | undefined): string[] => (v ?? "").split(/[\s,]+/).filter((x) => x !== "" && proxyEntry(x));
 
 const httpUrl = (v: string | undefined): string | null => {
   if (!v) return null;
@@ -48,5 +60,6 @@ export function onlineConfig(env: Env = process.env): OnlineConfig | null {
     kek: kek.success ? Buffer.from(kek.data, "hex") : null,
     home: env.MANDAT_HOME?.startsWith("/") ? env.MANDAT_HOME : null,
     trustedOrigins: [baseURL],
+    trustedProxies: trustedProxies(env.MANDAT_TRUSTED_PROXIES),
   };
 }

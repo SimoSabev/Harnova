@@ -9,7 +9,7 @@ import type { Db } from "../sql";
 // sign-up the profile gets its own org (private.online_provision): the org is the tenant of every table, so profiles
 // never see each other's projects, tasks, keys or memory. Cookies are httpOnly, SameSite=Lax, Secure on https;
 // Better Auth refuses a state-changing request from an untrusted Origin (kept on under test runners too); sign-in and
-// sign-up are rate limited per address.
+// sign-up are rate limited per address (the client's, behind Caddy; D-917).
 export const ONLINE_AUTH_PATH = "/api/online-auth";
 export const MIN_PASSWORD = 12;
 
@@ -23,6 +23,8 @@ export interface OnlineAuthOptions {
   github?: OAuthApp | null;
   /** makes the profile's auth.users row and personal org; a failure undoes nothing in Better Auth, so it is idempotent */
   provision: (p: Profile) => Promise<string>;
+  /** D-917: the proxies in front of Caddy whose X-Forwarded-For hops are skipped (MANDAT_TRUSTED_PROXIES) */
+  trustedProxies?: string[];
 }
 
 export function createOnlineAuth(o: OnlineAuthOptions) {
@@ -57,6 +59,9 @@ export function createOnlineAuth(o: OnlineAuthOptions) {
       disableOriginCheck: false,
       disableCSRFCheck: false,
       database: { generateId: () => randomUUID() },
+      // D-917: the limit's address. Caddy drops a client's own X-Forwarded-For and sends the address it saw, so one
+      // value is believed; behind a CDN that Caddy trusts, the chain is read from the right, skipping only those hops.
+      ipAddress: { ipAddressHeaders: ["x-forwarded-for"], ...(o.trustedProxies && o.trustedProxies.length > 0 ? { trustedProxies: o.trustedProxies } : {}) },
     },
   });
 }

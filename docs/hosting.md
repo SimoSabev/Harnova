@@ -47,7 +47,28 @@
    ```bash
    systemctl --user restart docker
    ```
-5. Защитна стена (като root):
+5. Истинският адрес на посетителя (за ограничението на опитите за вход, D-917). Rootless Docker по подразбиране не
+   предава адреса на клиента към публикуван порт — тогава Caddy вижда всички като един адрес и 10 грешни опита от
+   когото и да е спират входа за всички за минута. Източник: https://docs.docker.com/engine/security/rootless/troubleshoot/
+   („Networking errors“ → source IP, проверено 5.12.2026). Провери версията с `rootlesskit --version`. За RootlessKit
+   v3.0 или по-нов, като `mandat`, в `~/.config/docker/daemon.json`:
+   ```json
+   { "userland-proxy": false }
+   ```
+   За по-стар RootlessKit — файл `~/.config/systemd/user/docker.service.d/override.conf`:
+   ```ini
+   [Service]
+   Environment="DOCKERD_ROOTLESS_ROOTLESSKIT_NET=slirp4netns"
+   Environment="DOCKERD_ROOTLESS_ROOTLESSKIT_PORT_DRIVER=slirp4netns"
+   ```
+   И в двата случая:
+   ```bash
+   systemctl --user daemon-reload && systemctl --user restart docker
+   ```
+   Мрежата в потребителски режим е по-бавна (същият източник); за един уеб сайт това не се усеща. Ако пред Caddy
+   сложиш CDN, впиши диапазоните му в `MANDAT_TRUSTED_PROXIES` (само тях, не частни мрежи) — Caddy и уебът пропускат
+   само техните стъпки от X-Forwarded-For.
+6. Защитна стена (като root):
    ```bash
    ufw default deny incoming && ufw allow 22 && ufw allow 80 && ufw allow 443 && ufw enable
    ```
@@ -104,6 +125,9 @@ openssl rand -hex 32      # MANDAT_KEK (точно 64 hex знака)
 openssl rand -hex 24      # MANDAT_PG_PASSWORD
 ```
 ```bash
+openssl rand -hex 24      # MANDAT_WEB_DB_PASSWORD (входът на уеба в базата, не суперпотребител; D-915)
+```
+```bash
 openssl rand -hex 32      # MANDAT_RUNNER_JWT_SECRET
 ```
 ```bash
@@ -124,11 +148,15 @@ install -m 600 /dev/null ~/harnova-online.env && nano ~/harnova-online.env
 | `BETTER_AUTH_SECRET` | от `openssl rand -base64 48` |
 | `MANDAT_KEK` | от `openssl rand -hex 32` |
 | `MANDAT_PG_PASSWORD` | от `openssl rand -hex 24` |
+| `MANDAT_WEB_DB_PASSWORD` | от `openssl rand -hex 24` (само hex — влиза в адреса на базата) |
 | `MANDAT_RUNNER_JWT_SECRET` | от `openssl rand -hex 32` |
 | `MANDAT_SEARXNG_SECRET` | от `openssl rand -hex 24` |
 | `MANDAT_ROOTLESS_DOCKER_SOCK` | `/run/user/<uid на mandat>/docker.sock` |
 | `MANDAT_LLM_PROXY_IMAGE` | тагът от `images build` |
-| `ANTHROPIC_API_KEY` | ключът на оператора за проксито (вж. „Граници“) |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | по избор: ключ на оператора, ползва се **само** с `MANDAT_PROXY_OPERATOR_FALLBACK=1` (D-914) |
+| `MANDAT_PROXY_OPERATOR_FALLBACK` | по избор: `1` = профил без свой ключ плаща с ключа на оператора; иначе празно |
+| `MANDAT_PROXY_OPENAI_PRICES` | по избор: цени на моделите на OpenAI (JSON); без тях OpenAI модели не се пускат |
+| `MANDAT_TRUSTED_PROXIES` | по избор: диапазоните на CDN пред Caddy (D-917); без CDN — празно |
 | `MANDAT_AUTH_GITHUB_ID`, `MANDAT_AUTH_GITHUB_SECRET` | от стъпка 3 (по избор) |
 
 ## 6. Пускане (бутонът за деплой)
@@ -197,10 +225,10 @@ docker compose -p harnova-online-try -f deploy/docker-compose.online.yml -f depl
 
 ## Граници днес (подробно: docs/reports/web-online.md)
 
-- Проксито на worker-а носи ключа на оператора (`ANTHROPIC_API_KEY`), не ключовете на профилите: задачите на всички
-  профили се плащат от този ключ, докато проксито не получи набор ключове на org (D-908 [НП]).
+- Всеки профил плаща със своя ключ (D-914): worker-ът дава ключовете на org-а на проксито за всяко пускане. Ресърчът
+  онлайн още не носи org-а и проксито го отказва (освен с `MANDAT_PROXY_OPERATOR_FALLBACK=1`).
 - Само публични хранилища; частни искат GitHub App на профила.
 - Онлайн няма: вход в CLI абонамент, терминал на хоста, локални папки, системни задачи, глас на живо — те са на
   десктопа. Настройките ги крият.
-- Ограничението на опитите за вход е в паметта на един `web` (един екземпляр).
-- Уебът влиза в базата като `postgres`; отделна роля с по-малко права е следваща стъпка.
+- Ограничението на опитите за вход е в паметта на един `web` (един екземпляр); адресът е истинският само след стъпка 1.5.
+- Уебът влиза в базата като `mandat_web` (D-915); worker-ът още като `postgres`.

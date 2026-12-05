@@ -42,4 +42,14 @@ describe("deploy/docker-compose.online.yml (D-914)", () => {
     expect(sh).toContain("alter role mandat_web login password :'pw'");
     expect(sh).not.toMatch(/-v\s+pw=/); // never on the command line
   });
+  it("D-917: Caddy and the web trust the same proxies; by default none", () => {
+    expect(c.services.caddy?.environment?.MANDAT_TRUSTED_PROXIES).toBe("${MANDAT_TRUSTED_PROXIES:-}");
+    expect(c.services.web?.environment?.MANDAT_TRUSTED_PROXIES).toBe("${MANDAT_TRUSTED_PROXIES:-}");
+    const caddy = readFileSync(path.join(root, "deploy/online/Caddyfile"), "utf8");
+    expect(caddy).toMatch(/trusted_proxies static \{\$MANDAT_TRUSTED_PROXIES:127\.0\.0\.1\/32\}/);
+    expect(caddy).toContain("trusted_proxies_strict");
+    expect(caddy).not.toContain("private_ranges"); // the Docker networks are private too: trusting them would trust everyone
+    expect(c.services.web?.networks).not.toContain("upstream");
+  });
 });
+
