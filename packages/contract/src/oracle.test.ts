@@ -58,6 +58,11 @@ describe("the oracle contract (D-534)", () => {
     const t = oracleTaskText(spec);
     expect(t).toContain("A test for one criterion must not rely on behavior that only another criterion asks for");
   });
+  it("an error test of a new route fails on the current code by its exact body, never by a changed status (real apps 5.12.2026: '404 for an unknown country' was green on base, where the route is missing; told so, the oracle made it 400 and contradicted the spec)", () => {
+    const t = oracleTaskText(spec);
+    expect(t).toContain("If the current code already answers with the expected status (e.g. 404 for a route that does not exist yet)");
+    expect(t).toContain("never change the status the criterion names");
+  });
   it("a spec with no unchanged behavior asks for no U- tests (real apps 5.12.2026: the oracle wrote U-1 anyway → unknown_tag, not ready)", () => {
     const t = oracleTaskText({ ...spec, unchanged: [] });
     expect(t).not.toContain('it("U-1: ...")');
@@ -108,9 +113,10 @@ describe("a long spec still reaches the oracle agent whole (live test 20.11)", (
     for (let k = 1; k <= 12; k++) expect(t).toContain(`\nAC-${k}: `);
     for (let k = 1; k <= 9; k++) expect(t).toContain(`\nU-${k}: `);
     expect(oracleTaskText(spec)).not.toContain("…");
-    // D-571: a rebuild note takes room; a smaller limit still keeps every id (live test 21.11 lost U-7 and U-8)
-    const small = oracleTaskText(big, 3200);
-    expect(small.length).toBeLessThanOrEqual(3200);
+    // D-571: a rebuild note takes room; a smaller limit still keeps every id (live test 21.11 lost U-7 and U-8); 4500 since
+    // the head grew (real apps 5.12): the real room is ORACLE_TEXT_MAX less a note of ≤ 1000
+    const small = oracleTaskText(big, 4500);
+    expect(small.length).toBeLessThanOrEqual(4500);
     for (let k = 1; k <= 9; k++) expect(small).toContain(`\nU-${k}: `);
   });
 });
