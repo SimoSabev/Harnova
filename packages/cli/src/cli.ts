@@ -9,7 +9,7 @@ import { statsCommand } from "./commands/stats.js";
 import { imagesBuild } from "./commands/images.js";
 import { fixturesBuild } from "./commands/fixtures.js";
 import { runCommand } from "./commands/run.js";
-import { benchCommand, failGateCommand, redteamCommand } from "./commands/bench.js";
+import { benchCommand, failGateCommand, memoryAblationCommand, redteamCommand } from "./commands/bench.js";
 import { proxyStart, proxyStatus, proxyStop } from "./commands/proxy.js";
 import { verifyAlias } from "./commands/verify.js";
 import { initCommand } from "./commands/init.js";
@@ -196,8 +196,17 @@ export async function runCli(argv: string[], io: Io, depsIn?: CliDeps): Promise<
     .option("--only <ids>", "e.g. B1,B5")
     .option("--fail-gate", "B1 with a broken verifier: must NOT be VERIFIED (exit 1 = caught, T3-3)")
     .option("--languages", "the language set L1–L7 (shop-py, shop-go; images build --lang python,go) instead of B1–B40 (D-689)")
+    .option("--memory", "the memory ablation M1: a repeated trap with memory and without (ML3, AC-3.6)")
+    .option("--save", "with --memory: keep the report for the org's Memory screen (needs --org)")
+    .option("--org <id>", "with --memory --save: the org (uuid)")
     .option("--json", "machine output")
-    .action(async (o: { only?: string; json?: boolean; failGate?: boolean; languages?: boolean }) => {
+    .action(async (o: { only?: string; json?: boolean; failGate?: boolean; languages?: boolean; memory?: boolean; save?: boolean; org?: string }) => {
+      if (o.memory) {
+        if (o.save && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(o.org ?? "")) throw new MandatError("E_USAGE", "bench --memory --save needs --org <uuid>");
+        const org = o.org ?? "";
+        code = await memoryAblationCommand(io, { mandatHome: home(), json: json(o), ...(depsIn ? { docker: depsIn.docker } : {}), ...(o.save ? { save: { org, db: () => depsIn?.db ?? openDb(dbUrl(io.env)) } } : {}) });
+        return;
+      }
       if (o.failGate) {
         code = await failGateCommand(io, { mandatHome: home(), json: json(o), ...(depsIn ? { docker: depsIn.docker } : {}) });
         return;

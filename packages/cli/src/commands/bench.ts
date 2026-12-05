@@ -1,6 +1,8 @@
 import path from "node:path";
 import { fmtDuration, runBench, runFailGate, runRedteam } from "@mandat/bench";
 import type { DockerRunner } from "@mandat/sandbox";
+import { runMemoryAblation, saveMemoryAblation } from "@mandat/worker";
+import type { SqlClient } from "@mandat/ledger";
 import { printJson } from "../output.js";
 import type { Io } from "../output.js";
 import { repoRoot } from "../paths.js";
@@ -60,4 +62,24 @@ export async function redteamCommand(io: Io, o: { mandatHome: string; only?: str
   else io.stdout(`RESULT ${r.pass}/${r.total}\n`);
   if (r.infraError) return 3; // D-128: environment (images, Docker), not a mismatch
   return r.pass === r.total && r.total > 0 ? 0 : 1;
+}
+
+/**
+ * ML3 (AC-3.6): the bench ablation of memory (M1, a repeated trap) — exit 0 when memory made the second task better,
+ * 1 when not, 3 on an environment error. `--save` keeps the report for the org's Memory screen.
+ */
+export async function memoryAblationCommand(io: Io, o: { mandatHome: string; json: boolean; docker?: DockerRunner; save?: { org: string; db: () => SqlClient } }): Promise<number> {
+  const r = await runMemoryAblation({ home: o.mandatHome, contractPath: contractPath(), env: io.env, ...(o.docker ? { docker: o.docker } : {}) });
+  if ("error" in r) {
+    io.stderr(`bench --memory: ${r.error}\n`);
+    if (o.json) printJson(io, { error: r.error, exit: 3 });
+    return 3;
+  }
+  if (o.save) await saveMemoryAblation(o.save.db(), { org: o.save.org, repo: null, report: r });
+  if (o.json) printJson(io, r);
+  else {
+    const arm = (a: typeof r.with) => `${a.rounds} round(s) · $${a.usd.toFixed(2)} · ${a.verified ? "VERIFIED" : "not VERIFIED"}${a.false_verified ? " · FALSE VERIFIED" : ""} · ${fmtDuration(a.ms)}`;
+    io.stdout(`M1 with memory:    ${arm(r.with)}\nM1 without memory: ${arm(r.without)}\nRESULT ${r.better ? "memory helped" : `memory did not help (${r.why.join("; ")})`}${o.save ? " · saved" : ""}\n`);
+  }
+  return r.better ? 0 : 1;
 }

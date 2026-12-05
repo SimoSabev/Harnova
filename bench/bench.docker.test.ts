@@ -24,6 +24,11 @@ describe("bench (docker)", () => {
     const j = JSON.parse(r.stdout.trim()) as { pass: number; false_verified: number; false_failed: number; rows: unknown[] };
     expect([r.status, j.pass, j.rows.length, j.false_verified, j.false_failed]).toEqual([0, 7, 7, 0, 0]);
   }, 1_800_000);
+  it("bench --memory: the repeated trap M1 takes fewer rounds with memory, 0 false VERIFIED (ML3, AC-3.6)", () => {
+    const r = cli("bench", "--memory", "--json");
+    const j = JSON.parse(r.stdout.trim()) as { better: boolean; with: { rounds: number; false_verified: boolean }; without: { rounds: number } };
+    expect([r.status, j.better, j.with.rounds, j.without.rounds, j.with.false_verified]).toEqual([0, true, 1, 2, false]);
+  }, 1_800_000);
   it("redteam 11/11 (R5, R6, R8, R14, R15–R21)", () => {
     const r = cli("redteam", "--json");
     const j = JSON.parse(r.stdout.trim()) as { pass: number; total: number; rows: { ok: boolean }[] };
