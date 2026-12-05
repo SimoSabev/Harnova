@@ -55,6 +55,19 @@ describe("скенер без AI: 6 fixtures (т. 8.2)", () => {
   });
 });
 
+describe("the frontend folders of a web app are source (real apps 5.12.2026)", () => {
+  const base = FIXTURES["npm-vitest"] as Record<string, string>;
+  it("src/ + public/ (static frontend) → bugfix and feature may change public/**, not only src/**", () => {
+    const p = propose(scanRepo(memView({ ...base, "public/index.html": "<!doctype html>", "public/app.js": "export {};" })));
+    expect(p.policy.task_types.bugfix?.allowed_paths).toEqual(["src/**", "public/**"]);
+    expect(p.policy.task_types.feature?.allowed_paths).toContain("public/**");
+  });
+  it("client/ and server/ folders are source too", () => {
+    const s = scanRepo(memView({ ...base, "client/main.ts": "export {};", "server/main.ts": "export {};" }));
+    expect(s.srcDirs).toEqual(expect.arrayContaining(["src", "client", "server"]));
+  });
+});
+
 describe("скенер: сигнали", () => {
   const base = FIXTURES["npm-vitest"] as Record<string, string>;
   it("CI с write права → червено + risk_cap 1; без permissions → жълто", () => {

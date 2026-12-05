@@ -90,7 +90,8 @@ function workflow(v: RepoView, p: string): WorkflowInfo {
   return { path: p, permissions, light: writes ? "red" : set ? "green" : "yellow", testJobs };
 }
 
-const SRC_DIRS = ["src", "lib", "app", "packages", "apps"];
+// real apps 5.12.2026: a web app's frontend lives in public/ (or client/, static/…) — left out, every frontend change failed D4
+const SRC_DIRS = ["src", "lib", "app", "packages", "apps", "public", "static", "client", "server", "web", "frontend", "backend"];
 const TEST_DIRS = ["tests", "test", "__tests__", "e2e"];
 /** a workspace glob → RegExp over a directory path: `*` one segment, `**` any depth (no braces, no character classes) */
 function wsGlob(g: string): RegExp {
