@@ -6,7 +6,8 @@ set -eu
 PSQL="psql -v ON_ERROR_STOP=1 -X -q"
 $PSQL -c "create schema if not exists mandat_local; create table if not exists mandat_local.migrations (name text primary key, applied_at timestamptz not null default now())"
 applied() { [ "$($PSQL -At -c "select 1 from mandat_local.migrations where name = '$1'")" = "1" ]; }
-if ! applied shim; then
+# D-924: a real Supabase database already has what the shim stands in for (roles, auth.users); MANDAT_DB_SUPABASE=1
+if [ "${MANDAT_DB_SUPABASE:-0}" != "1" ] && ! applied shim; then
   $PSQL -1 -f /mandat/supabase/shim/supabase-shim.sql -c "insert into mandat_local.migrations (name) values ('shim')"
   echo "applied shim"
 fi

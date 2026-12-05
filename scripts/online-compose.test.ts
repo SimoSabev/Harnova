@@ -61,3 +61,37 @@ describe("deploy/docker-compose.online.yml (D-914)", () => {
   });
 });
 
+
+// D-921, D-924: the web keeps nothing on a disk of its own (a project is cloned by the worker), so it can run on Vercel.
+// The other half — worker, proxy, search — runs on a VPS with Docker (deploy/docker-compose.worker.yml) against the
+// hosted database (Supabase): no web, no Postgres, no Caddy, nothing published, and the migrations without the shim.
+describe("the web without a disk; the VPS half for Vercel (D-921, D-924)", () => {
+  it("the web mounts no shared folder any more", () => {
+    expect(JSON.stringify(c.services.web ?? {})).not.toContain("mandat-home");
+    expect(c.services.web?.environment?.MANDAT_HOME).toBeUndefined();
+  });
+  const w = parse(readFileSync(path.join(root, "deploy/docker-compose.worker.yml"), "utf8")) as { services: Record<string, Svc & { ports?: unknown; environment?: Record<string, string> }> };
+  it("worker, proxy and search only; nothing listens on the host", () => {
+    expect(Object.keys(w.services).sort()).toEqual(["llm-proxy", "migrate", "proxy-init", "research", "worker"]);
+    for (const [name, s] of Object.entries(w.services)) expect(s.ports, name).toBeUndefined();
+  });
+  it("the worker signs in to the hosted database as mandat_worker; migrate as its owner, without the shim", () => {
+    expect(w.services.worker?.environment?.MANDAT_DB_URL).toMatch(/^\$\{MANDAT_WORKER_DB_URL:\?/);
+    expect(w.services.worker?.environment?.MANDAT_ORG_KEYS).toBe("1");
+    expect(w.services.migrate?.environment?.MANDAT_DB_SUPABASE).toBe("1");
+    expect(JSON.stringify(w.services.worker?.environment ?? {})).not.toContain("MANDAT_DB_ADMIN_URL");
+    const sh = readFileSync(path.join(root, "deploy/online/migrate.sh"), "utf8");
+    expect(sh).toMatch(/MANDAT_DB_SUPABASE/);
+  });
+  it("the proxy and the gates as on the one-server stack: org mode, the operator's key only by choice", () => {
+    expect(w.services["llm-proxy"]?.environment?.MANDAT_PROXY_ORG_KEYS).toBe("1");
+    expect(w.services["llm-proxy"]?.environment?.MANDAT_PROXY_OPERATOR_FALLBACK).toBe("${MANDAT_PROXY_OPERATOR_FALLBACK:-0}");
+    expect(aliases(w.services["llm-proxy"], "upstream")).toContain("mandat-llm-proxy");
+  });
+  it("Vercel builds the web from the monorepo: its packages first, Node 24", () => {
+    const v = JSON.parse(readFileSync(path.join(root, "apps/web/vercel.json"), "utf8")) as { framework?: string; installCommand?: string; buildCommand?: string };
+    expect(v.framework).toBe("nextjs");
+    expect(v.installCommand).toContain("--frozen-lockfile");
+    expect(v.buildCommand).toContain("--filter @mandat/web... build"); // as docker/web/Dockerfile builds it
+  });
+});

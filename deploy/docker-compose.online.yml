@@ -6,7 +6,7 @@
 #             meets the worker on `internal` and the agents' gates on mandat-upstream; never published
 #   research  SearXNG for research (its own network with internet access)
 #   postgres  the database (shim + migrations by the one-shot `migrate`); never published
-# web and worker share the volume mandat-home (the project mirrors, D-911) at the same path.
+# The web keeps nothing on disk: a project by address is a request the worker clones into its mandat-home (D-921).
 name: harnova-online
 services:
   postgres:
@@ -53,13 +53,10 @@ services:
       MANDAT_WEB_ORIGIN: https://${MANDAT_DOMAIN}
       MANDAT_DB_URL: postgresql://mandat_web:${MANDAT_WEB_DB_PASSWORD}@postgres:5432/mandat
       MANDAT_KEK: ${MANDAT_KEK:?set MANDAT_KEK (64 hex characters)}
-      MANDAT_HOME: /home/mandat/.mandat
       MANDAT_AUTH_GITHUB_ID: ${MANDAT_AUTH_GITHUB_ID:-}
       MANDAT_AUTH_GITHUB_SECRET: ${MANDAT_AUTH_GITHUB_SECRET:-}
       # D-917: the same proxies Caddy trusts (a CDN in front); empty = only Caddy's one address is believed
       MANDAT_TRUSTED_PROXIES: ${MANDAT_TRUSTED_PROXIES:-}
-    volumes:
-      - mandat-home:/home/mandat/.mandat
     read_only: true
     tmpfs: ["/tmp:rw,nosuid,nodev,size=512m", "/opt/mandat/apps/web/.next/cache:rw,nosuid,nodev,size=256m,uid=1001,gid=1001"]
     cap_drop: [ALL]
