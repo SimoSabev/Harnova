@@ -58,6 +58,8 @@ export default async function MemoryPage({ searchParams }: { searchParams: Promi
   const shown = visibleMemories(past ?? o.items, q);
   const sel = q.id ? o.items.find((m) => m.id === q.id) ?? null : null;
   const [history, shownIn] = sel ? await Promise.all([memoryHistoryWeb(db(), c.uid, c.org, sel.id), memoryExposuresWeb(db(), c.uid, c.org, sel.id)]) : [[], []];
+  // ML3: the task exposures with a verdict (a trial the coin held back was not in front of the agent)
+  const judged = shownIn.filter((e) => e.task_id && e.outcome && e.slot !== "held");
   const now = new Date();
   const repoList = Object.entries(o.repos).map(([id, name]) => ({ id, name }));
   const canEdit = (m: MemoryItem) => m.scope === "user" || canAct(c.role);
@@ -81,7 +83,19 @@ export default async function MemoryPage({ searchParams }: { searchParams: Promi
       <p data-stage="memory-loop" className="-mt-2 pb-4 text-xs text-mute">
         <span className="font-medium text-ink">{t("mem.loop.title")}</span>{" "}
         {o.loop.tasks > 0 ? t("mem.loop.stats", { shown: o.loop.shown, tasks: o.loop.tasks, cited: o.loop.cited, pct: o.loop.citedPct }) : t("mem.loop.none")}
+        {/* ML3: what the loop did this week, and how often memory helped where it was */}
+        {(o.loop.week.learned + o.loop.week.promoted + o.loop.week.demoted > 0 || o.loop.tasks > 0) && (
+          <> · {t("mem.loop.week", { learned: o.loop.week.learned, promoted: o.loop.week.promoted, demoted: o.loop.week.demoted, helped: o.loop.helpedPct })}</>
+        )}
       </p>
+      {/* ML3 (AC-3.6): the newest bench ablation — the same repeated trap with memory and without it */}
+      {o.ablation && (
+        <p data-stage="memory-ablation" className={`-mt-3 pb-4 text-xs ${o.ablation.better ? "text-mute" : "text-warn"}`}>
+          <span className="font-medium text-ink">{t("mem.ablation.title")}</span>{" "}
+          {t("mem.ablation.stats", { with: o.ablation.with.rounds, without: o.ablation.without.rounds, usdWith: o.ablation.with.usd.toFixed(2), usdWithout: o.ablation.without.usd.toFixed(2) })}
+          {" · "}{o.ablation.better ? t("mem.ablation.better") : t("mem.ablation.worse")}{" · "}{ago(o.ablation.at, now, t.lang)}
+        </p>
+      )}
       <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div data-stage="memory" className="flex min-h-0 flex-col gap-3">
           <div className="flex flex-wrap items-center gap-3">
@@ -169,6 +183,7 @@ export default async function MemoryPage({ searchParams }: { searchParams: Promi
                 {canEdit(sel) ? <MemoryEditor key={sel.id} item={sel} canEdit after={memoryHref(q, { id: null })} /> : <p className="text-sm">{sel.text}</p>}
                 <div>
                   <h3 className={label}>{t("mem.detail.shown")}</h3>
+                  {judged.length > 0 && <p data-stage="memory-utility" className="mt-2 text-xs">{t("mem.detail.utility", { helped: judged.filter((e) => e.helped > 0).length, n: judged.length, harmed: judged.filter((e) => e.harmed).length })}</p>}
                   {shownIn.length === 0 ? (
                     <p className="mt-2 text-xs text-mute">{t("mem.detail.shownNone")}</p>
                   ) : (
@@ -180,6 +195,8 @@ export default async function MemoryPage({ searchParams }: { searchParams: Promi
                           {" · "}{t(`mem.ex.slot.${e.slot === "session" ? "interview" : e.slot}`)}
                           {e.task_id && <> · {t(`mem.ex.outcome.${e.outcome ?? "running"}`)}</>}
                           {e.cited && <span className="text-accent-text"> · {t("mem.ex.cited")}</span>}
+                          {e.helped > 0 && <span className="text-ok"> · {t("mem.ex.helped")}</span>}
+                          {e.harmed && <span className="text-warn"> · {t("mem.ex.harmed")}</span>}
                         </li>
                       ))}
                     </ol>

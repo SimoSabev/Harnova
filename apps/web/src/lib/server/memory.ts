@@ -1,6 +1,6 @@
 import { MemoryNote, MemoryPatch } from "@mandat/contract";
-import type { MemoryItem } from "@mandat/contract";
-import { addMemory, applyConsolidation, consolidationPlan, deleteMemory, loadMemory, loopStats, memoryAsOf, memoryExposures, memoryHistory, memoryTokens, patchMemory, renderCore, staleAgainstRepo, usageRows, usageSummary } from "@mandat/memory";
+import type { MemoryAblation, MemoryItem } from "@mandat/contract";
+import { addMemory, applyConsolidation, consolidationPlan, deleteMemory, latestAblation, loadMemory, loopStats, memoryAsOf, memoryExposures, memoryHistory, memoryTokens, patchMemory, renderCore, staleAgainstRepo, usageRows, usageSummary } from "@mandat/memory";
 import type { Exposure, LoopStats, MemoryEvent, TimedEvent, UsageSummary } from "@mandat/memory";
 import { repoFacts } from "@mandat/worker";
 import { UUID, asService, asUser } from "./sql";
@@ -25,6 +25,8 @@ export interface MemoryOverview {
   usage: UsageSummary;
   /** ML1: the "Loop" strip — the last 30 days of memory shown to tasks and cited by their agents */
   loop: LoopStats;
+  /** ML3 (AC-3.6): the newest bench ablation of memory (with memory vs without, a repeated trap); null: not run yet */
+  ablation: (MemoryAblation & { at: string }) | null;
 }
 
 export async function memoryOverview(db: Db, uid: string, org: string): Promise<MemoryOverview> {
@@ -37,6 +39,7 @@ export async function memoryOverview(db: Db, uid: string, org: string): Promise<
       tokens: { core: t.core, all: t.all, fill: renderCore(items, null).fill.user },
       usage: usageSummary(await usageRows(sql, org), t.all),
       loop: await loopStats(sql, { org, days: 30 }),
+      ablation: await latestAblation(sql, { org }),
     };
   });
 }
