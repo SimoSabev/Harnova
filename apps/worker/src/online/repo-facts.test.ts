@@ -25,6 +25,17 @@ describe("repoFacts (round 2)", () => {
     const f = await repoFacts(`file://${mirror}`);
     expect(f && [...f.files].sort()).toEqual(["lib/a.ts", "package.json"]);
     expect(f?.scripts).toEqual({ test: "vitest run", lint: "eslint ." });
+    // ML2: a commit as the ref (the task's base) and the blob of each file (the anchor of a lesson)
+    const first = execFileSync("git", ["rev-parse", "HEAD"], { cwd: src, env }).toString().trim();
+    const blob = execFileSync("git", ["rev-parse", "HEAD:lib/a.ts"], { cwd: src, env }).toString().trim();
+    expect(f?.blobs.get("lib/a.ts")).toBe(blob);
+    writeFileSync(path.join(src, "lib", "b.ts"), "export const b = 2;\n");
+    execFileSync("git", ["add", "-A"], { cwd: src, env });
+    execFileSync("git", ["commit", "-q", "-m", "y"], { cwd: src, env });
+    execFileSync("git", ["push", "-q", mirror, "main"], { cwd: src, env });
+    expect([...((await repoFacts(`file://${mirror}`))?.files ?? [])].sort()).toEqual(["lib/a.ts", "lib/b.ts", "package.json"]);
+    expect([...((await repoFacts(`file://${mirror}`, first))?.files ?? [])].sort()).toEqual(["lib/a.ts", "package.json"]);
+    expect(await repoFacts(`file://${mirror}`, "main; rm -rf /")).toBeNull();
   });
 
   it("a remote that is not a mirror on this computer, or a broken one, is not checked", async () => {

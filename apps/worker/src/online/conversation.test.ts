@@ -443,6 +443,12 @@ describe("the conversation queue (D-531)", () => {
     expect((await loadTurns(db, "c_mem2")).map((t) => t.kind)).toEqual(["human", "memory", "assistant"]);
     expect(await memories()).toBe(before + 1);
   });
+  it("ML1 (AC-1.5): what search_memory showed in the interview is an exposure with slot interview; not a use", async () => {
+    const ex = (await db.query<{ slot: string; conversation_id: string; task_id: string | null; uses: number }>(
+      "select e.slot, e.conversation_id, e.task_id, m.uses from public.memory_exposures e join public.memory_items m on m.id = e.item_id where e.conversation_id = 'c_mem2'",
+    )).rows;
+    expect(ex).toEqual([{ slot: "interview", conversation_id: "c_mem2", task_id: null, uses: 0 }]);
+  });
   it("a spent budget and a passed expiry stop the conversation with that status and no model call", async () => {
     const never = fakeModel(ch, () => {
       throw new Error("no call");

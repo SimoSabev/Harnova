@@ -30,7 +30,7 @@ import { enqueueOutbox } from "./pg-outbox.js";
 import { claimNext, findConflicts, liveTouches, recordConflicts } from "./coordination.js";
 import { mainHead, rebaseOnto } from "./rebase.js";
 import { ciNote } from "./ci.js";
-import { memoryForTask, sandboxProposals, tidyAfterTask } from "./memory.js";
+import { citeFromNotes, learnFromVerdict, memoryForTask, memoryOutcome, tidyAfterTask } from "./memory.js";
 import { deliverLocal, mergeLocal } from "./deliver-local.js";
 import { commitSigningKey } from "./signing.js";
 import { finishOracle, oracleTestsFor } from "./oracle.js";
@@ -353,7 +353,8 @@ export async function processTask(d: DaemonDeps, taskId: string): Promise<{ stat
     const s = await setState(tx, t, "RUNNING");
     await tx.query("update public.tasks set channel_kind = $2 where id = $1", [t.id, contract.channel.kind]);
     await appendLedgerOnline(tx, { org_id: t.org_id, kind: "task_created", task_id: t.id, payload: { task_id: t.id, contract_hash: contract.contract_hash, agent: t.agent, ...(contract.spec_hash ? { spec_hash: contract.spec_hash } : {}) } });
-    if (mem) await appendLedgerOnline(tx, { org_id: t.org_id, kind: "memory_snapshot", task_id: t.id, payload: { snapshot_hash: mem.hash, core: mem.block.core.length, recall: mem.block.recall.length, tokens: mem.block.tokens } });
+    // ML1: with no memory the contract still carries the hint (sealed by memory_hash in contract_hash); no snapshot then
+    if (mem && mem.block.core.length + mem.block.recall.length + mem.block.trials.length > 0) await appendLedgerOnline(tx, { org_id: t.org_id, kind: "memory_snapshot", task_id: t.id, payload: { snapshot_hash: mem.hash, core: mem.block.core.length, recall: mem.block.recall.length, ...(mem.block.trials.length > 0 ? { trials: mem.block.trials.length } : {}), tokens: mem.block.tokens } });
     return s;
   });
   await bc("RUNNING", seq);
@@ -545,11 +546,12 @@ export async function processTask(d: DaemonDeps, taskId: string): Promise<{ stat
     log(`[daemon] ${t.id}: oracle ${o.status}${o.problems.length > 0 ? ` (${o.problems.length} problem(s))` : ""}`);
     return { state: "CLOSED", verdict: out.verdict };
   }
-  // D-400: the agent's "MEMORY:" notes (already CANARY-checked and redacted on disk) → proposals that wait for a person
+  // D-400: the agent's notes (already CANARY-checked and redacted on disk); its "MEMORY:" lines are learned after the verdict
   const notesFile = out.runDir ? path.join(out.runDir, "notes.txt") : null;
   if (notesFile && existsSync(notesFile)) {
-    await sandboxProposals(d.db, { org: t.org_id, user: t.created_by, repo: t.repo_id, taskId: t.id, notes: readFileSync(notesFile, "utf8") })
-      .then((r) => (r.added + r.refused > 0 ? log(`[daemon] ${t.id}: memory proposals ${r.added} waiting, ${r.refused} refused`) : undefined))
+    // ML1: "USED: m:<id>" → the cited memories of this attempt's block get a use (being shown is not one)
+    await citeFromNotes(d.db, { org: t.org_id, taskId: t.id, attempt: t.attempt, notes: readFileSync(notesFile, "utf8") })
+      .then((r) => (r.cited + r.refused > 0 ? log(`[daemon] ${t.id}: memory cited ${r.cited}, ${r.refused} refused`) : undefined))
       .catch(() => undefined);
   }
   // D-400 (M4): memory gets tidier after every task — duplicates merged, contradicted facts made invalid
@@ -567,6 +569,8 @@ export async function processTask(d: DaemonDeps, taskId: string): Promise<{ stat
     await bc("BLOCKED", seq, { wait_reason: `infra:${out.error?.code ?? "error"}` });
     return { state: "BLOCKED", verdict: null };
   }
+  // ML1: the attempt's result on every memory that was in front of it
+  if (mem && mem.block.core.length + mem.block.recall.length > 0) await memoryOutcome(d.db, { org: t.org_id, taskId: t.id, attempt: t.attempt, result: v.result }).catch(() => undefined);
   // D-450: what the proxy recorded for this run, in every ending below (replies the client threw away, a failed agent)
   const usd = v.usage.usd;
   const emptyChange = v.evidence.some((e) => e.detector === "EXPORT" && /^0 file\(s\) changed/.test(e.summary));
@@ -677,6 +681,9 @@ export async function processTask(d: DaemonDeps, taskId: string): Promise<{ stat
   if (notify) await enqueueOutbox(d.db, { org_id: t.org_id, kind: "web_push", idempotency_key: `push:${t.id}:${t.attempt}:${notify}`, payload: { task_id: t.id, kind: notify } });
   await bc(after?.state ?? "?", seq, { result: v.result, level: lvl.level, wait_reason: after?.wait_reason ?? null, usd, minutes });
   log(`[daemon] ${t.id}: ${v.result} · level ${lvl.level} · ${action.kind}`);
+  // ML2: the verdict teaches memory — lessons from its checks, the fail→pass pair and the agent's lines become trials,
+  // each one a memory_learned row in the ledger; memory never stops a task
+  await learnAfterVerdict(d, t, v, { notesFile, note: nightNote ?? selfNote ?? null }).catch((e: unknown) => log(`[daemon] ${t.id}: memory learning skipped: ${e instanceof Error ? e.message.slice(0, 200) : "error"}`));
   // D-575 (live test 22.11): the M4 single arm ends with its verdict; it is never rebased, branched, merged or delivered
   if (t.kind === "compare") {
     if (v.result === "FAILED") return { state: after?.state ?? "BLOCKED", verdict: v };
@@ -776,6 +783,30 @@ export async function processTask(d: DaemonDeps, taskId: string): Promise<{ stat
 }
 
 /** OUTCOME (спец. т. 7): in a demo org the window is 0 min (D-217) → ladder step right away, then CLOSED. */
+/**
+ * ML2: what one attempt teaches memory, right after its verdict is stored. The previous attempt's failing signatures make
+ * the fail→pass pair; each learned trial is a memory_learned row in the ledger (the item, its source, the verdict hash).
+ */
+async function learnAfterVerdict(d: DaemonDeps, t: TaskRow, v: Verdict, o: { notesFile: string | null; note: string | null }): Promise<void> {
+  const previous = t.attempt > 1
+    ? (await d.db.query<{ signature: string }>(
+      "select e.signature from public.verdicts v join public.evidence e on e.verdict_id = v.id where v.task_id = $1 and v.attempt = $2 and v.result <> 'VERIFIED' and e.signature is not null and e.status in ('fail', 'unknown') order by e.id limit 3",
+      [t.id, t.attempt - 1],
+    )).rows.map((r) => r.signature)
+    : [];
+  const notes = o.notesFile && existsSync(o.notesFile) ? readFileSync(o.notesFile, "utf8") : null;
+  const verdictHash = hashJcs(v);
+  const r = await learnFromVerdict(d.db, { org: t.org_id, user: t.created_by, repo: t.repo_id, remote: t.remote_url, taskType: t.type, verdict: v, verdictHash, notes, note: o.note, ...(previous.length > 0 ? { previous } : {}) });
+  if (r.learned.length > 0) {
+    await inTransaction(d.db, async (tx) => {
+      for (const m of r.learned) {
+        await appendLedgerOnline(tx, { org_id: t.org_id, kind: "memory_learned", task_id: t.id, payload: { item_id: m.id, kind: m.kind, learned_from: m.provenance.learned_from ?? "agent", verdict_hash: verdictHash, attempt: t.attempt } });
+      }
+    });
+  }
+  if (r.learned.length + r.supported.length + r.refused.length > 0) d.log?.(`[daemon] ${t.id}: memory learned ${r.learned.length} trial(s), ${r.supported.length} supported, ${r.refused.length} refused`);
+}
+
 export async function finishOutcome(d: Pick<DaemonDeps, "db" | "broadcast">, t: { id: string; org_id: string; repo_id: string; type: string; agent: string; is_demo: boolean }, ladder: LadderState, result: "success" | "failure" | "hard_fail" | "neutral", changesetId: string, prNumber: number | null, mergeSha: string): Promise<void> {
   // D-392 (spec 5.3): a task that ran on a local model never lifts the ladder above level 1
   const kind = (await d.db.query<{ channel_kind: string | null }>("select channel_kind from public.tasks where id = $1", [t.id])).rows[0]?.channel_kind;

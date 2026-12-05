@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Verdict, sha256Tag } from "@mandat/contract";
 import { readLedgerOnline, verifyOnlineRows } from "@mandat/ledger";
 import { fakeGitHub } from "@mandat/gate-github";
-import { addMemory, loadMemory } from "@mandat/memory";
+import { addMemory, loadMemory, shortId } from "@mandat/memory";
 import { buildFixture } from "../fixtures.js";
 import { repoRoot } from "../testing.js";
 import { DEMO_CHANNELS, DEMO_ORG_ID, DEMO_OWNER_ID, DEMO_REPO_ID, seedChannels, seedMinimal } from "./seed.js";
@@ -80,27 +80,48 @@ describe("daemon (MANDAT_MODE=worker, D-275)", () => {
     for (const e of s.events) expect(JSON.stringify(e.payload).length).toBeLessThanOrEqual(1024);
     expect(await runDaemonOnce(s.deps)).toBe(null);
   });
-  it("D-400: паметта на човека влиза в договора (memory_hash = sha256 на блока), в дневника и в memory_usage; MEMORY: от бележките на агента чака одобрение", async () => {
+  it("D-400: паметта на човека влиза в договора (memory_hash = sha256 на блока), в дневника и в memory_usage; MEMORY: от бележките на агента става проба (ML2)", async () => {
     const s = await setup(0);
     await s.db.query("update public.tasks set created_by = $1, text = $2 where id = 't_web_1'", [DEMO_OWNER_ID, "Fix the discount in the cart\nзапомни: отговаряй на български"]);
     await addMemory(s.db, { org: DEMO_ORG_ID, user: DEMO_OWNER_ID, note: { text: "The cart discount code is SAVE10", kind: "fact", scope: "project", basis: "user_said", repo_id: DEMO_REPO_ID }, source: "human", actor: `human:${DEMO_OWNER_ID}` });
     const run = s.deps.run;
     s.deps.run = async (i) => {
       const o = await (run as NonNullable<typeof run>)(i);
-      writeFileSync(path.join(o.runDir ?? "", "notes.txt"), "done\nMEMORY: The cart tests live in tests/cart.spec.ts\n");
+      const cited = (await loadMemory(s.db, { org: DEMO_ORG_ID, user: DEMO_OWNER_ID })).find((m) => m.text.includes("SAVE10"));
+      writeFileSync(path.join(o.runDir ?? "", "notes.txt"), `done\nUSED: m:${shortId(cited?.id ?? "")}\nMEMORY: The cart tests live in tests/cart.spec.ts\n`);
       return o;
     };
     await runDaemonOnce(s.deps);
     const block = s.runs[0]?.memoryBlock ?? "";
-    expect(block).toContain("About the person:\n- отговаряй на български\n");
+    expect(block).toMatch(/About the person:\n- \[m:[0-9a-f]{8}\] отговаряй на български\n/);
     expect(block).toContain("The cart discount code is SAVE10");
     const c = JSON.parse(readFileSync(s.runs[0]?.contractPath ?? "", "utf8")) as { memory_hash: string };
     expect(c.memory_hash).toBe(sha256Tag(block));
     const rows = await readLedgerOnline(s.db, DEMO_ORG_ID);
-    expect(rows.map((r) => r.kind)).toEqual(["demo_reset", "task_created", "memory_snapshot", "verdict", "gated"]);
+    // ML2 (AC-2.8): the learned trial is a memory_learned row after the verdict; the chain still verifies
+    expect(rows.map((r) => r.kind)).toEqual(["demo_reset", "task_created", "memory_snapshot", "verdict", "gated", "memory_learned"]);
     expect(verifyOnlineRows(rows, DEMO_ORG_ID).ok).toBe(true);
     expect((await s.db.query<{ block_hash: string }>("select block_hash from public.memory_usage where task_id = 't_web_1'")).rows).toEqual([{ block_hash: c.memory_hash }]);
-    expect((await loadMemory(s.db, { org: DEMO_ORG_ID, user: DEMO_OWNER_ID, statuses: ["pending"] })).map((m) => [m.text, m.source])).toEqual([["The cart tests live in tests/cart.spec.ts", "agent_sandbox"]]);
+    const trial = (await loadMemory(s.db, { org: DEMO_ORG_ID, user: DEMO_OWNER_ID, statuses: ["trial"] }));
+    expect(trial.map((m) => [m.text, m.source])).toEqual([["The cart tests live in tests/cart.spec.ts", "agent_sandbox"]]);
+    expect(JSON.parse(rows.at(-1)?.payload_jcs ?? "{}")).toMatchObject({ item_id: trial[0]?.id, learned_from: "agent", attempt: 1 });
+    // the attempt's episode (the harness's own record), never in an agent's block
+    expect((await loadMemory(s.db, { org: DEMO_ORG_ID, user: DEMO_OWNER_ID })).filter((m) => m.kind === "episode").map((m) => m.text)).toEqual([expect.stringMatching(/^Episode: bugfix task t_web_1, attempt 1: VERIFIED; \$/)]);
+    // ML1 (AC-1.1): one exposure per memory in the block, with slots; the attempt's result on each; only the cited one is used
+    const ex = (await s.db.query<{ slot: string; cited: boolean; outcome: string }>("select slot, cited, outcome from public.memory_exposures where task_id = 't_web_1' and attempt = 1 order by slot, rank")).rows;
+    expect(ex.length).toBe((block.match(/^- \[m:/gm) ?? []).length);
+    expect(ex.every((x) => x.outcome === "VERIFIED")).toBe(true);
+    expect(ex.filter((x) => x.cited)).toHaveLength(1);
+    expect((await loadMemory(s.db, { org: DEMO_ORG_ID, user: DEMO_OWNER_ID, statuses: ["active"] })).filter((m) => m.kind !== "episode").map((m) => [m.text.slice(0, 8), m.uses]).sort()).toEqual([["The cart", 1], ["отговаря", 0]]);
+  });
+  it("ML1 (AC-1.2): без памет договорът пак носи подсказката за MEMORY: и USED:; без memory_snapshot", async () => {
+    const s = await setup(0);
+    await runDaemonOnce(s.deps);
+    const block = s.runs[0]?.memoryBlock ?? "";
+    expect(block).toContain("MEMORY: <one fact>");
+    expect(block).toContain("USED: m:<id>");
+    const c = JSON.parse(readFileSync(s.runs[0]?.contractPath ?? "", "utf8")) as { memory_hash: string };
+    expect(c.memory_hash).toBe(sha256Tag(block));
   });
   it("ниво 2 → PR, approval check, сливане на fakeGitHub → OUTCOME (прозорец 0 мин) → стълбата расте → CLOSED", async () => {
     const s = await setup(2);

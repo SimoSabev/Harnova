@@ -2,7 +2,7 @@ import type { QuestionChoices } from "@mandat/contract";
 import { ACCOUNT_NOT_RESPONDING, AXIS_NAMES, CHAT_TOOLS, CHAT_SAY_MAX, ChatModelReply, ChatToolCall, ChatTurn, MandatError, ProjectBrief, ProjectNote, Spec, TaskAxes, TaskProfileId, briefText, capQuestions, limitResetsAt, liveTail, parseAgentRef, partialSay, projectBriefHash, projectBriefMissing, projectBriefText, specHash, subscriptionLimitError, untestableCriteria, VISUAL_FENCE, visualPromptHint } from "@mandat/contract";
 import type { AxisName, Brief, ChatLive, ConversationStatus, Sha256 } from "@mandat/contract";
 import { axesKey, deriveProfile, unknownAxes } from "@mandat/core";
-import { addMemory, loadMemory, rememberLines, searchMemory } from "@mandat/memory";
+import { addMemory, loadMemory, recordExposures, rememberLines, searchMemory } from "@mandat/memory";
 import type { SqlClient } from "@mandat/ledger";
 import type { ModelClient } from "@mandat/research";
 import type { ChatModelChoice, ChatRoute } from "./conversation-host.js";
@@ -589,7 +589,12 @@ export async function processConversation(d: ChatDeps, c: ConvRow): Promise<Conv
     const turns = await loadTurns(d.db, c.id);
     await rememberFrom(d.db, c, turns);
     const items = await loadMemory(d.db, { org: c.org, user: c.user ?? NOBODY, repo: c.repo, statuses: ["active"] });
-    const search = async (q: string) => searchMemory(items, q, { repoId: c.repo }).map((h) => ({ id: h.item.id, text: h.item.text.slice(0, 600) }));
+    // ML1 (AC-1.5): what a search shows the interview model is an exposure (slot interview); never a use, never a stop
+    const search = async (q: string) => {
+      const hits = searchMemory(items, q, { repoId: c.repo }).slice(0, 8).map((h) => ({ id: h.item.id, text: h.item.text.slice(0, 600) }));
+      await recordExposures(d.db, { org: c.org, ids: hits.map((h) => h.id), slot: "interview", conversation_id: c.id }).catch(() => undefined);
+      return hits;
+    };
     const repo = (d.readerFor ?? defaultReader)(c.remote);
     // D-552: a saved Other profile of the org for the same axes
     const saved = async (key: string) => (await d.db.query<{ name: string }>("select name from public.saved_profiles where org_id = $1::uuid and axes_key = $2", [c.org, key])).rows[0]?.name ?? null;

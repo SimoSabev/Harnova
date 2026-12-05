@@ -79,3 +79,5 @@ export type { FetchLike } from "./online/runner-client.js";
 export { mintRunnerJwt, runnerJwtSecret, verifyRunnerJwt } from "./online/runner-jwt.js";
 export { hostedFromEnv, workerRole } from "./online/hosted-env.js";
 export type { WorkerRole } from "./online/hosted-env.js";
+// ML2: the red team (R21) screens a real sandbox's notes the way memory learning does
+export { screenAgentNotes } from "@mandat/memory";
