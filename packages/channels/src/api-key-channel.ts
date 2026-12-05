@@ -26,6 +26,12 @@ export const GEMINI_KEY_ROUTES: readonly GateRoute[] = [
   { id: "hello", method: "HEAD", match: { kind: "exact", path: "/api/hello" }, upstream: "local_ok" },
 ];
 
+/** D-914: the org (online profile) a run pays for, and how to read its own keys (unsealed by the worker, memory only) */
+export interface OrgKeys {
+  id: string;
+  keys: () => Promise<{ anthropic: string | null; openai: string | null }>;
+}
+
 /** D-811: an admin call is a local loopback request; 10 s is far above a healthy proxy */
 export const ADMIN_MS = 10_000;
 
@@ -42,6 +48,8 @@ export function apiKeyChannel(o: {
   now?: () => Date;
   /** D-811: how long an admin call (revoke, usage) waits for the proxy */
   adminMs?: number;
+  /** D-914: the org mode of the proxy — the org's own keys go to the proxy, the token names the org */
+  org?: OrgKeys;
 }): Channel {
   const raw = o.fetchImpl ?? fetch;
   const adminMs = o.adminMs ?? ADMIN_MS;
@@ -62,11 +70,18 @@ export function apiKeyChannel(o: {
     kind: o.kind ?? "api_key",
     provider,
     model: o.model,
-    issueTaskCredential(r) {
+    async issueTaskCredential(r) {
+      if (o.org) {
+        // D-914: the proxy holds the org's keys in memory; the agent still gets only its mdt_ token
+        const k = await o.org.keys();
+        const keys = Object.fromEntries(Object.entries(k).filter((x): x is [string, string] => typeof x[1] === "string" && x[1] !== ""));
+        const res = await f(new URL("/admin/org-keys", o.proxyAdminUrl), { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify({ org: o.org.id, keys }) }, "org keys");
+        if (res.status !== 204) throw new MandatError("E_PROXY_DOWN", `org keys failed: HTTP ${res.status}`);
+      }
       const now = (o.now ?? (() => new Date()))();
       const e = Math.floor(now.getTime() / 1000) + r.ttlMin * 60;
-      const token = mintTaskToken(secret(), { t: r.taskId, r: r.runId, a: 1, e, b: r.budgetUsd, n: randomBytes(8).toString("hex"), ...(provider !== "anthropic" ? { p: provider } : {}), ...(o.upstream !== undefined ? { u: o.upstream } : {}) });
-      return Promise.resolve({ token, tokenHash: sha256Tag(token), expiresAt: new Date(e * 1000).toISOString() });
+      const token = mintTaskToken(secret(), { t: r.taskId, r: r.runId, a: 1, e, b: r.budgetUsd, n: randomBytes(8).toString("hex"), ...(provider !== "anthropic" ? { p: provider } : {}), ...(o.upstream !== undefined ? { u: o.upstream } : {}), ...(o.org ? { o: o.org.id } : {}) });
+      return { token, tokenHash: sha256Tag(token), expiresAt: new Date(e * 1000).toISOString() };
     },
     async revokeTaskCredential(runId) {
       const res = await f(new URL("/admin/revoke", o.proxyAdminUrl), {
@@ -92,8 +107,8 @@ export function apiKeyChannel(o: {
 }
 
 /** E0: api_key; D-295/D-392: profiles and saved connections; D-422: local-<label>. Anything else → E_CHANNEL_UNSUPPORTED. */
-export function channelFor(ref: ChannelRef, opts: { proxyAdminUrl: string; secretPath: string; provider?: "anthropic" | "openai" | "gemini" }): Channel {
-  const { provider, ...o } = opts;
+export function channelFor(ref: ChannelRef, opts: { proxyAdminUrl: string; secretPath: string; provider?: "anthropic" | "openai" | "gemini"; fetchImpl?: typeof fetch; org?: OrgKeys }): Channel {
+  const { provider, org, ...o } = opts;
   // D-295: claude-profile-<name> → the subscription login in the profile volume of that name; D-392: codex-profile-<name>
   // D-425: gemini-profile-<name> → a Google login (oauth-personal) in the profile volume of that name
   // D-464: <cli>-profile-<name> for every CLI of the subscription registry
@@ -108,7 +123,8 @@ export function channelFor(ref: ChannelRef, opts: { proxyAdminUrl: string; secre
   if (local) return apiKeyChannel({ label: ref.label, model: ref.model, kind: "local", provider: provider ?? "anthropic", upstream: ref.label, ...o });
   if (ref.kind !== "api_key") throw new MandatError("E_CHANNEL_UNSUPPORTED", `channel kind ${ref.kind} is not supported in E0`);
   // E3в: anthropic-key-* with the E0 model; openai-key-* (Codex, Responses API; model and price from Simo [НП])
-  if (/^anthropic-key-(main|demo)$/.test(ref.label) && ALLOWED_MODELS.includes(ref.model)) return apiKeyChannel({ label: ref.label, model: ref.model, ...o });
-  if (/^openai-key-(main|demo)$/.test(ref.label)) return apiKeyChannel({ label: ref.label, model: ref.model, provider: "openai", ...o });
+  // D-914: only the provider-key channels pay with the org's own key; saved connections and local servers are not online
+  if (/^anthropic-key-(main|demo)$/.test(ref.label) && ALLOWED_MODELS.includes(ref.model)) return apiKeyChannel({ label: ref.label, model: ref.model, ...o, ...(org ? { org } : {}) });
+  if (/^openai-key-(main|demo)$/.test(ref.label)) return apiKeyChannel({ label: ref.label, model: ref.model, provider: "openai", ...o, ...(org ? { org } : {}) });
   throw new MandatError("E_CHANNEL_UNSUPPORTED", `unsupported channel ${ref.label}/${ref.model}`);
 }
