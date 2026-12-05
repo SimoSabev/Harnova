@@ -1,3 +1,4 @@
+import { pushOrgKeys } from "@mandat/channels";
 import { openKey, sealKey } from "@mandat/llm-proxy";
 import type { KeyProvider } from "@mandat/llm-proxy";
 import type { SqlClient } from "@mandat/ledger";
@@ -47,4 +48,13 @@ export function orgKeyReader(env: Record<string, string | undefined>, open: (org
     const s = open(org);
     return { anthropic: await s.get("anthropic"), openai: await s.get("openai") };
   };
+}
+
+/**
+ * D-919: research and conversations of an org pay with its own key too. Before one starts, the org's keys go to the
+ * proxy's memory (admin port); the answer is the providers the org holds (names only), so a key channel the org has no
+ * key for is left out, as one the proxy does not hold (live test 28.11).
+ */
+export function orgKeyPusher(o: { proxyAdminUrl: string; secretPath: string; read: (org: string) => () => Promise<{ anthropic: string | null; openai: string | null }>; fetchImpl?: typeof fetch }): (org: string) => Promise<string[]> {
+  return (org) => pushOrgKeys({ proxyAdminUrl: o.proxyAdminUrl, secretPath: o.secretPath, org: { id: org, keys: o.read(org) }, ...(o.fetchImpl ? { fetchImpl: o.fetchImpl } : {}) });
 }

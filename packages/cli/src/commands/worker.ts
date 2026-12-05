@@ -6,7 +6,7 @@ import type { LimitWindow } from "@mandat/contract";
 import { fakeGitHub, octokitGitHub } from "@mandat/gate-github";
 import type { BenchRunner, Db, EvolveTick, JobTick, NightTick, SelfFinishTick, TwinTick } from "@mandat/worker";
 import type { GitHubPort } from "@mandat/gate-github";
-import { broadcasterFromEnv, chatModelFor, closeExpiredHeld, recordChatWindows, commitSigningKey, conversationLoop, dbUrl, drainHarnessOutbox, evolveTick, heldDays, hostedFromEnv, jobTick, hostConfig, isDbConnectionError, isProcessing, nightShiftTick, observerRecorder, openDb, orgKeyReader, selfFinishTick, startHostedServer, startWebhookServer, pgKeyStore, pollCi, runBaseline, runDaemonOnce, sweepOverdue, twinTick, vetMcpDocker, workerRole } from "@mandat/worker";
+import { broadcasterFromEnv, chatModelFor, closeExpiredHeld, recordChatWindows, commitSigningKey, conversationLoop, dbUrl, drainHarnessOutbox, evolveTick, heldDays, hostedFromEnv, jobTick, hostConfig, isDbConnectionError, isProcessing, nightShiftTick, observerRecorder, openDb, orgKeyPusher, orgKeyReader, selfFinishTick, startHostedServer, startWebhookServer, pgKeyStore, pollCi, runBaseline, runDaemonOnce, sweepOverdue, twinTick, vetMcpDocker, workerRole } from "@mandat/worker";
 import { loadKek } from "@mandat/llm-proxy";
 import { realDockerRunner } from "@mandat/sandbox";
 import { profilePrintExec, researchDeps, researchLoop } from "./research.js";
@@ -251,22 +251,24 @@ export async function workerCommand(io: Io, o: { home: string; once: boolean; po
   const twin = twinTicker({ env, now: () => Date.now(), log: (l) => io.stderr(`${l}\n`), tick: () => twinTick(db, { now: new Date() }) });
   // E9г (D-409): research runs beside the task slots (≤ 2 here, ≤ 2 per org); MANDAT_RESEARCH=0 turns it off
   const host = hostConfig(env);
-  const research = env.MANDAT_RESEARCH === "0" ? Promise.resolve() : researchLoop(researchDeps({ db, io, home: o.home, docker: realDockerRunner(), inferencePort: host.proxyInferencePort, adminPort: host.proxyAdminPort }), { once: o.once, pollMs: o.pollMs ?? 2000, ...(o.signal ? { signal: o.signal } : {}) });
+  const secretPath = path.join(o.home, "proxy", "secret");
+  // D-919: online, research and conversations pay with the org's own key as runs do (D-914); the proxy is the container
+  const pushKeys = orgKeys ? orgKeyPusher({ proxyAdminUrl: `http://${host.proxyAdminHost}:${host.proxyAdminPort}`, secretPath, read: orgKeys }) : undefined;
+  const research = env.MANDAT_RESEARCH === "0" ? Promise.resolve() : researchLoop(researchDeps({ db, io, home: o.home, docker: realDockerRunner(), inferencePort: host.proxyInferencePort, adminPort: host.proxyAdminPort, proxyHost: host.proxyAdminHost, ...(pushKeys ? { orgKeys: pushKeys } : {}) }), { once: o.once, pollMs: o.pollMs ?? 2000, ...(o.signal ? { signal: o.signal } : {}) });
   // D-531 (E10а ф. 1): conversations beside research — a key or a connection through the proxy (no container), a Claude
   // subscription in its profile container (D-295); MANDAT_CHAT=0 turns it off
-  const secretPath = path.join(o.home, "proxy", "secret");
-  const chatProxy = { url: `http://127.0.0.1:${host.proxyInferencePort}`, secretPath };
+  const chatProxy = { url: `http://${host.proxyAdminHost}:${host.proxyInferencePort}`, secretPath };
   const chatExec = profilePrintExec(realDockerRunner());
   // D-647: what the subscription said is left of it goes to the ledger (Settings → Models); losing one is harmless
   const chatWindows = (r: { id: string; agent: string }, windows: LimitWindow[]) => {
     recordChatWindows(db, { conversation: r.id, agent: r.agent, windows, at: new Date().toISOString() }).catch(() => io.stderr("[chat] could not record the subscription's limit windows\n"));
   };
   const chat = env.MANDAT_CHAT === "0" ? Promise.resolve() : conversationLoop({ db, visuals: env.MANDAT_VISUALS === "1", log: (l) => io.stderr(`${l}
-`), modelFor: (r) => chatModelFor({ proxy: existsSync(secretPath) ? chatProxy : null, profileExec: chatExec, onWindows: chatWindows }, r) }, { once: o.once, pollMs: 500, ...(o.signal ? { signal: o.signal } : {}) });
+`), modelFor: (r) => chatModelFor({ proxy: existsSync(secretPath) ? chatProxy : null, profileExec: chatExec, onWindows: chatWindows, ...(pushKeys ? { orgKeys: pushKeys } : {}) }, r) }, { once: o.once, pollMs: 500, ...(o.signal ? { signal: o.signal } : {}) });
   // D-535: the jobs' planner answers through the conversation's model paths (proxy, connection, subscription, demo)
   const jobs = jobTicker({ env, now: () => Date.now(), log: (l) => io.stderr(`${l}
 `), tick: () => jobTick({ db, log: (l) => io.stderr(`${l}
-`), modelFor: (r) => chatModelFor({ proxy: existsSync(secretPath) ? chatProxy : null, profileExec: chatExec }, r) }) });
+`), modelFor: (r) => chatModelFor({ proxy: existsSync(secretPath) ? chatProxy : null, profileExec: chatExec, ...(pushKeys ? { orgKeys: pushKeys } : {}) }, r) }) });
   try {
     await workerSlots({
       slots,
