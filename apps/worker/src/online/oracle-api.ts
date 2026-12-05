@@ -49,6 +49,9 @@ export function apiGaps(tests: readonly { path: string; data: Buffer }[], api: r
   const onBase = new Set(baseFiles);
   const used = new Set<string>();
   for (const t of tests)
-    for (const u of usesIn(t.data.toString("utf8"))) if (!candidates(t.path, u.spec).some((c) => onBase.has(c))) used.add(u.name);
+    for (const u of usesIn(t.data.toString("utf8")))
+      // real apps 5.12.2026: only relative imports are the code under test (the oracle imports it by relative paths);
+      // a Node built-in or a package (existsSync from node:fs) is nothing the writers build
+      if (u.spec.startsWith(".") && !candidates(t.path, u.spec).some((c) => onBase.has(c))) used.add(u.name);
   return [...used].filter((n) => !listed.has(n)).sort();
 }

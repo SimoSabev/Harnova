@@ -37,6 +37,16 @@ describe("apiGaps (D-571)", () => {
     expect(apiGaps(T(src), ["`src/shop/shop.ts`: `createShop()`"], base)).toEqual(["payWithCard"]);
   });
 
+  it("skips Node built-ins and packages a test imports dynamically (real apps 5.12: existsSync from node:fs kept an oracle from being ready)", () => {
+    const src = [
+      'const { existsSync } = await import("node:fs");',
+      'const { readFile } = await import("fs/promises");',
+      'const v = await import("vitest"); v.vi.fn();',
+      'const { createApp } = await import("../../src/app.ts");',
+    ].join("\n");
+    expect(apiGaps(T(src), [])).toEqual(["createApp"]);
+  });
+
   it("is empty when API.md covers every name, and ignores static imports and other objects", () => {
     const src = ['import { placeOrder } from "../src/order";', 'const G = () => import("../src/g");', "const m = await G(); m.createStore(); order.total();"].join("\n");
     expect(apiGaps(T(src), ["`src/g.ts`: `createStore(): Store`"])).toEqual([]);
