@@ -33,7 +33,7 @@ const Instant = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6}
 const Entity = z.string().min(1).max(80);
 
 /** ML2: where a learned lesson came from (А verdict template, Б fail→pass pair, В the agent's line, Г a person's label) */
-export const LearnedFrom = z.enum(["verdict", "pair", "agent", "human"]);
+export const LearnedFrom = z.enum(["verdict", "pair", "agent", "human", "reflector"]);
 export type LearnedFrom = z.infer<typeof LearnedFrom>;
 
 export const MemoryProvenance = z
@@ -127,3 +127,35 @@ export const MemoryAblation = z
   })
   .strict();
 export type MemoryAblation = z.infer<typeof MemoryAblation>;
+
+/**
+ * ML5 (docs/prd/memory-loop.md 3.2 Д, AC-5.1): what a model reflector may see — the harness's own data only: the
+ * verdict, its evidence (each with an id the deltas cite), the agent's "MEMORY:" lines, the size of the diff and the
+ * project's memories it may update. Never a file of the repo, never the web; an extra field is refused.
+ */
+export const ReflectorInput = z
+  .object({
+    task_type: z.string().max(30),
+    attempt: z.number().int().min(1).max(50),
+    result: z.enum(["VERIFIED", "FAILED", "UNKNOWN"]),
+    evidence: z.array(z.object({ id: z.string().regex(/^e\d{1,2}$/), detector: z.string().max(40), status: z.string().max(20), signature: z.string().max(120).optional() }).strict()).max(40),
+    agent_lines: z.array(z.string().max(500)).max(10),
+    diff: z.object({ files: z.number().int().min(0), added: z.number().int().min(0), removed: z.number().int().min(0) }).strict(),
+    memories: z.array(z.object({ id: Uuid, kind: MemoryKind, text: z.string().max(2000) }).strict()).max(30),
+  })
+  .strict();
+export type ReflectorInput = z.infer<typeof ReflectorInput>;
+
+const DeltaEvidence = z.array(z.string().regex(/^e\d{1,2}$/)).min(1).max(3);
+const DeltaText = z.string().trim().min(3).max(500);
+
+/** AC-5.2: a reflector writes only these deltas, each citing evidence ids from its input; code applies them. */
+export const ReflectorDelta = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("ADD"), kind: z.enum(["pitfall", "command", "fact", "convention"]), text: DeltaText, evidence: DeltaEvidence }).strict(),
+  z.object({ op: z.literal("UPDATE"), id: Uuid, text: DeltaText, evidence: DeltaEvidence }).strict(),
+  z.object({ op: z.literal("DOWNVOTE"), id: Uuid, evidence: DeltaEvidence }).strict(),
+]);
+export type ReflectorDelta = z.infer<typeof ReflectorDelta>;
+
+export const ReflectorOutput = z.object({ deltas: z.array(ReflectorDelta).max(3) }).strict();
+export type ReflectorOutput = z.infer<typeof ReflectorOutput>;
