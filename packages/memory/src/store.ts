@@ -12,6 +12,7 @@ import type { ExposureFact, Transition, Utility } from "./utility.js";
 import { effectOf, nextStatus, utilityOf } from "./utility.js";
 import { renderCore } from "./core.js";
 import { goldenGate, sleepPlan } from "./sleep.js";
+import type { ReflectorCandidate } from "./reflector.js";
 import type { SleepPlanner } from "./sleep.js";
 
 // D-400: the memory tables (supabase/migrations/*_memory.sql) as functions. The caller runs them as the server
@@ -401,7 +402,8 @@ export async function learnLessons(sql: MemorySql, o: {
     }
     // a repo that cannot be read here (not a local mirror): the harness's own lessons pass unanchored, the agent's
     // lines that name a path or a script cannot be checked and are refused
-    const anchor = o.repoFacts === null && c.from !== "agent" ? ({ ok: true, files: {} } as const) : anchorOf(c.text, o.repoFacts);
+    // (a model reflector's lessons are checked like the agent's: they are not the harness's own words)
+    const anchor = o.repoFacts === null && c.from !== "agent" && c.from !== "reflector" ? ({ ok: true, files: {} } as const) : anchorOf(c.text, o.repoFacts);
     if (!anchor.ok) {
       refused.push({ text: c.text, reason: "unanchored" });
       continue;
@@ -453,9 +455,11 @@ export async function saveAblation(sql: MemorySql, o: { org: string; repo: strin
   await sql.query("insert into public.memory_ablations (org_id, repo_id, report, better) values ($1::uuid, $2::uuid, $3::jsonb, $4)", [o.org, o.repo, JSON.stringify(r), r.better]);
 }
 
-/** The newest ablation report of the org with its time; null: none run yet (a broken row reads as none). */
-export async function latestAblation(sql: MemorySql, o: { org: string }): Promise<(MemoryAblation & { at: string }) | null> {
-  const row = (await sql.query<{ report: unknown; at: string }>(`select report, ${TS("created_at")} as at from public.memory_ablations where org_id = $1::uuid order by id desc limit 1`, [o.org])).rows[0];
+/** The newest ablation report of the org (of one scenario, when given) with its time; null: none run yet (a broken row reads as none). */
+export async function latestAblation(sql: MemorySql, o: { org: string; scenario?: string }): Promise<(MemoryAblation & { at: string }) | null> {
+  const row = (await sql.query<{ report: unknown; at: string }>(
+    `select report, ${TS("created_at")} as at from public.memory_ablations where org_id = $1::uuid and ($2::text is null or report ->> 'scenario' = $2) order by id desc limit 1`, [o.org, o.scenario ?? null],
+  )).rows[0];
   if (!row) return null;
   const p = MemoryAblation.safeParse(typeof row.report === "string" ? JSON.parse(row.report) : row.report);
   return p.success ? { ...p.data, at: row.at } : null;
@@ -553,4 +557,30 @@ export async function listSleeps(sql: MemorySql, o: { org: string; repo?: string
     [o.org, o.repo ?? null, Math.min(100, o.limit ?? 20)],
   );
   return r.rows;
+}
+
+/**
+ * ML5 AC-5.3: what a model reflector wrote, through the same screen as every lesson (learnLessons: scanner, anchor,
+ * caps → trials). An UPDATE is a new trial; the memory it would replace keeps its status and gets a "downvoted" event,
+ * as a DOWNVOTE does — a signal in the history, never a move by itself.
+ */
+export async function applyReflection(sql: MemorySql, o: {
+  org: string; user: string; repo: string; facts: AttemptFacts; base: string; repoFacts: (RepoFacts & { blobs?: ReadonlyMap<string, string> }) | null; createdBy: string | null;
+  reflection: { candidates: readonly ReflectorCandidate[]; downvotes: readonly { id: string; evidence: string[] }[]; refused: readonly LearnOutcome[] }; exactSecrets?: readonly string[];
+}): Promise<{ learned: MemoryItem[]; supported: string[]; refused: LearnOutcome[]; downvoted: string[] }> {
+  const r = await learnLessons(sql, { org: o.org, user: o.user, repo: o.repo, facts: o.facts, base: o.base, candidates: o.reflection.candidates, repoFacts: o.repoFacts, createdBy: o.createdBy, ...(o.exactSecrets ? { exactSecrets: o.exactSecrets } : {}) });
+  const downvoted: string[] = [];
+  const own = async (id: string) => (await sql.query("select 1 from public.memory_items where org_id = $1::uuid and id = $2::uuid and (repo_id = $3::uuid or repo_id is null) and scope = 'project'", [o.org, id, o.repo])).rows.length > 0;
+  for (const c of o.reflection.candidates) {
+    const made = c.updates ? r.learned.find((m) => m.text === c.text) : undefined;
+    if (!c.updates || !made || !(await own(c.updates))) continue;
+    await event(sql, { org: o.org, id: c.updates, action: "downvoted", actor: "worker", after: { by: made.id, from: "reflector", evidence: c.evidence }, task_id: o.facts.task_id });
+    downvoted.push(c.updates);
+  }
+  for (const d of o.reflection.downvotes) {
+    if (!(await own(d.id))) continue;
+    await event(sql, { org: o.org, id: d.id, action: "downvoted", actor: "worker", after: { from: "reflector", evidence: d.evidence }, task_id: o.facts.task_id });
+    downvoted.push(d.id);
+  }
+  return { ...r, refused: [...o.reflection.refused, ...r.refused], downvoted };
 }

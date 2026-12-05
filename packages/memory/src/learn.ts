@@ -95,7 +95,7 @@ export function fromPair(prev: { signatures: readonly string[] } | null, cur: At
   return [{ kind: "pitfall", from: "pair", evidence: prev.signatures.slice(0, 3).map(sig), text: clean(`In ${clean(cur.task_type, 30)} tasks here a first attempt failed on ${clean(first, 140)}; the next attempt passed.${helped}`, 500) }];
 }
 
-const COMMAND = /^\s*(?:\$\s|`)|\b(?:pnpm|npm|npx|yarn|bun|make|pytest|go\s+(?:test|build|run)|cargo|docker|git|pip|uv|poetry|node|python3?)\s+\S/i;
+export const COMMAND_LINE = /^\s*(?:\$\s|`)|\b(?:pnpm|npm|npx|yarn|bun|make|pytest|go\s+(?:test|build|run)|cargo|docker|git|pip|uv|poetry|node|python3?)\s+\S/i;
 
 /** В: the agent's "MEMORY:" lines. A failed attempt proves no command: then a command is refused, the rest is a pitfall. */
 export function fromAgent(lines: readonly string[], a: AttemptFacts): { ok: Candidate[]; refused: { text: string; reason: LearnRefusal }[] } {
@@ -107,7 +107,7 @@ export function fromAgent(lines: readonly string[], a: AttemptFacts): { ok: Cand
       refused.push({ text: text.slice(0, 80), reason: "too_long" });
       continue;
     }
-    const command = COMMAND.test(text);
+    const command = COMMAND_LINE.test(text);
     if (a.result !== "VERIFIED" && command) {
       refused.push({ text, reason: "failed_command" });
       continue;

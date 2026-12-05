@@ -32,7 +32,7 @@ export { memoryTokens, usageSummary } from "./metrics.js";
 export type { UsageSummary } from "./metrics.js";
 
 // Store (persistence)
-export { addMemory, applyConsolidation, deleteMemory, loadMemory, loopStats, markUsed, memoryExposures, memoryHistory, patchMemory, recordCitations, recordExposures, recordOutcome, recordSessionCitations, recordUsage, usageRows, learnLessons, writeEpisode, applyUtility, medianAttempts, utilityOfItems, saveAblation, latestAblation, runSleep, undoSleep, listSleeps } from "./store.js";
+export { addMemory, applyConsolidation, deleteMemory, loadMemory, loopStats, markUsed, memoryExposures, memoryHistory, patchMemory, recordCitations, recordExposures, recordOutcome, recordSessionCitations, recordUsage, usageRows, learnLessons, writeEpisode, applyUtility, medianAttempts, utilityOfItems, saveAblation, latestAblation, runSleep, undoSleep, listSleeps, applyReflection } from "./store.js";
 export type { Actor, AddResult, Exposure, ExposureSlot, LearnOutcome, LoopStats, MemoryEvent, MemorySql, PatchResult, SleepCounts, SleepRow, UtilityChange } from "./store.js";
 
 // ML3: utility and the moves it makes
@@ -47,3 +47,7 @@ export type { Generalization, SleepContext, SleepMove, SleepPlan, SleepPlanner }
 // Learning from the verdict (ML2)
 export { ATTEMPT_CAP, DAY_CAP, anchorOf, capped, episodeText, fromAgent, fromLabel, fromPair, fromVerdict, screenAgentNotes, trialShown } from "./learn.js";
 export type { Anchor, AttemptFacts, Candidate, LearnRefusal } from "./learn.js";
+
+// ML5: the model reflector behind a bench gate
+export { REFLECTOR_SCENARIO, parseReflection, reflectionCandidates, reflectorEnabled, reflectorInput } from "./reflector.js";
+export type { Reflection, ReflectorCandidate } from "./reflector.js";
