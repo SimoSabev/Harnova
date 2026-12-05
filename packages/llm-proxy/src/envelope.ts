@@ -35,14 +35,16 @@ export function openKey(s: SealedKey, kek: Buffer, provider: KeyProvider): strin
 }
 
 /**
- * The KEK: env MANDAT_KEK (base64 of 32 bytes; a VPS, or the desktop app that keeps it in Electron safeStorage) wins;
+ * The KEK: env MANDAT_KEK (64 hex characters or base64 of 32 bytes; a VPS, or the desktop app that keeps it in Electron safeStorage) wins;
  * otherwise $MANDAT_HOME/kek (0600), created once (`pnpm local`).
  */
 export function loadKek(o: { env: Record<string, string | undefined>; mandatHome: string }): Buffer {
   const fromEnv = o.env.MANDAT_KEK;
   if (fromEnv !== undefined && fromEnv !== "") {
-    const k = Buffer.from(fromEnv, "base64");
-    if (k.length !== 32) throw new Error("MANDAT_KEK must be base64 of 32 bytes");
+    // 64 hex characters is the online web's form (docs/hosting.md: openssl rand -hex 32); base64 of 32 bytes is 44
+    // characters with "=", so the two never overlap
+    const k = /^[0-9a-f]{64}$/i.test(fromEnv) ? Buffer.from(fromEnv, "hex") : Buffer.from(fromEnv, "base64");
+    if (k.length !== 32) throw new Error("MANDAT_KEK must be 64 hex characters or base64 of 32 bytes");
     return k;
   }
   const file = path.join(o.mandatHome, "kek");
