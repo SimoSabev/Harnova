@@ -29,7 +29,7 @@ import { approveSkill, discoverForPerson, importTools, previewImport } from "./t
 import { localIo } from "./local-io";
 import { localOwner } from "./local-auth";
 import { AskDecisionBody, PermissionBody, decideAsk, setPermission } from "./permissions";
-import { consolidateMemoryWeb, createMemoryWeb, deleteMemoryWeb, memoryHistoryWeb, memoryOverview, patchMemoryWeb } from "./memory";
+import { consolidateMemoryWeb, undoSleepWeb, createMemoryWeb, deleteMemoryWeb, memoryHistoryWeb, memoryOverview, patchMemoryWeb } from "./memory";
 import type { Db } from "./sql";
 import { createResearch, researchFeed, researchReport, stopResearch } from "./research";
 import { approveAndStart, approveOracle, approvePlan, approveSpec, briefApproved, projectBriefs, buildOracle, conversationFeed, copyForStage, retryConversation, sendMessage, stageCandidates, startWork } from "./conversation";
@@ -1042,6 +1042,15 @@ export async function getMemoryHistory(req: Request, d: ApiDeps, id: string): Pr
   if (c instanceof Response) return c;
   return json(200, { events: await memoryHistoryWeb(d.db, c.uid, c.org, id) });
 }
+/** ML4: POST /api/memory/sleeps/undo {id} — reverses one night sleep of memory */
+export async function postMemorySleepUndo(req: Request, d: ApiDeps): Promise<Response> {
+  const p = await post(req, d);
+  if (p instanceof Response) return p;
+  const id = typeof p.body === "object" && p.body !== null && "id" in p.body && typeof p.body.id === "string" ? p.body.id : "";
+  const r = await undoSleepWeb(d.db, { uid: p.uid, org: p.org, role: p.role, id });
+  return json(r.status, r.body);
+}
+
 export async function postMemoryConsolidate(req: Request, d: ApiDeps): Promise<Response> {
   const p = await post(req, d);
   if (p instanceof Response) return p;

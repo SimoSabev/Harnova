@@ -123,3 +123,23 @@ export function TidyMemory() {
     </span>
   );
 }
+
+/** ML4: "undo" on one night sleep of memory (all of its moves and conventions are reversed). */
+export function UndoSleep({ id }: { id: string }) {
+  const t = useT();
+  const router = useRouter();
+  const [msg, setMsg] = useState<Msg>(null);
+  const undo = async () => {
+    setMsg(null);
+    const r = await postJson("/api/memory/sleeps/undo", { id });
+    if (r.status >= 300) return setMsg({ text: errorText(t, r, ERR), error: true });
+    setMsg({ text: t("mem.sleep.undone"), error: false });
+    router.refresh();
+  };
+  return (
+    <span className="inline-flex items-center gap-2">
+      <button type="button" className={btn.secondary} onClick={() => void undo()}>{t("mem.act.undoSleep")}</button>
+      <Note msg={msg} />
+    </span>
+  );
+}

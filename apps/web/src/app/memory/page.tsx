@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { MemoryItem } from "@mandat/contract";
 import { memoryGraph } from "@mandat/memory";
-import { AddMemory, MemoryEditor, TidyMemory } from "../../components/memory-actions";
+import { AddMemory, MemoryEditor, TidyMemory, UndoSleep } from "../../components/memory-actions";
 import { MemoryGraphView } from "../../components/memory-graph";
 import { MemoryThreads } from "../../components/memory-threads";
 import { MemoryClusters, MemoryTime } from "../../components/memory-views";
@@ -95,6 +95,22 @@ export default async function MemoryPage({ searchParams }: { searchParams: Promi
           {t("mem.ablation.stats", { with: o.ablation.with.rounds, without: o.ablation.without.rounds, usdWith: o.ablation.with.usd.toFixed(2), usdWithout: o.ablation.without.usd.toFixed(2) })}
           {" · "}{o.ablation.better ? t("mem.ablation.better") : t("mem.ablation.worse")}{" · "}{ago(o.ablation.at, now, t.lang)}
         </p>
+      )}
+      {/* ML4: the night sleeps of memory — what each did, with one "undo" for a whole sleep */}
+      {o.sleeps.length > 0 && (
+        <details data-stage="memory-sleeps" className="-mt-2 pb-4 text-xs text-mute">
+          <summary className="cursor-pointer font-medium text-ink">{t("mem.sleep.title", { n: o.sleeps.length })}</summary>
+          <ol className="mt-2 space-y-1">
+            {o.sleeps.map((s) => (
+              <li key={s.id} className="flex flex-wrap items-center gap-2">
+                <span>{ago(s.at, now, t.lang)} · {o.repos[s.repo_id] ?? s.repo_id.slice(0, 8)} · {t(`mem.sleep.status.${s.status}`)}</span>
+                {s.status !== "refused" && <span>· {t("mem.sleep.counts", { generalized: s.counts.generalized ?? 0, moves: s.counts.moves ?? 0, stale: s.counts.stale ?? 0 })}</span>}
+                {s.status === "refused" && s.reason && <span className="text-warn">· {s.reason}</span>}
+                {s.status === "applied" && canAct(c.role) && <UndoSleep id={s.id} />}
+              </li>
+            ))}
+          </ol>
+        </details>
       )}
       <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div data-stage="memory" className="flex min-h-0 flex-col gap-3">

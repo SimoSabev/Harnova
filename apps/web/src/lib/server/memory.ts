@@ -1,7 +1,7 @@
 import { MemoryNote, MemoryPatch } from "@mandat/contract";
 import type { MemoryAblation, MemoryItem } from "@mandat/contract";
-import { addMemory, applyConsolidation, consolidationPlan, deleteMemory, latestAblation, loadMemory, loopStats, memoryAsOf, memoryExposures, memoryHistory, memoryTokens, patchMemory, renderCore, staleAgainstRepo, usageRows, usageSummary } from "@mandat/memory";
-import type { Exposure, LoopStats, MemoryEvent, TimedEvent, UsageSummary } from "@mandat/memory";
+import { addMemory, applyConsolidation, consolidationPlan, deleteMemory, latestAblation, listSleeps, loadMemory, loopStats, memoryAsOf, memoryExposures, memoryHistory, memoryTokens, patchMemory, renderCore, staleAgainstRepo, undoSleep, usageRows, usageSummary } from "@mandat/memory";
+import type { Exposure, LoopStats, MemoryEvent, SleepRow, TimedEvent, UsageSummary } from "@mandat/memory";
 import { repoFacts } from "@mandat/worker";
 import { UUID, asService, asUser } from "./sql";
 import type { Db } from "./sql";
@@ -27,6 +27,8 @@ export interface MemoryOverview {
   loop: LoopStats;
   /** ML3 (AC-3.6): the newest bench ablation of memory (with memory vs without, a repeated trap); null: not run yet */
   ablation: (MemoryAblation & { at: string }) | null;
+  /** ML4: the night sleeps of the org's projects, newest first (the chronicle with "undo") */
+  sleeps: SleepRow[];
 }
 
 export async function memoryOverview(db: Db, uid: string, org: string): Promise<MemoryOverview> {
@@ -40,6 +42,7 @@ export async function memoryOverview(db: Db, uid: string, org: string): Promise<
       usage: usageSummary(await usageRows(sql, org), t.all),
       loop: await loopStats(sql, { org, days: 30 }),
       ablation: await latestAblation(sql, { org }),
+      sleeps: await listSleeps(sql, { org, limit: 10 }),
     };
   });
 }
@@ -129,4 +132,12 @@ export async function consolidateMemoryWeb(db: Db, o: { uid: string; org: string
   const plan = consolidationPlan(mine, new Date());
   const done = await asService(db, (sql) => applyConsolidation(sql, { org: o.org, plan }));
   return { status: 200, body: { ...done, stale: plan.stale } };
+}
+
+/** ML4: "undo" on a night sleep — one action reverses all of it; project memory, so owners and approvers only. */
+export async function undoSleepWeb(db: Db, o: { uid: string; org: string; role: Role; id: string }): Promise<Res> {
+  if (!canAct(o.role)) return err(403, "no_capability");
+  if (!UUID.test(o.id)) return err(400, "bad_body");
+  const r = await asService(db, (sql) => undoSleep(sql, { org: o.org, id: o.id }));
+  return r.ok ? { status: 200, body: { restored: r.restored } } : err(409, r.reason);
 }

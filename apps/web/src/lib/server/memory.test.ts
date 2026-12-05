@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEMO_ORG_ID, DEMO_REPO_ID } from "../../../../worker/src/online/seed";
-import { compareAblation, recordCitations, recordOutcome, recordUsage, saveAblation, shortId } from "@mandat/memory";
-import { consolidateMemoryWeb, createMemoryWeb, deleteMemoryWeb, memoryExposuresWeb, memoryHistoryWeb, memoryOverview, patchMemoryWeb } from "./memory";
+import { addMemory, compareAblation, recordCitations, recordOutcome, recordUsage, runSleep, saveAblation, shortId } from "@mandat/memory";
+import { consolidateMemoryWeb, createMemoryWeb, deleteMemoryWeb, memoryExposuresWeb, memoryHistoryWeb, memoryOverview, patchMemoryWeb, undoSleepWeb } from "./memory";
 import { U, webDb } from "./web-db.test-helper";
 
 describe("паметта в уеба (D-400)", () => {
@@ -70,5 +70,20 @@ describe("паметта в уеба (D-400)", () => {
     const arm = { rounds: 2, usd: 0, verified: true, false_verified: false, ms: 900 };
     await saveAblation(db, { org: DEMO_ORG_ID, repo: null, report: compareAblation("M1", { ...arm, rounds: 1 }, arm) });
     expect((await memoryOverview(db, U.viewer, DEMO_ORG_ID)).ablation).toMatchObject({ scenario: "M1", better: true, with: { rounds: 1 }, without: { rounds: 2 } });
+  });
+  it("ML4: сънищата се виждат в обзора; „Върни“ — само собственик или одобряващ; второ връщане → 409", async () => {
+    const nobody = "00000000-0000-4000-8000-000000000000";
+    for (const x of ["a", "b", "c"]) {
+      await addMemory(db, { org: DEMO_ORG_ID, user: nobody, note: { text: `Changes here broke the existing test "tests/cart.spec.ts > ${x}"; run it before finishing.`, kind: "pitfall", scope: "project", basis: "observed", repo_id: DEMO_REPO_ID },
+        source: "harness", actor: "worker", createdBy: null, provenance: { evidence: [`D1:regression:tests/cart.spec.ts > ${x}`] } });
+    }
+    const s = await runSleep(db, { org: DEMO_ORG_ID, user: nobody, repo: DEMO_REPO_ID, facts: null, now: new Date() });
+    expect(s).toMatchObject({ status: "applied", counts: { generalized: 1 } });
+    expect((await memoryOverview(db, U.viewer, DEMO_ORG_ID)).sleeps[0]).toMatchObject({ id: s.id, status: "applied" });
+    expect((await undoSleepWeb(db, { uid: U.viewer, org: DEMO_ORG_ID, role: "viewer", id: s.id })).status).toBe(403);
+    expect((await undoSleepWeb(db, { uid: U.owner, org: DEMO_ORG_ID, role: "owner", id: "nope" })).status).toBe(400);
+    expect(await undoSleepWeb(db, { uid: U.owner, org: DEMO_ORG_ID, role: "owner", id: s.id })).toMatchObject({ status: 200, body: { restored: 4 } });
+    expect((await undoSleepWeb(db, { uid: U.owner, org: DEMO_ORG_ID, role: "owner", id: s.id })).status).toBe(409);
+    expect((await memoryOverview(db, U.viewer, DEMO_ORG_ID)).sleeps[0]?.status).toBe("undone");
   });
 });
