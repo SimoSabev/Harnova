@@ -20,6 +20,10 @@ git адрес), D-912 (хостинг), D-913 (код за одобрения) 
 | Хостинг | `docker/web/Dockerfile`, `deploy/docker-compose.online.yml` (caddy, web, worker, llm-proxy, research, postgres, migrate), `deploy/online/migrate.sh`, `deploy/online/Caddyfile`, локална проба `deploy/docker-compose.online-try.yml` | локалната проба по-долу |
 | `.env.example` | само имена: `MANDAT_ONLINE`, `MANDAT_KEK`, `MANDAT_DOMAIN`, `MANDAT_PG_PASSWORD`, `MANDAT_ROOTLESS_DOCKER_SOCK`, `MANDAT_RUNNER_JWT_SECRET`, `MANDAT_SEARXNG_SECRET`, `MANDAT_LLM_PROXY_IMAGE` (+ вече наличните `BETTER_AUTH_*`, `MANDAT_AUTH_GITHUB_*`) | `pnpm no-dotenv` |
 
+**Проверки (5.12.2026):** `pnpm check` → `CHECK OK` (546 файла, 3752 теста, 7 пропуснати с D- бележка — Docker и
+живи тестове); pgTAP 28 файла, вкл. `online_profiles`; `pnpm test:sentinel` → 0 ключа в сборката; gitleaks върху
+разликата на клона → няма находки. Docker и живите тестове не са пускани (`pnpm test:docker`).
+
 ## Проверка в браузъра (локална проба)
 
 `deploy/docker-compose.online-try.yml` (Postgres + миграциите + уебът в Docker, http://127.0.0.1:3100), вграденият
