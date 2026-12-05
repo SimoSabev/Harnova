@@ -110,3 +110,21 @@ describe("bring into my folder (D-540)", () => {
     expect(BringReply.safeParse({ ok: false, reason: "reset", folder: null, detail: null, command: null }).success).toBe(false);
   });
 });
+
+describe("D-911: a project by its public git address (the online web)", () => {
+  it("takes https addresses of known hosts and gives the canonical clone address", async () => {
+    const { publicGitUrl, AddProjectUrlBody } = await import("./local-control.js");
+    expect(publicGitUrl("https://github.com/SimoSabev/shop")).toEqual({ url: "https://github.com/SimoSabev/shop.git", owner: "SimoSabev", repo: "shop" });
+    expect(publicGitUrl(" https://GitHub.com/a/b.git/ ")?.url).toBe("https://github.com/a/b.git");
+    expect(publicGitUrl("https://gitlab.com/team/app.git")?.repo).toBe("app");
+    expect(AddProjectUrlBody.safeParse({ url: "https://codeberg.org/x/y" }).success).toBe(true);
+  });
+  it("refuses everything that could reach the server's own network or another protocol", async () => {
+    const { publicGitUrl } = await import("./local-control.js");
+    for (const bad of ["http://github.com/a/b", "file:///etc/passwd", "https://169.254.169.254/a/b", "https://localhost/a/b", "https://github.com:8443/a/b",
+      "https://user:pw@github.com/a/b", "https://github.com/a/b?x=1", "https://github.com/a/b#x", "https://github.com/a", "https://github.com/a/b/c",
+      "https://evil.example/a/b", "https://github.com.evil.example/a/b", "ssh://git@github.com/a/b", "https://github.com/../b", "https://github.com/a/..", "not a url"]) {
+      expect(publicGitUrl(bad), bad).toBeNull();
+    }
+  });
+});

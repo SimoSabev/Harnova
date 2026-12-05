@@ -41,7 +41,7 @@ import { isFollowing } from "../conversation-types";
 import type { ConversationFeed } from "../conversation-types";
 import { sseCursor, sseResponse } from "./sse";
 import { reportHtml, reportMarkdown } from "@mandat/research/report";
-import { AccountName, AddConnectionBody, AddProjectBody, RunnableAgentRef, ConnectionId, LocalPath, LoginCode, ModelsBody, Preferences, SubscriptionId, SystemJob } from "@mandat/contract";
+import { AccountName, AddConnectionBody, AddProjectBody, AddProjectUrlBody, RunnableAgentRef, ConnectionId, LocalPath, LoginCode, ModelsBody, Preferences, SubscriptionId, SystemJob } from "@mandat/contract";
 import { z } from "zod";
 import { UUID } from "./sql";
 import type { ColumnNo } from "../board";
@@ -593,6 +593,13 @@ export async function getRepos(req: Request, d: ApiDeps): Promise<Response> {
 export async function postProject(req: Request, d: ApiDeps): Promise<Response> {
   const k = await keysOwner(req, d, true, "projects.manage");
   if (k instanceof Response) return k;
+  // D-911: the online web adds by a public git address; the desktop by a folder of this computer
+  const u = AddProjectUrlBody.safeParse(k.body);
+  if (u.success) {
+    if (!k.keys.addProjectUrl) return json(400, { error: "bad_path" });
+    const r = await k.keys.addProjectUrl(u.data.url);
+    return r === null ? json(502, { error: "control_unavailable" }) : json(200, r);
+  }
   const b = AddProjectBody.safeParse(k.body);
   if (!b.success) return json(400, { error: "bad_path" });
   const r = await k.keys.addProject(b.data.path);
