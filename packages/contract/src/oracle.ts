@@ -83,6 +83,9 @@ export function oracleTaskText(s: Spec, max: number = ORACLE_TEXT_MAX): string {
       ? ["For each unchanged behavior write at least one test whose name starts with its id, e.g. it(\"U-1: ...\").", "These tests must PASS on the current code: they pin what must stay as it is."]
       : ["There is no unchanged behavior in this spec: write no U- tests."]),
     "Every test name starts with exactly one id; import the code under test by relative paths from your test file.",
+    // real apps 5.12.2026: the AC-1 test called /api/me (AC-4) and assumed registering logs in (the spec never said so);
+    // the job builds criteria unit by unit, so that unit could never pass and the job parked
+    "A test for one criterion must not rely on behavior that only another criterion asks for (the work is built criterion by criterion); set up its state with the endpoints the spec gives, and assume nothing the spec does not say.",
     // D-730: the titles are shown to the person under each criterion before they approve the tests
     "After its id, name each test with one plain sentence of the behavior it checks, with no numbers and no quoted strings: a person reads these titles under each criterion before approving your tests.",
     `Goal: ${s.goal}`,

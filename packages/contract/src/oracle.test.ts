@@ -54,6 +54,10 @@ describe("the oracle contract (D-534)", () => {
     expect(t).toContain("never accept an alternative the criterion does not allow");
     expect(t.length).toBeLessThanOrEqual(CHAT_TEXT_MAX);
   });
+  it("a criterion's test stands on its own (real apps 5.12.2026: the AC-1 test called /api/me of AC-4; the job builds units in order, so unit 2 could never pass and parked)", () => {
+    const t = oracleTaskText(spec);
+    expect(t).toContain("A test for one criterion must not rely on behavior that only another criterion asks for");
+  });
   it("a spec with no unchanged behavior asks for no U- tests (real apps 5.12.2026: the oracle wrote U-1 anyway → unknown_tag, not ready)", () => {
     const t = oracleTaskText({ ...spec, unchanged: [] });
     expect(t).not.toContain('it("U-1: ...")');
