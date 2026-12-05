@@ -33,6 +33,8 @@ services:
       PGPASSWORD: ${MANDAT_PG_PASSWORD:?set MANDAT_PG_PASSWORD}
       # D-915: the web's own login (not a superuser); hex, so it is safe inside the web's database URL
       MANDAT_WEB_DB_PASSWORD: ${MANDAT_WEB_DB_PASSWORD:?set MANDAT_WEB_DB_PASSWORD (openssl rand -hex 24)}
+      # D-920: the worker's own login (not a superuser; its sessions start as service_role); hex, like the web's
+      MANDAT_WORKER_DB_PASSWORD: ${MANDAT_WORKER_DB_PASSWORD:?set MANDAT_WORKER_DB_PASSWORD (openssl rand -hex 24)}
     volumes:
       - ../supabase:/mandat/supabase:ro
       - ./online/migrate.sh:/mandat/migrate.sh:ro
@@ -76,7 +78,7 @@ services:
       MANDAT_WEBHOOK_HOST: 0.0.0.0
       MANDAT_WEBHOOK_PORT: "8790"
       MANDAT_RUNNER_JWT_SECRET: ${MANDAT_RUNNER_JWT_SECRET:?set MANDAT_RUNNER_JWT_SECRET (≥ 32 random characters)}
-      MANDAT_DB_URL: postgresql://postgres:${MANDAT_PG_PASSWORD}@postgres:5432/mandat
+      MANDAT_DB_URL: postgresql://mandat_worker:${MANDAT_WORKER_DB_PASSWORD}@postgres:5432/mandat
       MANDAT_KEK: ${MANDAT_KEK}
       MANDAT_HOME: /home/mandat/.mandat
       MANDAT_SEARXNG_URL: http://research:8080

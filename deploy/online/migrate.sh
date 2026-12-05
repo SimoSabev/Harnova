@@ -18,10 +18,14 @@ for f in $(ls /mandat/supabase/migrations/*.sql | sort); do
     echo "applied $n"
   fi
 done
-# D-915: the web signs in as mandat_web (not a superuser); its password only from this server's environment. psql's
-# \getenv keeps it off the command line; :'pw' quotes it as a literal.
+# D-915, D-920: the web and the worker sign in as mandat_web and mandat_worker (not superusers); their passwords only from
+# this server's environment. psql's \getenv keeps them off the command line; :'pw' quotes each as a literal.
 if [ -n "${MANDAT_WEB_DB_PASSWORD:-}" ]; then
   printf '%s\n' '\getenv pw MANDAT_WEB_DB_PASSWORD' "alter role mandat_web login password :'pw';" | $PSQL
   echo "mandat_web can sign in"
+fi
+if [ -n "${MANDAT_WORKER_DB_PASSWORD:-}" ]; then
+  printf '%s\n' '\getenv pw MANDAT_WORKER_DB_PASSWORD' "alter role mandat_worker login password :'pw';" | $PSQL
+  echo "mandat_worker can sign in"
 fi
 echo "migrations up to date"

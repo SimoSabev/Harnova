@@ -42,6 +42,14 @@ describe("deploy/docker-compose.online.yml (D-914)", () => {
     expect(sh).toContain("alter role mandat_web login password :'pw'");
     expect(sh).not.toMatch(/-v\s+pw=/); // never on the command line
   });
+  it("D-920: the worker signs in as mandat_worker, never as the superuser; no service but migrate holds the superuser's password", () => {
+    expect(c.services.worker?.environment?.MANDAT_DB_URL).toMatch(/^postgresql:\/\/mandat_worker:\$\{MANDAT_WORKER_DB_PASSWORD\}@postgres:5432\/mandat$/);
+    expect(c.services.migrate?.environment?.MANDAT_WORKER_DB_PASSWORD).toMatch(/^\$\{MANDAT_WORKER_DB_PASSWORD:\?/);
+    const sh = readFileSync(path.join(root, "deploy/online/migrate.sh"), "utf8");
+    expect(sh).toContain("\\getenv pw MANDAT_WORKER_DB_PASSWORD");
+    expect(sh).toContain("alter role mandat_worker login password :'pw'");
+    for (const [name, s] of Object.entries(c.services)) if (name !== "postgres" && name !== "migrate") expect(JSON.stringify(s.environment ?? {}), name).not.toContain("MANDAT_PG_PASSWORD");
+  });
   it("D-917: Caddy and the web trust the same proxies; by default none", () => {
     expect(c.services.caddy?.environment?.MANDAT_TRUSTED_PROXIES).toBe("${MANDAT_TRUSTED_PROXIES:-}");
     expect(c.services.web?.environment?.MANDAT_TRUSTED_PROXIES).toBe("${MANDAT_TRUSTED_PROXIES:-}");
