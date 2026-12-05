@@ -91,10 +91,31 @@ docker compose -p harnova-worker --env-file ~/harnova-worker.env -f deploy/docke
 ## Непроверено [НП] — да се види при първия деплой
 
 1. ~~pnpm 12.14.0 в build-а на Vercel през Corepack~~ — проверено 5.12.2026, работи.
-2. Supabase: дали `postgres` там може `grant service_role to mandat_worker` и `alter role … set role` (миграции 915,
-   920) — при отказ: същите роли през SQL Editor-а на таблото.
+2. ~~Supabase: `grant service_role to mandat_worker` и `alter role … set role` (915, 920)~~ — проверено 5.12.2026, работи;
+   `alter role … nosuperuser` там не може и вече не се вика (D-925).
 3. Pooler-ът с роли `mandat_web.<ref>` и `mandat_worker.<ref>` (документацията показва `postgres.<ref>`).
 4. Transaction режимът и `SET LOCAL ROLE` в транзакциите на уеба (документацията забранява сесийни `SET`; `SET LOCAL`
    е в рамките на транзакцията).
 5. 60 s `maxDuration` на `/api/repos` на плана на проекта
    [https://vercel.com/docs/functions/configuring-functions/duration, 5.12.2026].
+
+## Първото внедряване (5.12.2026)
+
+| Какво | Стойност |
+|---|---|
+| Supabase | проект `harnova`, ref `jlwvizskvibrhbpgjqwc`, `eu-central-1`, безплатен план; 68/68 миграции |
+| Vercel | проект `harnova-online` (не `harnova` — това е отделният сайт на Симо), клон `web-online`, регион `fra1` |
+| Адрес | `https://harnova-online-simosabevs-projects.vercel.app` |
+| Вече зададено | `MANDAT_ONLINE`, `ENABLE_EXPERIMENTAL_COREPACK`, `BETTER_AUTH_URL`, `MANDAT_WEB_ORIGIN`; Node 24.x |
+
+Build-ът минава; `/login` отговаря 200, но още казва „Sign-in is not set up“, защото липсват тайните (без пълна
+конфигурация уебът не влиза в режим `online`, D-909). Сайтът е зад Vercel Authentication, докато тайните не са вътре.
+
+Остава за Симо (тайните не минават през кодера; стойностите са в `~/harnova-online-secrets.txt`, права 600):
+
+1. Supabase → SQL Editor: двата реда `alter role … login password …` от файла.
+2. Supabase → **Connect** → Transaction pooler: хостът (`aws-…-eu-central-1.pooler.supabase.com`) — сложи го в
+   `MANDAT_DB_URL` от файла.
+3. Vercel → `harnova-online` → Settings → Environment Variables (Production, Sensitive): `BETTER_AUTH_SECRET`,
+   `MANDAT_KEK`, `MANDAT_DB_URL`. После Redeploy и (по желание) Deployment Protection → изключи Vercel Authentication.
+4. VPS за worker-а (т. 3) — без него задачите и „Добави проект“ остават на опашка.
