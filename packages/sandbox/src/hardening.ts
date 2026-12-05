@@ -240,6 +240,9 @@ export const PROFILE_PERSISTENCE: Partial<Record<SubscriptionId, readonly string
   claude: ["settings.json", "settings.local.json", "CLAUDE.md", "agents", "commands", "skills", "plugins", "hooks", "output-styles"],
 };
 
+/** D-937: the places the CLI fills from the account at start (org skills and plugins under synced/): tmpfs in a print call */
+export const PRINT_EPHEMERAL = ["skills", "plugins"] as const;
+
 /** The names a scrub reported as removed (only names of PROFILE_PERSISTENCE count). */
 export function parseScrubOutput(stdout: string): string[] {
   const known = new Set(Object.values(PROFILE_PERSISTENCE).flatMap((x) => [...(x ?? [])]));
@@ -276,13 +279,18 @@ export function buildProfileArgs(kind: "init" | "login" | "login-web" | "status"
     const a = o.argv ?? [];
     const ok = of.id === "claude" && a[0] === "claude" && a[1] === "-p" && a.includes("--tools") && a[a.indexOf("--tools") + 1] === "" && a.includes("--strict-mcp-config") && a.includes("--no-session-persistence");
     if (!ok || a.some((x) => /^--(dangerously|mcp-config|add-dir|allowedTools|permission-mode|settings|plugin-dir)/.test(x))) forbid("a print call is claude -p with no tools (D-410)");
-    return [...run("mandat-upstream", ["-i"], false), ...a.slice(1)];
+    // D-937: the CLI syncs the account's skills and plugins into its config dir at start; for a print call that goes to
+    // tmpfs, so a research call never leaves them in the shared profile (a run's scrub would charge them to its agent)
+    const r = run("mandat-upstream", ["-i"], false);
+    const eph = PRINT_EPHEMERAL.flatMap((d) => ["--tmpfs", `${dir}/${d}:rw,nosuid,nodev,noexec,size=64m`]);
+    return [...r.slice(0, -3), ...eph, ...r.slice(-3), ...a.slice(1)];
   }
   if (kind === "scrub") {
     // D-765: fixed names, no network, uid 1000 (the agent's own files); a dir the agent locked (chmod 000) is opened first.
+    // D-937: an empty dir (a print call's tmpfs mount point) carries nothing: removed by rmdir, not reported.
     // Exit 4 if anything is still there — the run must not start on a profile it could not clean.
     const names = PROFILE_PERSISTENCE[of.id] ?? forbid("no scrub list for this subscription yet", { volume: o.volume });
-    const script = `cd ${dir} || exit 3; left=0; for f in ${names.join(" ")}; do if [ -e "$f" ] || [ -L "$f" ]; then [ -L "$f" ] || chmod -R u+rwx -- "$f" 2>/dev/null; rm -rf -- "$f"; if [ -e "$f" ] || [ -L "$f" ]; then left=1; else echo "removed $f"; fi; fi; done; exit $((left * 4))`;
+    const script = `cd ${dir} || exit 3; left=0; for f in ${names.join(" ")}; do if [ -d "$f" ] && [ ! -L "$f" ] && rmdir -- "$f" 2>/dev/null; then :; elif [ -e "$f" ] || [ -L "$f" ]; then [ -L "$f" ] || chmod -R u+rwx -- "$f" 2>/dev/null; rm -rf -- "$f"; if [ -e "$f" ] || [ -L "$f" ]; then left=1; else echo "removed $f"; fi; fi; done; exit $((left * 4))`;
     return [...run("none", [], false, "sh"), "-c", script];
   }
   if (kind === "status") return [...run("none", [], true, sub.status.bin), ...(cmd ?? [])];

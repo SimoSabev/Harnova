@@ -1,4 +1,5 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -449,6 +450,25 @@ describe("profile helper containers (D-295)", () => {
       [...argv, "--mcp-config", "x.json"],
       ["sh", "-c", "id"],
     ]) expect(() => buildProfileArgs("print", { image: "img", volume: vol, argv: bad })).toThrow(MandatError);
+  });
+  it("real apps 5.12 (D-937): a print call's CLI syncs the account's skills and plugins into tmpfs, never into the shared profile", () => {
+    const argv = ["claude", "-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", "m", "--system-prompt", "s"];
+    const p = buildProfileArgs("print", { image: "img", volume: vol, argv }).join(" ");
+    for (const d of ["skills", "plugins"]) expect(p).toContain(`--tmpfs ${PROFILE_DIR}/${d}:rw,nosuid,nodev,noexec,size=64m`);
+    // the tmpfs mounts come before the image (docker flags), not as arguments of claude
+    expect(p.indexOf(`${PROFILE_DIR}/skills`)).toBeLessThan(p.indexOf(" img "));
+  });
+  it("real apps 5.12 (D-937): the scrub removes an empty place silently (a tmpfs mount point carries nothing); a place with content is reported", () => {
+    const script = buildProfileArgs("scrub", { image: "img", volume: vol }).at(-1) ?? "";
+    const home = mkdtempSync(path.join(tmpdir(), "scrub-"));
+    mkdirSync(path.join(home, "skills"));
+    mkdirSync(path.join(home, "plugins", "synced"), { recursive: true });
+    writeFileSync(path.join(home, "plugins", "synced", "x.json"), "{}");
+    writeFileSync(path.join(home, ".credentials.json"), "{}");
+    const r = spawnSync("sh", ["-c", script.replace(`cd ${PROFILE_DIR} `, `cd ${home} `)], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    expect(parseScrubOutput(r.stdout)).toEqual(["plugins"]);
+    expect(readdirSync(home)).toEqual([".credentials.json"]);
   });
   it("live test 27.11 (D-781): a print call may carry its own container name, so a stalled call is killed, not left running", () => {
     const argv = ["claude", "-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", "m", "--system-prompt", "s"];
