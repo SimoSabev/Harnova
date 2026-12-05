@@ -1,0 +1,206 @@
+# Хостинг на Harnova онлайн (D-908…D-913)
+
+Онлайн вариантът е същият Harnova, но в браузъра: всеки си прави профил (имейл и парола или GitHub), вижда само своите
+проекти, задачи, ключове и памет, а агентите работят в пясъчници на сървъра. Деплойва **Симо**; кодерът не регистрира,
+не плаща и не публикува (AGENTS.md, правило 3).
+
+## Какво се вдига
+
+Един сървър с Docker и `deploy/docker-compose.online.yml` (D-912 — защо един VPS, а не Vercel/Railway/Render/Fly):
+
+| Услуга | Какво прави | Мрежа |
+|---|---|---|
+| `caddy` | единствените отворени портове (443, и 80 за сертификата); TLS от Let's Encrypt | edge |
+| `web` | Next.js в режим `online`: вход с Better Auth, лична org на всеки профил, ключовете запечатани с `MANDAT_KEK` | edge, db |
+| `worker` | изпълнява задачите: агентите в пясъчници през **rootless** Docker на хоста (SANDBOX_HARDENING) | edge, db, internal, research |
+| `llm-proxy` | единственият с истински ключ; агентът получава само `mdt_` токен | internal (без изход навън през edge) |
+| `research` | SearXNG за проучване | research |
+| `postgres` | базата; никога не е публикувана | db (вътрешна) |
+| `migrate` | еднократно: shim + миграциите, всяка веднъж | db |
+
+`web` и `worker` делят тома `mandat-home` (огледалата на проектите, D-911).
+
+## 1. Сървър (VPS)
+
+1. Наеми VPS: Ubuntu 24.04, поне 4 vCPU / 8 GB RAM / 80 GB диск (напр. Hetzner CX32). Добави своя SSH ключ.
+2. Влез като root и направи потребител `mandat` с rootless Docker (docs/setup/vps.md):
+   ```bash
+   adduser --disabled-password mandat && loginctl enable-linger mandat
+   ```
+   ```bash
+   apt-get update && apt-get install -y docker-ce docker-ce-rootless-extras uidmap git
+   ```
+   (Docker CE от https://docs.docker.com/engine/install/ubuntu/ — добави хранилището им по описанието там.)
+3. Като `mandat`:
+   ```bash
+   dockerd-rootless-setuptool.sh install && systemctl --user enable --now docker
+   ```
+   Сокетът е `/run/user/$(id -u)/docker.sock` — това е `MANDAT_ROOTLESS_DOCKER_SOCK`.
+   Работи с rootless Docker: в терминала на `mandat` сложи и `export DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock`
+   (в `~/.bashrc`), за да вървят `docker compose` и `images build` в същия демон.
+4. Caddy слуша на 80 и 443, а rootless Docker по подразбиране не пуска портове под 1024. Като root (източник:
+   https://docs.docker.com/engine/security/rootless/tips/, „Exposing privileged ports“, проверено 5.12.2026):
+   ```bash
+   setcap cap_net_bind_service=ep $(which rootlesskit)
+   ```
+   После като `mandat`:
+   ```bash
+   systemctl --user restart docker
+   ```
+5. Защитна стена (като root):
+   ```bash
+   ufw default deny incoming && ufw allow 22 && ufw allow 80 && ufw allow 443 && ufw enable
+   ```
+
+## 2. Домейн
+
+1. Купи домейн (или поддомейн на свой), напр. `harnova.example.org`.
+2. DNS: `A` запис `harnova.example.org` → IP на VPS-а (и `AAAA`, ако има IPv6). Изчакай да се разпространи:
+   ```bash
+   dig +short harnova.example.org
+   ```
+   Caddy сам взима сертификата при първото пускане.
+
+## 3. GitHub вход (по избор)
+
+Без него входът е само с имейл и парола. С него се появява бутон „Влез с GitHub“.
+
+1. GitHub → Settings → Developer settings → OAuth Apps → New OAuth App
+   (https://github.com/settings/applications/new).
+2. Homepage URL: `https://harnova.example.org`
+3. Authorization callback URL: `https://harnova.example.org/api/online-auth/callback/github`
+   (точно това; тестът `routes.test.ts` го пази).
+4. Запази Client ID → `MANDAT_AUTH_GITHUB_ID`, генерирай Client secret → `MANDAT_AUTH_GITHUB_SECRET`.
+
+## 4. Кодът и образите на пясъчника
+
+Като `mandat` на VPS-а (Node 24.22.0 и pnpm 12.14.0, напр. през nvm и corepack):
+
+```bash
+git clone https://github.com/SimoSabev/Harnova.git harnova && cd harnova
+```
+```bash
+pnpm install --frozen-lockfile && pnpm build
+```
+```bash
+DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock pnpm mandat images build
+```
+
+Последната команда печата тага на проксито (`mandat-llm-proxy:v…`) — това е `MANDAT_LLM_PROXY_IMAGE`. Образите се
+правят на сървъра и не се публикуват никъде.
+
+## 5. Тайните
+
+Генерират се на VPS-а, по веднъж. **Пази ги в мениджър на пароли**: без същия `MANDAT_KEK` запечатаните API ключове на
+профилите не могат да се отворят; без същия `MANDAT_PG_PASSWORD` базата не пуска уеба.
+
+```bash
+openssl rand -base64 48   # BETTER_AUTH_SECRET (≥ 32 знака)
+```
+```bash
+openssl rand -hex 32      # MANDAT_KEK (точно 64 hex знака)
+```
+```bash
+openssl rand -hex 24      # MANDAT_PG_PASSWORD
+```
+```bash
+openssl rand -hex 32      # MANDAT_RUNNER_JWT_SECRET
+```
+```bash
+openssl rand -hex 24      # MANDAT_SEARXNG_SECRET
+```
+
+Сложи ги във файл **извън хранилището**, четим само от `mandat` (имената са в `.env.example`; стойности никога в git):
+
+```bash
+install -m 600 /dev/null ~/harnova-online.env && nano ~/harnova-online.env
+```
+
+Съдържание (по един ред `ИМЕ=стойност`):
+
+| Име | Стойност |
+|---|---|
+| `MANDAT_DOMAIN` | `harnova.example.org` |
+| `BETTER_AUTH_SECRET` | от `openssl rand -base64 48` |
+| `MANDAT_KEK` | от `openssl rand -hex 32` |
+| `MANDAT_PG_PASSWORD` | от `openssl rand -hex 24` |
+| `MANDAT_RUNNER_JWT_SECRET` | от `openssl rand -hex 32` |
+| `MANDAT_SEARXNG_SECRET` | от `openssl rand -hex 24` |
+| `MANDAT_ROOTLESS_DOCKER_SOCK` | `/run/user/<uid на mandat>/docker.sock` |
+| `MANDAT_LLM_PROXY_IMAGE` | тагът от `images build` |
+| `ANTHROPIC_API_KEY` | ключът на оператора за проксито (вж. „Граници“) |
+| `MANDAT_AUTH_GITHUB_ID`, `MANDAT_AUTH_GITHUB_SECRET` | от стъпка 3 (по избор) |
+
+## 6. Пускане (бутонът за деплой)
+
+Няма бутон в облака — деплоят е една команда на VPS-а, от папката `harnova`:
+
+```bash
+docker compose -p harnova-online --env-file ~/harnova-online.env -f deploy/docker-compose.online.yml up -d --build
+```
+
+Редът е сам: `postgres` → `migrate` (shim + миграциите) → `web` → `caddy`; `proxy-init` → `llm-proxy` → `worker`.
+
+## 7. Проверка
+
+```bash
+docker compose -p harnova-online logs migrate | tail -1
+```
+→ `migrations up to date`.
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://harnova.example.org/login
+```
+→ `200`.
+
+```bash
+ss -ltn
+```
+→ слушат само 22, 80 и 443.
+
+После в браузъра:
+1. `https://harnova.example.org/login?mode=signup` → профил (парола ≥ 12 знака).
+2. Настройки → „Код за одобрения“: добави ключа в приложение за кодове и потвърди с код (D-913). Без това не можеш да
+   одобриш описанието на проект.
+3. Настройки → „API ключове“: ключ за Anthropic или OpenAI (запечатва се в твоята org).
+4. „Добави проект“ → публичен адрес в GitHub, GitLab, Codeberg или Bitbucket (D-911).
+5. Втори профил в частен прозорец: не вижда нищо от първия.
+
+## 8. Обновяване и архив
+
+Обновяване (миграциите минават сами, всяка веднъж):
+
+```bash
+git pull && pnpm install --frozen-lockfile && pnpm build && docker compose -p harnova-online --env-file ~/harnova-online.env -f deploy/docker-compose.online.yml up -d --build
+```
+
+Архив на базата всяка нощ (docs/setup/backup.md):
+
+```bash
+docker compose -p harnova-online exec -T postgres pg_dump -U postgres mandat | gzip > ~/backup/harnova-$(date +%F).sql.gz
+```
+
+## Локална проба (без сървър)
+
+Само Postgres, миграциите и уеба, на `http://127.0.0.1:3100` (без TLS, без worker и прокси). Тайните са за пробата,
+във файл в scratch папка, не в хранилището:
+
+```bash
+docker compose -p harnova-online-try --env-file <файл с тайните> -f deploy/docker-compose.online.yml -f deploy/docker-compose.online-try.yml up -d --build postgres migrate web
+```
+
+Спиране и изтриване на пробата:
+
+```bash
+docker compose -p harnova-online-try -f deploy/docker-compose.online.yml -f deploy/docker-compose.online-try.yml down -v
+```
+
+## Граници днес (подробно: docs/reports/web-online.md)
+
+- Проксито на worker-а носи ключа на оператора (`ANTHROPIC_API_KEY`), не ключовете на профилите: задачите на всички
+  профили се плащат от този ключ, докато проксито не получи набор ключове на org (D-908 [НП]).
+- Само публични хранилища; частни искат GitHub App на профила.
+- Онлайн няма: вход в CLI абонамент, терминал на хоста, локални папки, системни задачи, глас на живо — те са на
+  десктопа. Настройките ги крият.
+- Ограничението на опитите за вход е в паметта на един `web` (един екземпляр).
+- Уебът влиза в базата като `postgres`; отделна роля с по-малко права е следваща стъпка.
