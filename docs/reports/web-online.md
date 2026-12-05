@@ -3,7 +3,8 @@
 **Клон:** `web-online` (от `main`, локален; не е качен и не е слят — това е на Симо).
 **Защо:** на НЕТИТ журито каза, че Harnova е десктоп приложение, а категорията е „разпределени приложения“.
 **Решения:** D-908 (какво зависи от компютъра и как става онлайн), D-909 (профили), D-910 (ключове), D-911 (проект от
-git адрес), D-912 (хостинг), D-913 (код за одобрения) в `docs/decisions.md`. Стъпки за сървъра: `docs/hosting.md`.
+git адрес), D-912 (хостинг), D-913 (код за одобрения); втора част: D-914 (ключ на профила в проксито), D-915 (роля на
+базата), D-916 (думи онлайн), D-917 (IP зад прокси), D-918 (частни GitHub хранилища) в `docs/decisions.md`. Стъпки за сървъра: `docs/hosting.md`.
 
 ## Какво е направено
 
@@ -20,9 +21,20 @@ git адрес), D-912 (хостинг), D-913 (код за одобрения) 
 | Хостинг | `docker/web/Dockerfile`, `deploy/docker-compose.online.yml` (caddy, web, worker, llm-proxy, research, postgres, migrate), `deploy/online/migrate.sh`, `deploy/online/Caddyfile`, локална проба `deploy/docker-compose.online-try.yml` | локалната проба по-долу |
 | `.env.example` | само имена: `MANDAT_ONLINE`, `MANDAT_KEK`, `MANDAT_DOMAIN`, `MANDAT_PG_PASSWORD`, `MANDAT_ROOTLESS_DOCKER_SOCK`, `MANDAT_RUNNER_JWT_SECRET`, `MANDAT_SEARXNG_SECRET`, `MANDAT_LLM_PROXY_IMAGE` (+ вече наличните `BETTER_AUTH_*`, `MANDAT_AUTH_GITHUB_*`) | `pnpm no-dotenv` |
 
-**Проверки (5.12.2026):** `pnpm check` → `CHECK OK` (546 файла, 3752 теста, 7 пропуснати с D- бележка — Docker и
+**Проверки (5.12.2026, втора част):** `pnpm check` → `CHECK OK` (551 файла, 3784 теста минали, 7 пропуснати), pgTAP вкл.
+`web_role` (13); gitleaks върху всички променени от клона файлове → няма находки. Първа част: `pnpm check` → `CHECK OK` (546 файла, 3752 теста, 7 пропуснати с D- бележка — Docker и
 живи тестове); pgTAP 28 файла, вкл. `online_profiles`; `pnpm test:sentinel` → 0 ключа в сборката; gitleaks върху
 разликата на клона → няма находки. Docker и живите тестове не са пускани (`pnpm test:docker`).
+
+## Втора част (5.12.2026): пропуските без Симо
+
+| Част | Какво | Доказателство |
+|---|---|---|
+| Ключ на профила (D-914) | llm-proxy в режим по org (`MANDAT_PROXY_ORG_KEYS=1`): mdt_ токенът носи org-а (claim `o`, UUID); преди всяка задача worker-ът чете ключовете на org-а от `private.api_keys` и ги дава на проксито през admin порта (`POST /admin/org-keys`, admin bearer). Агентът пак вижда само mdt_ токен. Org без ключ → 403 `org_key_missing` преди нещо да излезе; токен без org → 403 `org_required`. Ключът на оператора е резерва само с `MANDAT_PROXY_OPERATOR_FALLBACK=1` (по подразбиране 0). Проксито е в мрежата `mandat-upstream`, worker-ът го търси на `mandat-llm-proxy` | `proxy-org-keys.test.ts` (6: **A плаща с ключа на A, B с ключа на B, никога с чуждия и никога с оператора**), `org-mode.test.ts`, `channels.test.ts`, `run.test.ts`, `daemon.test.ts`, `keys.test.ts`, `host.test.ts`, `online-compose.test.ts` |
+| Роля на базата (D-915) | миграция `20261205000915_web_role.sql`: `mandat_web` — без superuser, createdb, createrole, replication, bypassrls; NOINHERIT, член на `authenticated`/`service_role` само за SET ROLE; права само върху `better_auth`. Паролата идва от `MANDAT_WEB_DB_PASSWORD` в `migrate` (psql `\getenv`, не в командния ред); уебът влиза с `postgresql://mandat_web:…` | `supabase/tests/web_role.test.sql` (13), `online-compose.test.ts` |
+| Думи „този компютър“ (D-916) | 61 ключа имат онлайн версия на двата езика (`enOnline`/`bgOnline`); `t()` избира по място (`local`/`online`), десктопът е непроменен. Тестът намира **всеки** низ с „този компютър“ и иска онлайн версия, без тези думи и със същите `{параметри}` | `i18n/online.test.ts` (3) |
+| IP зад прокси (D-917) | Caddy: `trusted_proxies` (по подразбиране само 127.0.0.1) + `trusted_proxies_strict` + `client_ip_headers X-Forwarded-For` — подменен X-Forwarded-For от клиента се маха. Better Auth чете `x-forwarded-for` отдясно и прескача само зададените в `MANDAT_TRUSTED_PROXIES` (IP/CIDR; грешен запис не доверява нищо). Rootless Docker: `userland-proxy: false` или slirp4netns, иначе всички идват от един адрес (`docs/hosting.md`, т. 1.5) | `online/auth.test.ts` (3), `online/config.test.ts`, `online-compose.test.ts`; Caddyfile валиден с caddy 2.10.2 |
+| Частни хранилища (D-918) | „Добави проект“ онлайн приема по избор GitHub токен (само за github.com адрес; формат `ghp_…`/`github_pat_…`, zod). Токенът влиза само в клонирането като `http.https://github.com/.extraheader` през `GIT_CONFIG_*` env (не в argv), огледалото няма remote, токенът не се пази никъде | `add-remote-project.test.ts` (2), `local-control.test.ts`, `keys.test.ts` |
 
 ## Проверка в браузъра (локална проба)
 
@@ -51,23 +63,34 @@ git адрес), D-912 (хостинг), D-913 (код за одобрения) 
   онлайн само Anthropic и OpenAI, със свои думи; блокът „абонаменти“ (който показваше „Error (502)“) е скрит;
 - след грешен код страницата правеше нов ключ → пази същия в httpOnly бисквитка за 10 минути (никога в адреса).
 
+Втора проба (5.12.2026, след D-914…D-918; стекът е пресглобен):
+8. `migrate` → `applied 20261205000915_web_role.sql`, `mandat_web can sign in`, `migrations up to date`. Връзките на
+   уеба в `pg_stat_activity` са само `mandat_web` (7); ролята е `rolsuper = f`, `rolbypassrls = f`.
+9. Сесията на Ана от първата проба важи (Better Auth чете таблиците си като `mandat_web`); „API ключове“ казва, че ключът е запечатан
+   в профила на сървъра — нито един низ „this computer“ на страницата.
+10. „Добави проект“ показва полето „Токен за GitHub (само за частни хранилища)“ (на английски в пробата); невалиден токен → „Това не е токен на
+    GitHub…“; без токен `https://github.com/octocat/Spoon-Knife` се добавя и интервюто се отваря
+    (`web-online-shots/8-add-project-token-field.jpg`).
+11. Нов профил Вера → онлайн „Добре дошли“ (ключът се запечатва в профила на сървъра) → „Още няма задачи“, „Свържи
+    модел“; `GET /api/repos` → `{"projects":[]}` (не вижда проектите на Ана). Без „този компютър“ по пътя.
+Частно хранилище с истински токен и задача, платена с ключа на профила, не са пробвани на живо (няма worker и истински
+ключ в пробата) — покриват ги тестовете по-горе [НП на живо].
+
 ## Какво остава
 
-1. **Ключът в проксито.** Worker-ът и llm-proxy носят днес ключа на оператора (`ANTHROPIC_API_KEY`). Ключовете на
-   профилите се пазят и показват, но задачите още не ги ползват. Нужно е: проксито да зарежда набор ключове по org
-   (mdt_ токенът вече носи org-а) от `private.api_keys`. Дотогава всички задачи се плащат от ключа на оператора.
-2. **Частни хранилища.** Само публични адреси. Частни искат GitHub App, инсталиран от профила (docs/setup/github-apps.md).
-3. **Онлайн няма** вход в CLI абонамент, терминал на хоста, локални папки, системни задачи и глас на живо (D-908) —
+1. **Проучването и чатът на хоста не са по org.** Задачите на агента плащат с ключа на профила (D-914), но
+   `research-host.ts` и чатът на worker-а (`chatModelFor`) още издават mdt_ токени без org — проксито в режим по org
+   ги отказва (403 `org_required`), освен с резервата на оператора. Да минат през ключа на org-а като задачите.
+2. **Worker-ът влиза в базата като `postgres`.** Уебът вече е `mandat_web` (D-915); worker-ът има нужда от повече
+   права (задачи на всички org-ове) — отделна роля за него е следваща стъпка.
+3. **Частни хранилища без GitHub App.** Токенът на профила стига за клонирането (D-918); за PR и webhooks към частно
+   хранилище трябва GitHub App (docs/setup/github-apps.md). С истински токен не е пробвано [НП].
+4. **Онлайн няма** вход в CLI абонамент, терминал на хоста, локални папки, системни задачи и глас на живо (D-908) —
    те остават на десктопа.
-4. **Роля на базата.** Уебът влиза като `postgres`; отделна роля без superuser е следваща стъпка.
 5. **Повече от един `web`.** Ограничението на опитите за вход е в паметта; при няколко екземпляра — в базата.
-   Зад rootless Docker caddy може да не вижда истинския IP на клиента (docs/hosting.md, т. 1.4) — тогава
-   ограничението брои всички като един адрес; да се провери на истинския VPS.
-6. **Думи за „този компютър“.** Основните пътища онлайн са с свои думи (вход, добре дошъл, API ключове, добави
-   проект, код за одобрения). Около 60 низа в каталога още казват „на този компютър“ — повечето са в страници, които
-   онлайн са скрити, но някои (подсказката в полето за нова задача, гласът) се виждат.
-7. **Изпращане на имейли** (потвърждение, забравена парола) не е включено: няма пощенска услуга.
-8. Истински сървър, домейн и GitHub OAuth приложение не са пробвани — те са на Симо (списъкът по-долу).
+   Истинският IP на клиента зад rootless Docker е проверен само по документацията [НП] — да се види на VPS-а.
+6. **Изпращане на имейли** (потвърждение, забравена парола) не е включено: няма пощенска услуга.
+7. Истински сървър, домейн и GitHub OAuth приложение не са пробвани — те са на Симо (списъкът по-долу).
 
 ## Какво трябва да направи Симо
 
@@ -76,14 +99,19 @@ git адрес), D-912 (хостинг), D-913 (код за одобрения) 
 2. **Домейн:** купи (или ползвай поддомейн) и сложи `A` запис към IP-то на VPS-а.
 3. **GitHub OAuth приложение** (по избор, за „Влез с GitHub“): https://github.com/settings/applications/new —
    Homepage `https://<домейн>`, Callback `https://<домейн>/api/online-auth/callback/github`. Запиши Client ID и secret.
-4. **Сървърът:** потребител `mandat`, rootless Docker, ufw 22/80/443 (`docs/hosting.md`, т. 1).
+4. **Сървърът:** потребител `mandat`, rootless Docker с `"userland-proxy": false` (за истинския IP на клиента),
+   ufw 22/80/443 (`docs/hosting.md`, т. 1 и 1.5).
 5. **Кодът и образите на VPS-а:** `git clone`, `pnpm install --frozen-lockfile && pnpm build`,
    `pnpm mandat images build` (тагът на проксито → `MANDAT_LLM_PROXY_IMAGE`).
 6. **Тайните** (на VPS-а, `openssl rand`, пазят се в мениджър на пароли): `BETTER_AUTH_SECRET`, `MANDAT_KEK`,
-   `MANDAT_PG_PASSWORD`, `MANDAT_RUNNER_JWT_SECRET`, `MANDAT_SEARXNG_SECRET`; плюс `ANTHROPIC_API_KEY` за проксито и
-   GitHub двойката. Във файл извън хранилището с права 600 (`docs/hosting.md`, т. 5).
+   `MANDAT_PG_PASSWORD`, `MANDAT_WEB_DB_PASSWORD`, `MANDAT_RUNNER_JWT_SECRET`, `MANDAT_SEARXNG_SECRET` и GitHub
+   двойката. `ANTHROPIC_API_KEY` вече **не е нужен** — всеки профил плаща със своя ключ; сложи го само ако искаш
+   резерва (`MANDAT_PROXY_OPERATOR_FALLBACK=1`). Ако пред сървъра има CDN — неговите адреси в
+   `MANDAT_TRUSTED_PROXIES`. Във файл извън хранилището с права 600 (`docs/hosting.md`, т. 5).
 7. **Деплой (бутонът):**
    `docker compose -p harnova-online --env-file ~/harnova-online.env -f deploy/docker-compose.online.yml up -d --build`
 8. **Проверка:** `migrations up to date`, `https://<домейн>/login` → 200, `ss -ltn` само 22/80/443, после профил →
-   „Код за одобрения“ → API ключ → проект по адрес (`docs/hosting.md`, т. 7).
+   „Код за одобрения“ → API ключ → проект по адрес (`docs/hosting.md`, т. 7). После: задача с ключа на профила
+   (в `usage.jsonl` на проксито — неговият org), опит за вход с грешна парола от два различни адреса (броят се
+   поотделно) и частно хранилище с fine-grained токен само за четене.
 9. **Сливане:** прегледай клона `web-online` и го слей в `main`, когато решиш (кодерът не качва и не слива).

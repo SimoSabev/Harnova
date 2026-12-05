@@ -211,7 +211,8 @@ docker compose -p harnova-online exec -T postgres pg_dump -U postgres mandat | g
 ## Локална проба (без сървър)
 
 Само Postgres, миграциите и уеба, на `http://127.0.0.1:3100` (без TLS, без worker и прокси). Тайните са за пробата,
-във файл в scratch папка, не в хранилището:
+във файл в scratch папка, не в хранилището: `BETTER_AUTH_SECRET`, `MANDAT_KEK`, `MANDAT_PG_PASSWORD` и
+`MANDAT_WEB_DB_PASSWORD` (без него `migrate` спира — уебът влиза като `mandat_web`, D-915):
 
 ```bash
 docker compose -p harnova-online-try --env-file <файл с тайните> -f deploy/docker-compose.online.yml -f deploy/docker-compose.online-try.yml up -d --build postgres migrate web

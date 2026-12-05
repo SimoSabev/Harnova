@@ -9259,3 +9259,100 @@ caddy: `setcap cap_net_bind_service=ep $(which rootlesskit)` (https://docs.docke
 **Проверка.** `apps/web/src/lib/server/online/totp.test.ts` (6): грешен код не пази нищо; верен пази и
 `devSecondFactor` после проверява срещу него; смяна без код от стария — отказ; друг origin или без вход — нищо.
 `settings-nav.test.ts`: страницата е само онлайн.
+
+## D-914 — онлайн всеки профил плаща със своя ключ през llm-proxy (5.12.2026)
+
+**Решение.** Проксито има режим по org (`MANDAT_PROXY_ORG_KEYS=1`, `orgModeFromEnv`): токенът на задачата носи org-а
+(claim `o`, UUID; проверява се с подписа), а ключът идва само от набора на този org в паметта на проксито. worker-ът
+(`MANDAT_ORG_KEYS=1`, `orgKeyReader`) отваря запечатаните ключове на org-а от `private.api_keys` чак при пускане и ги дава
+на проксито през административния порт (`POST /admin/org-keys`, admin bearer; празен набор чисти org-а), после издава
+токена (`apiKeyChannel({ org })`). Агентът пак получава само `mdt_` токен. Токен без org в този режим → 403
+`org_required`; org без ключ → 403 `org_key_missing`, преди нещо да излезе. Ключът на оператора е резерва само с
+`MANDAT_PROXY_OPERATOR_FALLBACK=1`. Ключовете не се връщат никъде (`/healthz`, дневници, отговори).
+`MANDAT_PROXY_ADMIN_HOST` (по подразбиране 127.0.0.1) казва на worker-а къде е проксито — онлайн контейнерът
+`mandat-llm-proxy`. В compose проксито е и в `mandat-upstream` (там го търсят gate-овете на пясъчниците и оттам излиза
+към доставчиците), с alias `mandat-llm-proxy`; в тази мрежа няма друга услуга.
+
+**Защо.** Досега всички онлайн профили плащаха с ключа на оператора — който ползва сайта, харчи чужди пари, а ключът
+на профила стоеше неизползван. Наборът по org е в паметта на проксито, както ключовете от boot (D-345): един процес, едно
+място с истински ключ (правило 2), без нов канал към базата. Пред това: проксито да чете базата — щеше да му трябва KEK
+и достъп до `private`, т.е. повече тайни на мястото, което агентът може да опита да стигне.
+
+**Граници.** Ресърчът онлайн (`research-host.ts`) още издава токени без org — проксито ги отказва (освен с резервата).
+Разговорите (чат) минават през същото прокси със същото правило.
+
+**Проверка.** `proxy-org-keys.test.ts` (6): A плаща с ключа на A, B с ключа на B, никога един с друг и никога с
+оператора; org без ключ и токен без org — отказ, upstream не е викан; резервата само когато е включена; OpenAI като
+bearer; админ без bearer — 401, лош org/ключ — 400. `channels.test.ts`, `run.test.ts`, `daemon.test.ts`, `keys.test.ts`
+(worker), `host.test.ts`, `org-mode.test.ts`, `scripts/online-compose.test.ts`.
+
+## D-915 — уебът влиза в базата като mandat_web, не като суперпотребител (5.12.2026)
+
+**Решение.** Миграция `20261205000915_web_role.sql`: роля `mandat_web` — NOSUPERUSER, NOCREATEDB, NOCREATEROLE,
+NOREPLICATION, NOBYPASSRLS, NOINHERIT; член на `authenticated` и `service_role` (само за `SET ROLE`, както прави
+`sql.ts`), права само върху четирите таблици на Better Auth. Създава се NOLOGIN; `deploy/online/migrate.sh` ѝ дава
+LOGIN и парола от `MANDAT_WEB_DB_PASSWORD` през `\getenv` на psql (паролата не е на командния ред; `:'pw'` я цитира).
+`MANDAT_DB_URL` на уеба в compose е с `mandat_web`. psql `\getenv` е от версия 15
+(https://www.postgresql.org/docs/17/app-psql.html, 5.12.2026); образът е postgres:17.6.
+
+**Защо.** С `postgres` грешка в уеба можеше да чете файлове на сървъра, да сменя роли или да изтрие базата. Сега уебът
+може само каквото вече правеше: RLS като влезлия профил и записите като service_role.
+
+**Граници.** worker-ът още влиза като `postgres` (миграции, публикуване на събития, много таблици) — следваща стъпка.
+
+**Проверка.** `supabase/tests/web_role.test.sql` (13): не е суперпотребител, не наследява, членува само в двете роли,
+чете и пише Better Auth, не чете `public.tasks` и `private.api_keys` сам, не може да стане `postgres` или
+`pg_read_server_files`. `scripts/online-compose.test.ts`: адресът на уеба е с `mandat_web`, паролата не е в argv.
+Локалната проба влиза с новата роля (docs/reports/web-online.md).
+
+## D-916 — онлайн текстовете за „този компютър“ казват вярното (5.12.2026)
+
+**Решение.** `enOnline`/`bgOnline` (в en.ts/bg.ts, обединени в `i18n/online.ts`): за всеки от 62-та текста с „this
+computer“/„този компютър“ — онлайн вариант: ключовете са в профила на сървъра, проектът идва по адрес в GitHub, а каквото
+иска компютър (папки, терминал, абонаменти, локални модели, системни проверки) е „в приложението на твоя компютър“.
+`translate(lang, key, params, place)`; `getT()` и `LangProvider` подават `place` от `authMode()`. Десктопът е без промяна.
+Два текста са верни и онлайн (`conn.onlyLocal`, `device.intro` — за собствения компютър на човека).
+
+**Защо.** Онлайн „запечатан на този компютър“ е невярно (на сървъра е) и обърква кой пази ключа.
+
+**Проверка.** `i18n/online.test.ts`: всеки такъв ключ има онлайн вариант на двата езика, онлайн вариантите нямат „този
+компютър“, пазят `{параметрите}`, и `t()` ги дава само онлайн.
+
+## D-917 — ограничението на опитите за вход вижда истинския адрес зад Caddy (5.12.2026)
+
+**Решение.** Caddy: `trusted_proxies static {$MANDAT_TRUSTED_PROXIES:127.0.0.1/32}` + `trusted_proxies_strict` +
+`client_ip_headers X-Forwarded-For`. По подразбиране не вярва на никого, затова маха X-Forwarded-For на клиента и праща
+адреса, който е видял — една стойност. Уебът (Better Auth 1.7.14, `advanced.ipAddress`) вярва на една стойност; с
+`MANDAT_TRUSTED_PROXIES` (CDN пред Caddy; само IP/CIDR, грешен запис се пропуска) чете веригата отдясно и прескача само
+тези стъпки. Rootless Docker по подразбиране не предава адреса на клиента; docs/hosting.md стъпка 1.5:
+`"userland-proxy": false` (RootlessKit ≥ 3.0) или slirp4netns port driver.
+Източници (5.12.2026): https://caddyserver.com/docs/caddyfile/directives/reverse_proxy (Defaults → Headers),
+https://caddyserver.com/docs/caddyfile/options (trusted_proxies, client_ip_headers),
+https://caddyserver.com/docs/caddyfile/concepts (стойност по подразбиране `{$VAR:default}`),
+https://docs.docker.com/engine/security/rootless/troubleshoot/ (source IP). Better Auth: `getIPFromHeader` в
+`@better-auth/core` 1.7.14 (`dist/utils/ip.mjs`, прочетено в node_modules).
+
+**Защо.** Иначе 10 грешни опита от когото и да е спират входа на всички за минута, а клиент, който сам пише
+X-Forwarded-For, си избира адрес и заобикаля ограничението.
+
+**Проверка.** `auth.test.ts`: двама клиенти през едно прокси — отделни ограничения; клиент, който сам пише адрес отляво,
+пак се брои по видения; без зададено прокси — една стойност. `config.test.ts`: списъкът и грешните записи.
+`caddy validate` с празен и с пълен списък (caddy:2.10.2). [НП: истинският VPS — адресът след стъпка 1.5.]
+
+## D-918 — частно хранилище в GitHub с токен на профила, само за копирането (5.12.2026)
+
+**Решение.** Формата „Добави проект“ онлайн има поле за токен (само за github.com; форма `github_pat_…`/`ghp_…`,
+`GitHubToken` в contract). Токенът отива само в git процеса на клонирането като заглавка
+`Authorization: Basic base64(x-access-token:<токен>)`, ограничена до `https://github.com/` и подадена през
+`GIT_CONFIG_COUNT/KEY/VALUE` (не в argv, не в конфигурационен файл; `cleanGit({ env })`). Огледалото няма remote след
+копирането, така че токенът не се пази никъде. Формата на заглавката е тази на actions/checkout
+(https://github.com/actions/checkout/blob/main/src/git-auth-helper.ts, 5.12.2026); префиксите на токените:
+https://github.blog/engineering/platform-security/behind-githubs-new-authentication-token-formats/ (5.12.2026).
+[НП: проба с истинско частно хранилище — иска токен на Симо; не е искан сега.]
+
+**Защо.** Без GitHub App на профила (което иска регистрация от Симо) това е единственият начин за частно хранилище, и
+токенът не остава на сървъра.
+
+**Проверка.** `add-remote-project.test.ts`: git сам потвърждава, че заглавката важи само за github.com (не за gitlab.com
+и не за github.com.evil.example); клониране с токен минава и огледалото няма следа от него. `keys.test.ts` (уеб):
+токенът стига до клонирането, не се връща; токен за друг хост или с друга форма → 400. `local-control.test.ts`.
