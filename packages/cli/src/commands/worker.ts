@@ -4,9 +4,9 @@ import path from "node:path";
 import { runBench } from "@mandat/bench";
 import type { LimitWindow } from "@mandat/contract";
 import { fakeGitHub, octokitGitHub } from "@mandat/gate-github";
-import type { BenchRunner, Db, EvolveTick, JobTick, NightTick, SelfFinishTick, TwinTick } from "@mandat/worker";
+import type { BenchRunner, Db, EvolveTick, JobTick, MemorySleepTick, NightTick, SelfFinishTick, TwinTick } from "@mandat/worker";
 import type { GitHubPort } from "@mandat/gate-github";
-import { broadcasterFromEnv, chatModelFor, closeExpiredHeld, recordChatWindows, commitSigningKey, conversationLoop, dbUrl, drainHarnessOutbox, evolveTick, heldDays, hostedFromEnv, jobTick, hostConfig, isDbConnectionError, isProcessing, nightShiftTick, observerRecorder, openDb, selfFinishTick, startHostedServer, startWebhookServer, pgKeyStore, pollCi, runBaseline, runDaemonOnce, sweepOverdue, twinTick, vetMcpDocker, workerRole } from "@mandat/worker";
+import { broadcasterFromEnv, chatModelFor, closeExpiredHeld, recordChatWindows, commitSigningKey, conversationLoop, dbUrl, drainHarnessOutbox, evolveTick, heldDays, hostedFromEnv, jobTick, hostConfig, memorySleepTick, runMemoryAblation, isDbConnectionError, isProcessing, nightShiftTick, observerRecorder, openDb, selfFinishTick, startHostedServer, startWebhookServer, pgKeyStore, pollCi, runBaseline, runDaemonOnce, sweepOverdue, twinTick, vetMcpDocker, workerRole } from "@mandat/worker";
 import { loadKek } from "@mandat/llm-proxy";
 import { realDockerRunner } from "@mandat/sandbox";
 import { profilePrintExec, researchDeps, researchLoop } from "./research.js";
@@ -95,6 +95,32 @@ export function evolveTicker(o: { env: NodeJS.ProcessEnv; now: () => number; log
       .catch((e: unknown) => {
         next = o.now() + 6 * 3600_000;
         o.log(`[evolve] paused for 6 h: ${e instanceof Error ? e.message.slice(0, 200) : "error"}`);
+      })
+      .finally(() => {
+        running = false;
+      });
+  };
+}
+
+/**
+ * ML4: the night sleep of each project's memory (and the memory ablation when its core changed or a week passed),
+ * beside the other ticks and never blocking them: in the background, never twice at once, at most every `everyMs`
+ * (30 min; the sleep itself runs once in 20 h per project); after an error it waits an hour; MANDAT_MEMORY_SLEEP=0 off.
+ */
+export function memoryTicker(o: { env: NodeJS.ProcessEnv; now: () => number; log: (line: string) => void; tick: () => Promise<MemorySleepTick>; everyMs?: number }): () => void {
+  let next = 0;
+  let running = false;
+  return () => {
+    if (o.env.MANDAT_MEMORY_SLEEP === "0" || running || o.now() < next) return;
+    running = true;
+    next = o.now() + (o.everyMs ?? 30 * 60_000);
+    void o.tick()
+      .then((n) => {
+        if (n.slept.length > 0) o.log(`[memory] slept ${n.slept.length} project(s): ${n.slept.map((s) => s.status).join(", ")}; ablations ${n.ablated}`);
+      })
+      .catch((e: unknown) => {
+        next = o.now() + 3600_000;
+        o.log(`[memory] paused for 1 h: ${e instanceof Error ? e.message.slice(0, 200) : "error"}`);
       })
       .finally(() => {
         running = false;
@@ -247,6 +273,13 @@ export async function workerCommand(io: Io, o: { home: string; once: boolean; po
   };
   const evolve = evolveTicker({ env, now: () => Date.now(), log: (l) => io.stderr(`${l}\n`), tick: () => evolveTick(db, { now: new Date(), requireHeldout: true, ...(env.MANDAT_EVOLVE_BENCH === "0" ? {} : { bench }) }) });
   const twin = twinTicker({ env, now: () => Date.now(), log: (l) => io.stderr(`${l}\n`), tick: () => twinTick(db, { now: new Date() }) });
+  // ML4: the night sleep of memory; the ablation (Docker, the M1 fake) after a sleep that changed the core or once a week
+  const ablate = async () => {
+    const r = await runMemoryAblation({ home: o.home, contractPath: path.join(repoRoot, "contracts", "fix-discount.json"), env });
+    if ("error" in r) throw new Error(r.error);
+    return r;
+  };
+  const memory = memoryTicker({ env, now: () => Date.now(), log: (l) => io.stderr(`${l}\n`), tick: () => memorySleepTick(db, { now: new Date(), log: (l) => io.stderr(`${l}\n`), ...(env.MANDAT_MEMORY_ABLATION === "0" ? {} : { ablate }) }) });
   // E9г (D-409): research runs beside the task slots (≤ 2 here, ≤ 2 per org); MANDAT_RESEARCH=0 turns it off
   const host = hostConfig(env);
   const research = env.MANDAT_RESEARCH === "0" ? Promise.resolve() : researchLoop(researchDeps({ db, io, home: o.home, docker: realDockerRunner(), inferencePort: host.proxyInferencePort, adminPort: host.proxyAdminPort }), { once: o.once, pollMs: o.pollMs ?? 2000, ...(o.signal ? { signal: o.signal } : {}) });
@@ -288,6 +321,7 @@ export async function workerCommand(io: Io, o: { home: string; once: boolean; po
         jobs();
         await twin();
         evolve();
+        memory();
         // E8g (D-356): the project's CI on Mandat's PRs (a red round → HELD ci_failed)
         const red = await pollCi({ db, gh, ghRepo: repo, localGh }).catch(() => []);
         if (red.length > 0) io.stderr(`[ci] failed: ${red.join(", ")}\n`);
