@@ -72,7 +72,7 @@ export async function OlderKeySections({ online = false }: { online?: boolean } 
       </section>}
       {/* D-387: an API key is the less common way; it waits folded under the subscription sign-in */}
       <details className="mt-10">
-      <summary className="cursor-pointer text-sm font-medium text-mute hover:text-ink">{t("apikeys.older")}</summary>
+      <summary className="cursor-pointer text-sm font-medium text-mute hover:text-ink">{t(online ? "apikeys.olderOnline" : "apikeys.older")}</summary>
       <h2 className="mt-4 mb-2 font-display text-sm font-medium tracking-wide text-mute">{t("keys.api")}</h2>
       <p className="max-w-2xl text-sm text-mute">
         {t("keys.apiHint")}

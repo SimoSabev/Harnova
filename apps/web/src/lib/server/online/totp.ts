@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { checkOrigin, seeOther } from "../guard";
+import { checkOrigin, secureRequest, seeOther } from "../guard";
 import { asService } from "../sql";
 import type { Db } from "../sql";
 import { base32Encode, verifyTotp } from "../totp";
@@ -37,6 +37,11 @@ export async function confirmTotp(db: Db, uid: string, body: unknown, now: () =>
   return "ok";
 }
 
+/** the key shown on /settings/security, kept after a wrong code so the person need not add it to the app again */
+export const TOTP_PENDING = "harnova.totp_pending";
+const SECRET = /^[A-Z2-7]{32}$/;
+export const pendingSecret = (v: string | undefined): string | null => (v && SECRET.test(v) ? v : null);
+
 export interface TotpFormDeps {
   db: Db;
   /** the signed-in profile, or null */
@@ -59,6 +64,11 @@ export async function postTotpForm(req: Request, d: TotpFormDeps): Promise<Respo
     return typeof v === "string" && v.trim() !== "" ? v.trim() : undefined;
   };
   const current = field("current");
-  const r = await confirmTotp(d.db, uid, { secret: field("secret") ?? "", code: field("code") ?? "", ...(current ? { current } : {}) }, d.now);
-  return back(r === "ok" ? "/settings/security?ok=1" : `/settings/security?e=${r}`);
+  const secret = field("secret") ?? "";
+  const r = await confirmTotp(d.db, uid, { secret, code: field("code") ?? "", ...(current ? { current } : {}) }, d.now);
+  const res = back(r === "ok" ? "/settings/security?ok=1" : `/settings/security?e=${r}`);
+  const keep = r === "bad_code" || r === "current_required" ? pendingSecret(secret) : null;
+  const secure = secureRequest(req, d.origin) ? "; Secure" : "";
+  res.headers.append("set-cookie", `${TOTP_PENDING}=${keep ?? ""}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${keep ? 600 : 0}${secure}`);
+  return res;
 }

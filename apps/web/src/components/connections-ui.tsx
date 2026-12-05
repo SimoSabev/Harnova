@@ -160,7 +160,7 @@ function KeyConnect({ provider, available, onSaved, online = false }: { provider
       )}
       <ModelPicker provider={provider} available={available} models={m.models} defaultModel={m.defaultModel} onChange={(models, defaultModel) => setM({ models, defaultModel })} />
       {!info.live && <p className="text-xs text-mute">{t("conn.unverified")} <a href={info.docs} target="_blank" rel="noopener noreferrer" className="underline">{t("conn.docs")}</a></p>}
-      <button type="submit" className={btn.primary} disabled={busy || m.models.length === 0}>{busy ? t("conn.checking") : t(info.auth === "none" || (keyIsOptional(provider) && !key.trim()) ? "conn.save" : "conn.checkSave")}</button>
+      <button type="submit" className={btn.primary} disabled={busy || m.models.length === 0}>{busy ? t("conn.checking") : t(online || info.auth === "none" || (keyIsOptional(provider) && !key.trim()) ? "conn.save" : "conn.checkSave")}</button>
       {err && <p className="text-sm text-bad" role="alert">{err}</p>}
     </form>
   );
@@ -217,7 +217,7 @@ export function ConnectWizard({ connections, detect, agents, accountName, startA
       {step === "pick" && (
         <section aria-labelledby="w-pick">
           <h2 id="w-pick" className="font-display text-xl font-semibold">{t("welcome.pick.title")}</h2>
-          <p className="mt-1 text-sm text-mute">{t("welcome.pick.hint")}</p>
+          <p className="mt-1 text-sm text-mute">{t(online ? "welcome.pick.hintOnline" : "welcome.pick.hint")}</p>
           {GROUPS.map((g) => (
             <div key={g.title} className="mt-6">
               <h3 className="text-xs font-medium mb-2 text-mute">{t(g.title)}</h3>

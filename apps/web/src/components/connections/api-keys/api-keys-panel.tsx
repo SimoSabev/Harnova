@@ -152,7 +152,7 @@ function AddKey({ onSaved, online }: { onSaved: () => void; online: boolean }) {
         <div className="mt-3"><ModelPicker key={provider} provider={provider} models={m.models} defaultModel={m.defaultModel} onChange={(models, defaultModel) => setM({ models, defaultModel })} /></div>
       </details>
       {!info.live && <p className="text-xs text-mute">{t("conn.unverified")} <a href={info.docs} target="_blank" rel="noopener noreferrer" className="underline">{t("conn.docs")}</a></p>}
-      <button type="submit" className={btn.primary} disabled={busy}>{busy ? t("conn.checking") : t("conn.checkSave")}</button>
+      <button type="submit" className={btn.primary} disabled={busy}>{busy ? t("conn.checking") : t(online ? "conn.save" : "conn.checkSave")}</button>
       {msg && <p className={`text-sm ${msg.bad ? "text-bad" : "text-ok"}`} role={msg.bad ? "alert" : "status"}>{msg.text}</p>}
     </form>
   );

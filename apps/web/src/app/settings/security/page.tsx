@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { SettingsFrame } from "../../../components/settings-frame";
 import { btn, card, input, label } from "../../../components/ui";
@@ -9,7 +9,7 @@ import { pageName } from "../../../lib/brand";
 import { authMode } from "../../../lib/server/auth";
 import { db } from "../../../lib/server/db";
 import { sessionEmail } from "../../../lib/server/online/auth";
-import { hasTotp, newTotp } from "../../../lib/server/online/totp";
+import { TOTP_PENDING, hasTotp, newTotp, pendingSecret } from "../../../lib/server/online/totp";
 import { onlineSide } from "../../../lib/server/online/wiring";
 import { pageCtx } from "../../../lib/server/page";
 
@@ -30,7 +30,10 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
   const on = await hasTotp(d, c.uid);
   const side = onlineSide();
   const email = (side ? await sessionEmail(side.auth, await headers()) : null) ?? "harnova";
-  const fresh = newTotp(email);
+  // after a wrong code the same key again (already in the person's app), else a new one
+  const kept = sp.e ? pendingSecret((await cookies()).get(TOTP_PENDING)?.value) : null;
+  const made = newTotp(email);
+  const fresh = kept ? { secret: kept, uri: made.uri.replace(made.secret, kept) } : made;
   const err = sp.e && ERR.has(sp.e) ? (`security.err.${sp.e}` as Key) : null;
   return (
     <SettingsFrame current="security" title={t("security.title")} intro={t("security.hint")} waiting={c.waiting}>
@@ -38,8 +41,9 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
         {sp.ok === "1" ? <p role="status" className={`${card} p-4 text-sm`}>{t("security.ok")}</p> : null}
         {err ? <p role="alert" className={`${card} border-bad p-4 text-sm`}>{t(err)}</p> : null}
         <p className={`${card} p-4 text-sm`}>{on ? t("security.on") : t("security.off")}</p>
-        <form method="post" action="/api/auth/totp" className={`${card} grid gap-4 p-5`}>
-          <h2 className="text-sm font-semibold">{on ? t("security.replace") : t("security.title")}</h2>
+        <details open={!on || err !== null} className={`${card} p-5`}>
+        <summary className="cursor-pointer text-sm font-semibold">{on ? t("security.replace") : t("security.title")}</summary>
+        <form method="post" action="/api/auth/totp" className="mt-4 grid gap-4">
           <p className="text-sm">{t("security.step1")}</p>
           <div>
             <span className={label}>{t("security.secret")}</span>
@@ -64,6 +68,7 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
           ) : null}
           <button className={`${btn.primary} justify-self-start`} type="submit">{t("security.save")}</button>
         </form>
+        </details>
       </div>
     </SettingsFrame>
   );

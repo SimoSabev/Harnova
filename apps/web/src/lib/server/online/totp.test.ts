@@ -3,7 +3,7 @@ import { devSecondFactor } from "../session";
 import { totpAt } from "../totp";
 import { webDb } from "../web-db.test-helper";
 import { provisionProfile } from "./auth";
-import { confirmTotp, hasTotp, newTotp, postTotpForm } from "./totp";
+import { TOTP_PENDING, confirmTotp, hasTotp, newTotp, pendingSecret, postTotpForm } from "./totp";
 
 // D-913: an online profile sets up its own code app (TOTP, RFC 6238). The secret is made here and shown once; it is
 // stored only after a right code from the app, and a stored one is replaced only with a right code from the old one.
@@ -65,10 +65,23 @@ describe("the set-up form (D-913)", () => {
   it("a right code saves it and says so; a wrong one says which", async () => {
     const n = newTotp("u@totp.test");
     const deps = { db, uid: () => Promise.resolve(UID2), now: () => NOW, origin: undefined };
-    expect(where(await postTotpForm(form({ secret: n.secret, code: "000000" }), deps))).toContain("/settings/security?e=bad_code");
+    const bad = await postTotpForm(form({ secret: n.secret, code: "000000" }), deps);
+    expect(where(bad)).toContain("/settings/security?e=bad_code");
+    // found in the browser check: after a wrong code the page keeps the same key (already added to the app), in an
+    // httpOnly cookie for 10 minutes — never in the address
+    const pending = bad.headers.getSetCookie().find((c) => c.startsWith(`${TOTP_PENDING}=`)) ?? "";
+    expect(pending).toContain(n.secret);
+    expect(pending).toMatch(/HttpOnly/i);
+    expect(pending).toMatch(/SameSite=Strict/i);
+    expect(pending).toMatch(/Max-Age=600/);
+    expect(where(bad)).not.toContain(n.secret);
+    expect(pendingSecret(n.secret)).toBe(n.secret);
+    expect(pendingSecret("not-base32")).toBeNull();
+    expect(pendingSecret(undefined)).toBeNull();
     const ok = await postTotpForm(form({ secret: n.secret, code: totpAt(n.secret, NOW), current: "" }), deps);
     expect(ok.status).toBe(303);
     expect(where(ok)).toContain("/settings/security?ok=1");
+    expect(ok.headers.getSetCookie().find((c) => c.startsWith(`${TOTP_PENDING}=`))).toMatch(/Max-Age=0/);
     expect(await hasTotp(db, UID2)).toBe(true);
   });
 });
