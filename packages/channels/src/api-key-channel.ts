@@ -35,6 +35,33 @@ export interface OrgKeys {
 /** D-811: an admin call is a local loopback request; 10 s is far above a healthy proxy */
 export const ADMIN_MS = 10_000;
 
+/** D-811: an admin call to a proxy that stopped answering ends with its cause, not a hung run at its end */
+async function adminFetch(raw: typeof fetch, adminMs: number, url: URL, init: RequestInit, what: string): Promise<Response> {
+  try {
+    return await raw(url, { ...init, signal: AbortSignal.timeout(adminMs) });
+  } catch (e) {
+    if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) throw new MandatError("E_PROXY_DOWN", `${what}: the proxy did not answer in ${Math.round(adminMs / 1000)} s`);
+    throw new MandatError("E_PROXY_DOWN", `${what}: the proxy is not reachable`);
+  }
+}
+
+/**
+ * D-914, D-919: the proxy in org mode holds each org's own keys in memory; the worker hands them over (admin port, admin
+ * bearer) before anything of the org is asked — a run, a research question, a conversation. Returns the providers the org
+ * holds (names only). The keys never come back and never reach an agent.
+ */
+export async function pushOrgKeys(o: { proxyAdminUrl: string; secretPath: string; org: OrgKeys; fetchImpl?: typeof fetch; adminMs?: number }): Promise<string[]> {
+  const k = await o.org.keys();
+  const keys = Object.fromEntries(Object.entries(k).filter((x): x is [string, string] => typeof x[1] === "string" && x[1] !== ""));
+  const res = await adminFetch(o.fetchImpl ?? fetch, o.adminMs ?? ADMIN_MS, new URL("/admin/org-keys", o.proxyAdminUrl), {
+    method: "POST",
+    headers: { authorization: `Bearer ${adminBearer(readFileSync(o.secretPath))}`, "content-type": "application/json" },
+    body: JSON.stringify({ org: o.org.id, keys }),
+  }, "org keys");
+  if (res.status !== 204) throw new MandatError("E_PROXY_DOWN", `org keys failed: HTTP ${res.status}`);
+  return Object.keys(keys).sort();
+}
+
 export function apiKeyChannel(o: {
   label: string;
   model: string;
@@ -53,15 +80,7 @@ export function apiKeyChannel(o: {
 }): Channel {
   const raw = o.fetchImpl ?? fetch;
   const adminMs = o.adminMs ?? ADMIN_MS;
-  // D-811: an admin call to a proxy that stopped answering ends with its cause, not a hung run at its end
-  const f = async (url: URL, init: RequestInit, what: string): Promise<Response> => {
-    try {
-      return await raw(url, { ...init, signal: AbortSignal.timeout(adminMs) });
-    } catch (e) {
-      if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) throw new MandatError("E_PROXY_DOWN", `${what}: the proxy did not answer in ${Math.round(adminMs / 1000)} s`);
-      throw new MandatError("E_PROXY_DOWN", `${what}: the proxy is not reachable`);
-    }
-  };
+  const f = (url: URL, init: RequestInit, what: string): Promise<Response> => adminFetch(raw, adminMs, url, init, what);
   const secret = (): Buffer => readFileSync(o.secretPath);
   const auth = (): Record<string, string> => ({ authorization: `Bearer ${adminBearer(secret())}` });
   const provider = o.provider ?? "anthropic";
@@ -71,13 +90,8 @@ export function apiKeyChannel(o: {
     provider,
     model: o.model,
     async issueTaskCredential(r) {
-      if (o.org) {
-        // D-914: the proxy holds the org's keys in memory; the agent still gets only its mdt_ token
-        const k = await o.org.keys();
-        const keys = Object.fromEntries(Object.entries(k).filter((x): x is [string, string] => typeof x[1] === "string" && x[1] !== ""));
-        const res = await f(new URL("/admin/org-keys", o.proxyAdminUrl), { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify({ org: o.org.id, keys }) }, "org keys");
-        if (res.status !== 204) throw new MandatError("E_PROXY_DOWN", `org keys failed: HTTP ${res.status}`);
-      }
+      // D-914: the proxy holds the org's keys in memory; the agent still gets only its mdt_ token
+      if (o.org) await pushOrgKeys({ proxyAdminUrl: o.proxyAdminUrl, secretPath: o.secretPath, org: o.org, fetchImpl: raw, adminMs });
       const now = (o.now ?? (() => new Date()))();
       const e = Math.floor(now.getTime() / 1000) + r.ttlMin * 60;
       const token = mintTaskToken(secret(), { t: r.taskId, r: r.runId, a: 1, e, b: r.budgetUsd, n: randomBytes(8).toString("hex"), ...(provider !== "anthropic" ? { p: provider } : {}), ...(o.upstream !== undefined ? { u: o.upstream } : {}), ...(o.org ? { o: o.org.id } : {}) });

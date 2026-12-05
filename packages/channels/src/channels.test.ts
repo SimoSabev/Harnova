@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { GateRouteSchema, MandatError, ulid } from "@mandat/contract";
 import { adminBearer, verifyTaskToken } from "@mandat/llm-proxy";
-import { apiKeyChannel, channelFor } from "./index.js";
+import { apiKeyChannel, channelFor, pushOrgKeys } from "./index.js";
 
 const secret = randomBytes(32);
 const secretPath = path.join(mkdtempSync(path.join(tmpdir(), "mandat-ch-")), "secret");
@@ -69,6 +69,20 @@ describe("apiKeyChannel", () => {
     // a proxy that refuses the keys stops the run before a token exists
     const bad = apiKeyChannel({ label: "anthropic-key-main", model: "claude-sonnet-5-5", proxyAdminUrl: "http://proxy:8788", secretPath, fetchImpl: (async () => new Response(null, { status: 400 })) as typeof fetch, org: { id: ORG, keys: () => Promise.resolve({ anthropic: key, openai: null }) } });
     await expect(bad.issueTaskCredential({ taskId: "t_x", runId: "r_" + ulid(), attempt: 1, budgetUsd: 1, ttlMin: 5 })).rejects.toMatchObject({ code: "E_PROXY_DOWN" });
+  });
+
+  it("D-919: pushOrgKeys hands the org's keys to the proxy and says which providers the org holds", async () => {
+    const ORG = "c0000000-0000-4000-8000-00000000000c";
+    const calls: { url: string; body: string; auth: string | null }[] = [];
+    const fetchImpl = (async (url: URL | string, init?: RequestInit) => {
+      calls.push({ url: String(url), body: String(init?.body ?? ""), auth: new Headers(init?.headers).get("authorization") });
+      return new Response(null, { status: 204 });
+    }) as typeof fetch;
+    const key = ["sk", "test", "oai", randomBytes(16).toString("hex")].join("-");
+    const held = await pushOrgKeys({ proxyAdminUrl: "http://proxy:8788", secretPath, fetchImpl, org: { id: ORG, keys: () => Promise.resolve({ anthropic: null, openai: key }) } });
+    expect(held).toEqual(["openai"]);
+    expect(calls).toEqual([{ url: "http://proxy:8788/admin/org-keys", body: JSON.stringify({ org: ORG, keys: { openai: key } }), auth: `Bearer ${adminBearer(secret)}` }]);
+    await expect(pushOrgKeys({ proxyAdminUrl: "http://proxy:8788", secretPath, fetchImpl: (async () => new Response(null, { status: 401 })) as typeof fetch, org: { id: ORG, keys: () => Promise.resolve({ anthropic: null, openai: key }) } })).rejects.toMatchObject({ code: "E_PROXY_DOWN" });
   });
 
   it("D-914: channelFor passes the org to the key channels", async () => {
