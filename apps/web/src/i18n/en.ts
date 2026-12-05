@@ -424,6 +424,18 @@ export const en = {
   "login.err.origin": "The request does not come from this site.",
   "login.err.off": "Sign-in is not set up.",
   "login.err.generic": "Sign-in failed.",
+  "login.err.short": "The password needs at least 12 characters.",
+  "login.err.signup": "The profile was not created. If you already have a profile with this email, sign in.",
+  "login.err.fields": "Fill in the name, email and password.",
+  "login.err.slow": "Too many tries. Try again in a minute.",
+  "login.name": "Name",
+  "login.passwordHint": "At least 12 characters.",
+  "login.signup.title": "New profile",
+  "login.signup.submit": "Create profile",
+  "login.toSignup": "No profile yet? Create one",
+  "login.toSignin": "Have a profile? Sign in",
+  "login.github": "Continue with GitHub",
+  "login.or": "or",
 
   // settings and preferences (D-305)
   "subs.title": "Subscriptions",
