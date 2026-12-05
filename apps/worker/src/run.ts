@@ -148,7 +148,19 @@ const BASE62 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 const base62 = (n: number): string => Array.from(randomBytes(n), (b) => BASE62[b % 62]).join("");
 /** D-295: the CLI's own words for a missing / expired / rejected subscription login (Claude Code 2.1.302) [НП: exact texts]. */
 export function looksLikeLoginProblem(line: string): boolean {
-  return /not logged in|please run \/login|login expired|oauth token has expired|authentication_error|invalid api key/i.test(line) && !/"type":"assistant"/.test(line);
+  if (!/not logged in|please run \/login|login expired|oauth token has expired|authentication_error|invalid api key/i.test(line)) return false;
+  let j: unknown;
+  try {
+    j = JSON.parse(line);
+  } catch {
+    return true; // the CLI's own plain notice (stderr, a line of text)
+  }
+  if (j === null || typeof j !== "object") return true;
+  const o = j as { type?: unknown; is_error?: unknown };
+  // real apps 5.12.2026: the agent's own code and tests come back in assistant, user (tool results) and stream lines —
+  // a test "shows the login form when not logged in" held a finished task as key_rejected; the run's end says it
+  if (o.type === "result") return o.is_error === true;
+  return !(o.type === "assistant" || o.type === "user" || o.type === "stream_event");
 }
 
 /** D-446: complete lines out of stderr chunks (a line may come in two); a line too long to be a notice is dropped. */
