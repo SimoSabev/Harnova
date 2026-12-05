@@ -517,6 +517,7 @@ export const bg: Record<Key, string> = {
   "add.err.bad_path": "Напиши пълния път, който започва с /.",
   "add.err.bad_url": "Адресът трябва да е https на GitHub, GitLab, Codeberg или Bitbucket, във вида собственик/хранилище.",
   "add.err.unreachable": "Хранилището не можа да се изтегли. Провери адреса; частно хранилище в GitHub иска токен отдолу.",
+  "add.err.queued": "Сървърът още копира хранилището. Ще се появи в „Проекти“ до няколко минути; не е нужно да го добавяш пак.",
   "add.err.bad_token": "Това не е токен на GitHub (започва с github_pat_ или ghp_) или адресът не е в GitHub.",
   "add.url.title": "Проект от git адрес",
   "add.url.label": "Адрес на хранилището",

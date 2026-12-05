@@ -22,6 +22,8 @@ export function onlineSide(): Side | null {
     baseURL: config.baseURL,
     github: config.github,
     trustedProxies: config.trustedProxies,
+    ipHeaders: config.ipHeaders,
+    rateLimitStorage: "database",
     provision: (p) => provisionProfile(db(), p),
   });
   g[SLOT] = { auth, config };

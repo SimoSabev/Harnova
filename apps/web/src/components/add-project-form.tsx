@@ -20,6 +20,7 @@ const ERR: Record<string, Key> = {
   bad_path: "add.err.bad_path",
   bad_url: "add.err.bad_url",
   unreachable: "add.err.unreachable",
+  queued: "add.err.queued",
 };
 
 /** D-911: the online web marks its body (layout.tsx); there a project comes from its public git address, not a folder */

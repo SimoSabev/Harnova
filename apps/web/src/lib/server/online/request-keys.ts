@@ -14,7 +14,6 @@ export function requestKeys(env: Record<string, string | undefined> = process.en
   return onlineKeys({
     db: d,
     kek: c.kek,
-    home: c.home,
     who: async () => {
       const uid = await currentUser();
       const m = uid ? await membership(d, uid) : null;

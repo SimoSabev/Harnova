@@ -532,6 +532,7 @@ export const en = {
   "add.err.bad_path": "Type the full path, starting with /.",
   "add.err.bad_url": "The address must be https on GitHub, GitLab, Codeberg or Bitbucket, in the form owner/repository.",
   "add.err.unreachable": "The repository could not be fetched. Check the address; a private GitHub repository needs a token below.",
+  "add.err.queued": "The server is still copying the repository. It appears in Projects within a few minutes; there is no need to add it again.",
   "add.err.bad_token": "That is not a GitHub token (it starts with github_pat_ or ghp_), or the address is not on GitHub.",
   "add.url.title": "Project from a git address",
   "add.url.label": "Repository address",

@@ -86,11 +86,20 @@ describe("online keys per profile (D-910)", () => {
     expect(await k.detect()).toBeNull();
   });
 
-  it("D-911: a project by address needs the shared home and a signed-in profile; a bad address never reaches git", async () => {
-    expect(await keysOf(A).addProjectUrl?.("https://github.com/a/b")).toBeNull();
-    const withHome = onlineKeys({ db, kek: KEK, home: "/nonexistent-home-for-test", who: () => Promise.resolve(A) });
-    expect(await withHome.addProjectUrl?.("file:///etc")).toEqual({ ok: false, error: "bad_url" });
-    const nobody = onlineKeys({ db, kek: KEK, home: "/nonexistent-home-for-test", who: () => Promise.resolve(null) });
+  it("D-921: a project by address is a request for the worker (no disk, no git in the web); a bad address writes nothing", async () => {
+    const k = onlineKeys({ db, kek: KEK, projectWaitMs: 0, who: () => Promise.resolve(A) });
+    expect(await k.addProjectUrl?.("file:///etc")).toEqual({ ok: false, error: "bad_url" });
+    // no worker answers in this test: the web says the project is on its way
+    expect(await k.addProjectUrl?.("https://github.com/a/b")).toEqual({ ok: false, error: "queued" });
+    const TOKEN = "github_pat_test_0000000000000000000000"; // test value only
+    expect(await k.addProjectUrl?.("https://github.com/a/private", TOKEN)).toEqual({ ok: false, error: "queued" });
+    const rows = await asService(db, async (sql) => (await sql.query<{ org_id: string; url: string; state: string; ct: string | null }>("select org_id::text as org_id, url, state, encode(token_ciphertext, 'escape') as ct from private.project_adds order by created_at")).rows);
+    expect(rows.map((r) => [r.org_id, r.url, r.state])).toEqual([[A.org, "https://github.com/a/b.git", "pending"], [A.org, "https://github.com/a/private.git", "pending"]]);
+    expect(rows[1]?.ct).not.toBeNull();
+    expect(rows[1]?.ct).not.toContain(TOKEN);
+    const nobody = onlineKeys({ db, kek: KEK, projectWaitMs: 0, who: () => Promise.resolve(null) });
     expect(await nobody.addProjectUrl?.("https://github.com/a/b")).toBeNull();
+    // a token needs the KEK to be sealed: a server without one does not take it
+    expect(await onlineKeys({ db, kek: null, projectWaitMs: 0, who: () => Promise.resolve(A) }).addProjectUrl?.("https://github.com/a/c", TOKEN)).toBeNull();
   });
 });

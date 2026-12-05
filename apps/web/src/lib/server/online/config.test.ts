@@ -20,9 +20,7 @@ describe("online config (D-909)", () => {
   });
 
   it("GitHub only with both halves of its OAuth app; the KEK only as 64 hex characters", () => {
-    expect(onlineConfig(BASE)).toMatchObject({ github: null, kek: null, home: null });
-    expect(onlineConfig({ ...BASE, MANDAT_HOME: "/home/mandat/.mandat" })?.home).toBe("/home/mandat/.mandat");
-    expect(onlineConfig({ ...BASE, MANDAT_HOME: "relative/dir" })?.home).toBeNull();
+    expect(onlineConfig(BASE)).toMatchObject({ github: null, kek: null });
     const full = onlineConfig({ ...BASE, MANDAT_AUTH_GITHUB_ID: "gh-id", MANDAT_AUTH_GITHUB_SECRET: "gh-test", MANDAT_KEK: KEK });
     expect(full?.github).toEqual({ clientId: "gh-id", clientSecret: "gh-test" });
     expect(full?.kek?.length).toBe(32);
@@ -37,5 +35,9 @@ describe("online config (D-909)", () => {
     expect(onlineConfig(BASE)?.trustedProxies).toEqual([]);
     expect(onlineConfig({ ...BASE, MANDAT_TRUSTED_PROXIES: "203.0.113.7, 2001:db8::/32 198.51.100.0/24" })?.trustedProxies).toEqual(["203.0.113.7", "2001:db8::/32", "198.51.100.0/24"]);
     expect(onlineConfig({ ...BASE, MANDAT_TRUSTED_PROXIES: "203.0.113.7,evil.example,10.0.0.0/33,1.2.3.4/x" })?.trustedProxies).toEqual(["203.0.113.7"]);
+  });
+  it("D-923: on Vercel the limit's address is x-vercel-forwarded-for (Vercel sets it and drops a client's own); elsewhere X-Forwarded-For from Caddy", () => {
+    expect(onlineConfig(BASE)?.ipHeaders).toEqual(["x-forwarded-for"]);
+    expect(onlineConfig({ ...BASE, VERCEL: "1" })?.ipHeaders).toEqual(["x-vercel-forwarded-for"]);
   });
 });

@@ -14,11 +14,14 @@ export interface OnlineConfig {
   github: OAuthPair | null;
   /** the key-encryption key for the profiles' API keys (private.api_keys, D-313); null = keys cannot be saved */
   kek: Buffer | null;
-  /** D-911: MANDAT_HOME, the folder the web shares with the worker (project mirrors); null = projects cannot be added */
-  home: string | null;
   trustedOrigins: string[];
   /** D-917: proxies in front of Caddy (a CDN) whose X-Forwarded-For hops are skipped; empty = only one address is believed */
   trustedProxies: string[];
+  /**
+   * D-923: the header the sign-in limit takes the client's address from. On Vercel (VERCEL=1, a system variable)
+   * x-vercel-forwarded-for, which Vercel sets itself; elsewhere X-Forwarded-For as Caddy sends it (D-917).
+   */
+  ipHeaders: string[];
 }
 
 /** D-917: an IP or IP/prefix; anything else (a name, a bad prefix) is dropped, so a typo trusts nothing rather than all. */
@@ -58,8 +61,8 @@ export function onlineConfig(env: Env = process.env): OnlineConfig | null {
     dbUrl,
     github: id && gh ? { clientId: id, clientSecret: gh } : null,
     kek: kek.success ? Buffer.from(kek.data, "hex") : null,
-    home: env.MANDAT_HOME?.startsWith("/") ? env.MANDAT_HOME : null,
     trustedOrigins: [baseURL],
     trustedProxies: trustedProxies(env.MANDAT_TRUSTED_PROXIES),
+    ipHeaders: env.VERCEL === "1" ? ["x-vercel-forwarded-for"] : ["x-forwarded-for"],
   };
 }

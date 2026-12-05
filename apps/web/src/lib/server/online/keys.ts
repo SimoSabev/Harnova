@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Connection, ConnectionId, KeyHint, ModelId, Preferences } from "@mandat/contract";
 import type { AddConnectionReply, ConnectionsReply } from "@mandat/contract";
-import { addRemoteProject, pgKeyStore } from "@mandat/worker";
+import { pgKeyStore, requestProjectAdd, waitProjectAdd } from "@mandat/worker";
 import type { KeysClient, KeysStatus } from "../keys";
 import { asService, asUser } from "../sql";
 import type { Db } from "../sql";
@@ -20,8 +20,8 @@ export interface OnlineKeysDeps {
   kek: Buffer | null;
   /** the signed-in profile and its org, or null */
   who: () => Promise<Who | null>;
-  /** D-911: MANDAT_HOME shared with the worker (the project mirrors); null = no projects can be added here */
-  home?: string | null;
+  /** D-921: how long "Add project" waits for the worker's clone before it answers `queued` (default 50 s) */
+  projectWaitMs?: number;
 }
 
 type Slot = "anthropic" | "openai" | "research:exa" | "voice:elevenlabs";
@@ -120,11 +120,16 @@ export function onlineKeys(d: OnlineKeysDeps): KeysClient {
       await saveSettings(w, { ...s, prefs: Preferences.parse({ ...(s.prefs ?? {}), ...p }) });
       return true;
     })) ?? false,
-    // D-911: a project from its public git address → the server's own mirror in the profile's org (as `mandat local` does for a folder)
+    // D-911: a project from its public git address → the server's own mirror in the profile's org (as `mandat local`
+    // does for a folder). D-921: the worker clones it (the web may have no disk and no git, as on Vercel): the web asks,
+    // the token sealed under the KEK, and waits for the answer
     addProjectUrl: async (url, token) => {
-      const home = d.home;
-      if (!home) return null;
-      return as(false, (w) => addRemoteProject({ db: sql, home, org: w.org, url, ...(token ? { token } : {}) }));
+      if (token && !d.kek) return null;
+      const kek = d.kek ?? Buffer.alloc(32);
+      return as(false, async (w) => {
+        const q = await requestProjectAdd(sql, { org: w.org, url, kek, ...(token ? { token } : {}) });
+        return "id" in q ? waitProjectAdd(sql, { id: q.id, org: w.org, waitMs: d.projectWaitMs ?? 50_000 }) : q;
+      });
     },
     // the key check needs a request through the proxy of the worker; online it is not offered (unknown = null)
     checkConnection: nothing(null),

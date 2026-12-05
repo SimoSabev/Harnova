@@ -148,3 +148,23 @@ describe("the sign-in limit behind a proxy (D-917)", () => {
   });
 });
 
+
+// D-922, D-923: on Vercel many copies of the web run at once. The limit is kept in the database (better_auth."rateLimit"),
+// so the copies count the same attempts; the address is the one Vercel writes (x-vercel-forwarded-for).
+describe("the sign-in limit across copies of the web (D-922, D-923)", () => {
+  it("two copies over the same database: 5 + 5 failed attempts from one address, the 11th is refused by either", async () => {
+    const store: Record<string, unknown[]> = { user: [], session: [], account: [], verification: [], rateLimit: [] };
+    const copy = () => createOnlineAuth({ database: memoryAdapter(store), secret: SECRET, baseURL: BASE, provision: (p) => provisionProfile(db, p), rateLimitStorage: "database", ipHeaders: ["x-vercel-forwarded-for"] });
+    const [a, b] = [copy(), copy()];
+    let n = 0;
+    const signIn = (auth: ReturnType<typeof copy>, ip: string, spoof = "10.0.0.1") => auth.handler(new Request(`${BASE}${ONLINE_AUTH_PATH}/sign-in/email`, { method: "POST", headers: { origin: BASE, "content-type": "application/json", "x-vercel-forwarded-for": ip, "x-forwarded-for": spoof }, body: JSON.stringify({ email: `copy${++n}@online.test`, password: "wrong-password-123456" }) }));
+    for (let i = 0; i < 5; i++) {
+      expect((await signIn(a, "192.0.2.30", `10.0.0.${i}`)).status).toBe(401);
+      expect((await signIn(b, "192.0.2.30", `10.0.1.${i}`)).status).toBe(401);
+    }
+    expect((await signIn(a, "192.0.2.30")).status).toBe(429);
+    expect((await signIn(b, "192.0.2.30")).status).toBe(429);
+    expect((await signIn(b, "192.0.2.31")).status).toBe(401);
+    expect(store.rateLimit?.length).toBeGreaterThan(0);
+  });
+});

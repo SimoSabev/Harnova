@@ -9,7 +9,8 @@ import type { Db } from "../sql";
 // sign-up the profile gets its own org (private.online_provision): the org is the tenant of every table, so profiles
 // never see each other's projects, tasks, keys or memory. Cookies are httpOnly, SameSite=Lax, Secure on https;
 // Better Auth refuses a state-changing request from an untrusted Origin (kept on under test runners too); sign-in and
-// sign-up are rate limited per address (the client's, behind Caddy; D-917).
+// sign-up are rate limited per address (the client's, behind Caddy, D-917, or Vercel, D-923), the count in the
+// database so every copy of the web shares it (D-922).
 export const ONLINE_AUTH_PATH = "/api/online-auth";
 export const MIN_PASSWORD = 12;
 
@@ -25,6 +26,10 @@ export interface OnlineAuthOptions {
   provision: (p: Profile) => Promise<string>;
   /** D-917: the proxies in front of Caddy whose X-Forwarded-For hops are skipped (MANDAT_TRUSTED_PROXIES) */
   trustedProxies?: string[];
+  /** D-923: where the client's address is read (default X-Forwarded-For; x-vercel-forwarded-for on Vercel) */
+  ipHeaders?: string[];
+  /** D-922: "database" keeps the limit in better_auth."rateLimit", shared by every copy of the web (default "memory") */
+  rateLimitStorage?: "memory" | "database";
 }
 
 export function createOnlineAuth(o: OnlineAuthOptions) {
@@ -44,6 +49,7 @@ export function createOnlineAuth(o: OnlineAuthOptions) {
     },
     rateLimit: {
       enabled: true,
+      storage: o.rateLimitStorage ?? "memory",
       window: 60,
       max: 100,
       customRules: {
@@ -61,7 +67,7 @@ export function createOnlineAuth(o: OnlineAuthOptions) {
       database: { generateId: () => randomUUID() },
       // D-917: the limit's address. Caddy drops a client's own X-Forwarded-For and sends the address it saw, so one
       // value is believed; behind a CDN that Caddy trusts, the chain is read from the right, skipping only those hops.
-      ipAddress: { ipAddressHeaders: ["x-forwarded-for"], ...(o.trustedProxies && o.trustedProxies.length > 0 ? { trustedProxies: o.trustedProxies } : {}) },
+      ipAddress: { ipAddressHeaders: o.ipHeaders ?? ["x-forwarded-for"], ...(o.trustedProxies && o.trustedProxies.length > 0 ? { trustedProxies: o.trustedProxies } : {}) },
     },
   });
 }
