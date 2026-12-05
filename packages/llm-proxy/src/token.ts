@@ -11,7 +11,11 @@ export interface TokenClaims {
   p?: "anthropic" | "openai" | "gemini";
   /** D-392: the saved connection (proxy upstream) this token is for; absent = the provider's own key */
   u?: string;
+  /** D-914: the org (online profile) whose own key pays for this run; the proxy in org mode uses only that key */
+  o?: string;
 }
+
+const ORG_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const b64 = (b: Buffer | string): string => Buffer.from(b).toString("base64url");
 const hmac = (secret: Buffer, data: string): Buffer => createHmac("sha256", secret).update(data).digest();
@@ -39,7 +43,7 @@ export function verifyTaskToken(
   } catch {
     return { ok: false, code: "token_invalid" };
   }
-  if (typeof c.r !== "string" || typeof c.t !== "string" || typeof c.e !== "number" || typeof c.b !== "number" || c.a !== 1 || (c.p !== undefined && c.p !== "anthropic" && c.p !== "openai" && c.p !== "gemini") || (c.u !== undefined && (typeof c.u !== "string" || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(c.u)))) {
+  if (typeof c.r !== "string" || typeof c.t !== "string" || typeof c.e !== "number" || typeof c.b !== "number" || c.a !== 1 || (c.p !== undefined && c.p !== "anthropic" && c.p !== "openai" && c.p !== "gemini") || (c.u !== undefined && (typeof c.u !== "string" || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(c.u))) || (c.o !== undefined && (typeof c.o !== "string" || !ORG_ID.test(c.o)))) {
     return { ok: false, code: "token_invalid" };
   }
   if (c.e < nowS) return { ok: false, code: "token_expired" };

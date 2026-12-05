@@ -119,6 +119,9 @@ export interface ProxyServerOptions {
   /** stdout log line (never bodies, headers or token values; 8.1). */
   log?: (line: RequestLine) => void;
   now?: () => number;
+  /** D-914: org mode (the online web). A token names its org (claim o); the run goes out with that org's own key, set by
+   *  the worker through POST /admin/org-keys (memory only). The operator's key is used only with operatorFallback. */
+  orgKeys?: { operatorFallback: boolean };
 }
 
 const KEY = /^[\x21-\x7e]{20,512}$/;
@@ -156,6 +159,23 @@ function parseBootKeys(body: Buffer | null, allowHttp: boolean, allowEmpty = fal
     return null;
   }
 }
+const ORG = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** D-914: the body of POST /admin/org-keys; only known providers, only key-shaped values. */
+function parseOrgKeys(body: Buffer | null): { org: string; keys: { anthropic: string; openai: string } } | null {
+  try {
+    const v = JSON.parse(body?.toString("utf8") ?? "") as { org?: unknown; keys?: unknown };
+    if (typeof v !== "object" || v === null || Object.keys(v).some((k) => k !== "org" && k !== "keys")) return null;
+    if (typeof v.org !== "string" || !ORG.test(v.org)) return null;
+    const k = v.keys;
+    if (typeof k !== "object" || k === null || Array.isArray(k)) return null;
+    const e = Object.entries(k as Record<string, unknown>);
+    if (e.some(([n, x]) => (n !== "anthropic" && n !== "openai") || typeof x !== "string" || !KEY.test(x))) return null;
+    const m = Object.fromEntries(e) as { anthropic?: string; openai?: string };
+    return { org: v.org, keys: { anthropic: m.anthropic ?? "", openai: m.openai ?? "" } };
+  } catch {
+    return null;
+  }
+}
 /** The upstream path: the connection's base path + the API path (https://api.deepseek.com/anthropic + /v1/messages). */
 const joinPath = (base: URL, fullPath: string): URL => new URL(`${base.pathname.replace(/\/+$/, "")}${fullPath}`, base);
 /** A connection that lists `glm-5.2[1m]` also allows `glm-5.2` (Claude Code sends the bare name with the 1M beta). */
@@ -170,6 +190,16 @@ export function createProxyServer(o: ProxyServerOptions): { inference: http.Serv
   const admin = adminBearer(o.secret);
   // the real keys: from the options (env path) or, with a boot gate, from POST /admin/boot (memory only)
   const keys = { anthropic: o.apiKey, openai: o.openai?.apiKey ?? "" };
+  // D-914: each org's own keys (memory only); never in /healthz, logs or replies
+  const orgKeys = new Map<string, { anthropic: string; openai: string }>();
+  /** The key this run pays with, or why there is none. Without org mode: the operator's key, as before. */
+  const keyFor = (prov: "anthropic" | "openai", org: string | undefined): { key: string } | { refuse: "org_required" | "org_key_missing" | "provider_not_configured" } => {
+    if (!o.orgKeys) return keys[prov] !== "" ? { key: keys[prov] } : { refuse: "provider_not_configured" };
+    const own = org !== undefined ? (orgKeys.get(org)?.[prov] ?? "") : "";
+    if (own !== "") return { key: own };
+    if (o.orgKeys.operatorFallback && keys[prov] !== "") return { key: keys[prov] };
+    return { refuse: org === undefined ? "org_required" : "org_key_missing" };
+  };
   // D-422: the environment's local servers (no key, $0); the boot payload adds the saved connections next to them
   const FREE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   const envLocal = new Map<string, Upstream>(Object.entries(o.localUpstreams ?? {}).map(([id, l]) => [id, { wire: l.wire, url: new URL(l.url), auth: "none", key: "", models: [...l.models], prices: Object.fromEntries(l.models.map((m) => [m, FREE])), local: true }]));
@@ -254,8 +284,9 @@ export function createProxyServer(o: ProxyServerOptions): { inference: http.Serv
       if (v.claims.u !== undefined && conn === null) return reject(403, "permission_error", "provider_not_configured", runId);
       if (conn !== null && conn.wire !== provider) return reject(401, "authentication_error", "token_channel_mismatch", runId);
       if (conn === null && provider === "gemini") return reject(403, "permission_error", "provider_not_configured", runId);
-      if (conn === null && provider === "openai" && (!o.openai || !openaiUpstream || keys.openai === "")) return reject(403, "permission_error", "provider_not_configured", runId);
-      if (conn === null && provider === "anthropic" && keys.anthropic === "") return reject(403, "permission_error", "provider_not_configured", runId);
+      if (conn === null && provider === "openai" && (!o.openai || !openaiUpstream)) return reject(403, "permission_error", "provider_not_configured", runId);
+      const paid = conn === null && provider !== "gemini" ? keyFor(provider, v.claims.o) : null;
+      if (paid !== null && "refuse" in paid) return reject(403, "permission_error", paid.refuse, runId);
       if (state.revoked.has(runId)) return reject(401, "authentication_error", "token_revoked", runId);
       const run = state.get(runId);
       run.budget = v.claims.b;
@@ -297,8 +328,8 @@ export function createProxyServer(o: ProxyServerOptions): { inference: http.Serv
         else if (conn.auth === "x-api-key") headers["x-api-key"] = conn.key;
         else if (conn.auth === "x-goog-api-key") headers["x-goog-api-key"] = conn.key;
         else if (conn.auth === "api-key") headers["api-key"] = conn.key; // D-470: Azure OpenAI
-      } else if (provider === "openai") headers.authorization = `Bearer ${keys.openai}`;
-      else headers["x-api-key"] = keys.anthropic;
+      } else if (provider === "openai") headers.authorization = `Bearer ${paid?.key ?? ""}`;
+      else headers["x-api-key"] = paid?.key ?? "";
       headers["content-length"] = body.length;
       const target = conn !== null ? joinPath(conn.url, fullPath) : new URL(fullPath, provider === "openai" ? (openaiUpstream as URL) : upstream);
       const mod = target.protocol === "https:" ? https : http;
@@ -532,6 +563,18 @@ export function createProxyServer(o: ProxyServerOptions): { inference: http.Serv
         req.resume();
         res.writeHead(401, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "unauthorized" }));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/admin/org-keys" && o.orgKeys) {
+        // D-914: {"org": "<uuid>", "keys": {"anthropic"?: "<key>", "openai"?: "<key>"}}; an empty keys object clears the org
+        const parsed = parseOrgKeys(await readBody(req));
+        if (parsed === null) {
+          res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "bad_keys" }));
+          return;
+        }
+        if (parsed.keys.anthropic === "" && parsed.keys.openai === "") orgKeys.delete(parsed.org);
+        else orgKeys.set(parsed.org, parsed.keys);
+        res.writeHead(204).end();
         return;
       }
       if (req.method === "POST" && url.pathname === "/admin/revoke") {

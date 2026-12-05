@@ -16,3 +16,4 @@ export { ConnectionStore } from "./connections-store.js";
 export type { SavedConnection } from "./connections-store.js";
 export { checkKey, classifyCheck } from "./key-check.js";
 export type { CheckTarget } from "./key-check.js";
+export { orgModeFromEnv } from "./org-mode.js";
