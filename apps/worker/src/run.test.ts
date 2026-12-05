@@ -735,6 +735,18 @@ describe("runTask with a harness profile (E8а, D-311)", () => {
     expect(h.denied).toEqual(["Bash"]);
     expect(h.enforced_by_harness.length).toBeGreaterThan(0);
   });
+  // real apps 5.12.2026: Claude Code reads only --append-system-prompt-file (the contract); the profile's instructions.md
+  // (where new tests go, D-772) was seeded but never read, and the writer put its test where the runner never looks
+  it("Claude gets the profile's instructions in its contract (it reads no instructions.md); without a profile nothing is added", async () => {
+    const { demoProfileLayers, sealProfile } = await import("@mandat/contract");
+    const profile = sealProfile({ version: 1, repo_id: "local", layers: demoProfileLayers(), sources: {}, approved_by: null, approved_at: null });
+    const { r } = await go({ docker: new FakeDocker({ head: () => shopCopy() }), i: { profile } });
+    const text = readFileSync(path.join(r.runDir ?? "", "agent-contract.txt"), "utf8");
+    expect(text).toContain("# Mandat task contract");
+    expect(text).toContain("# Project instructions (from the harness profile");
+    const { r: plain } = await go({ docker: new FakeDocker({ head: () => shopCopy() }) });
+    expect(readFileSync(path.join(plain.runDir ?? "", "agent-contract.txt"), "utf8")).not.toContain("# Project instructions");
+  });
   it("E8g: asks from the hooks that name an ask rule of the policy come back on the output (forged ones are dropped)", async () => {
     const { demoProfileLayers, sealProfile } = await import("@mandat/contract");
     const profile = sealProfile({ version: 1, repo_id: "local", layers: demoProfileLayers(), sources: {}, approved_by: null, approved_at: null });

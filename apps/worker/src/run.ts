@@ -403,10 +403,6 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
         if ((await dockerText(docker, ["volume", "create", "--label", `mandat.run=${runId}`, vol])).exitCode !== 0) infra("E_DOCKER", "volume create failed");
         const seed = await runSandbox(sctx, { role: "seed", volume: vol, network: "none", env: { phase: "none" }, cmd: ["tar", "-x", "-C", "/m/work"], stdin: packTree(baseDir), timeoutMs: 120_000 });
         if (seed.exitCode !== 0) infra("E_DOCKER", "seed failed");
-        const text = agentContractText;
-        await w.text("agent-contract.txt", text);
-        const c = await runSandbox(sctx, { role: "seed", user: "0:0", volume: vol, network: "none", env: { phase: "none" }, cmd: ["sh", "-c", "cat > /m/in/contract.txt && chmod 0444 /m/in/contract.txt"], stdin: PassThrough.from([text]) as unknown as NodeJS.ReadableStream, timeoutMs: 60_000 });
-        if (c.exitCode !== 0) infra("E_DOCKER", "contract seed failed");
         if (i.jobFiles && i.jobFiles.length > 0) await seedFiles(sctx, vol, JOB_IN, i.jobFiles.map((f) => ({ path: f.path, bytes: f.data.toString("utf8"), mode: "0444" })));
         // v5 E8а (D-311): the profile's control layer → /m/in/harness (root, read-only for the agent) before the agent
         if (i.profile) {
@@ -425,6 +421,14 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
             if (cp.exitCode !== 0) infra("E_DOCKER", "codex home seed failed");
           }
         }
+        // real apps 5.12.2026: Claude Code reads only its --append-system-prompt-file (this contract), never the seeded
+        // instructions.md (Codex and Gemini read theirs), so the profile's instructions — where new tests go (D-772), the
+        // project's commands — follow the contract for it
+        const claudeInstructions = harness?.target === "claude" ? harness.files.find((f) => f.path === "instructions.md")?.bytes ?? null : null;
+        const text = claudeInstructions ? `${agentContractText}\n${claudeInstructions.trimEnd()}\n` : agentContractText;
+        await w.text("agent-contract.txt", text);
+        const c = await runSandbox(sctx, { role: "seed", user: "0:0", volume: vol, network: "none", env: { phase: "none" }, cmd: ["sh", "-c", "cat > /m/in/contract.txt && chmod 0444 /m/in/contract.txt"], stdin: PassThrough.from([text]) as unknown as NodeJS.ReadableStream, timeoutMs: 60_000 });
+        if (c.exitCode !== 0) infra("E_DOCKER", "contract seed failed");
         try {
           installRoutes = allow.ok ? allow.routes : [];
           gate = await startGate(gctx("agent"), { phase: "install", routes: installRoutes });
