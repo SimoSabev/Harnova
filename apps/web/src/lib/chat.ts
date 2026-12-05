@@ -233,13 +233,14 @@ export function shouldBring(pending: string | null, job: { id: string; status: s
  * the provider said or one that is likely (the account hung while its window was spent), else what is known */
 export type StopKey = "chat.overloaded" | "chat.failed" | "chat.modelError" | "chat.notResponding" | "chat.budget" | "chat.expired" | "chat.limit" | "chat.limitLikely" | "chat.limitUnknown" | KnownCause;
 /** D-810 (audit 30.11.2026): the causes the worker writes (status codes and fixed words only, never a body), each in words */
-type KnownCause = "chat.modelSilent" | "chat.modelRefused" | "chat.modelAccess" | "chat.modelMissing" | "chat.modelThoughtOut" | "chat.cliStopped" | "chat.cliMemory" | "chat.docker" | "chat.proxyDown" | "chat.workerStopped";
+type KnownCause = "chat.modelSilent" | "chat.modelRefused" | "chat.modelAccess" | "chat.modelMissing" | "chat.modelThoughtOut" | "chat.modelLooped" | "chat.cliStopped" | "chat.cliMemory" | "chat.docker" | "chat.proxyDown" | "chat.workerStopped";
 const CAUSES: readonly [RegExp, KnownCause][] = [
   [/^model endpoint went silent$/, "chat.modelSilent"],
   [/^model endpoint answered (400|413|422)$/, "chat.modelRefused"],
   [/^model endpoint answered (401|403)$/, "chat.modelAccess"],
   [/^model endpoint answered 404$/, "chat.modelMissing"],
   [/^the model thought until its token limit$/, "chat.modelThoughtOut"],
+  [/^the model repeated itself in a loop$/, "chat.modelLooped"],
   [/^the subscription CLI ran out of memory$/, "chat.cliMemory"],
   [/^docker could not start the container$/, "chat.docker"],
   [/^(the subscription CLI (timed out|exited \d+)|the CLI reported an error\b|the CLI answered with no JSON)/, "chat.cliStopped"],

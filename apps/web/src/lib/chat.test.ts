@@ -253,6 +253,8 @@ describe("stopOf: every known cause has its own words (D-810)", () => {
     expect(stopOf("failed", "model endpoint answered 403")).toEqual({ key: "chat.modelAccess" });
     expect(stopOf("failed", "model endpoint answered 404")).toEqual({ key: "chat.modelMissing" });
     expect(stopOf("failed", "the model thought until its token limit")).toEqual({ key: "chat.modelThoughtOut" });
+    // real apps 5.12.2026: a model that only repeated one short piece is stopped early, in its own words
+    expect(stopOf("failed", "the model repeated itself in a loop")).toEqual({ key: "chat.modelLooped" });
   });
   it("the subscription's CLI in its container, Docker, the proxy and the worker", () => {
     expect(stopOf("failed", "the subscription CLI exited 1")).toEqual({ key: "chat.cliStopped" });

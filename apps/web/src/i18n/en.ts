@@ -1748,6 +1748,7 @@ export const en = {
   "chat.modelAccess": "The model refused Harnova's access: its key or connection is not valid any more. Check it in Settings → Models, then try again.",
   "chat.modelMissing": "The model's server does not have this model. Check its name in Settings → Models, or pick another model below.",
   "chat.modelThoughtOut": "The model thought until its token limit and wrote no answer. Try again, or pick a model that thinks less below.",
+  "chat.modelLooped": "The model got stuck repeating the same words, so Harnova stopped it. Try again; it usually answers on the next try.",
   "chat.cliStopped": "Claude Code stopped in its container before it answered. Try again; if it repeats, check that Docker Desktop runs, or pick another account below.",
   "chat.cliMemory": "Claude Code's container ran out of memory (another loaded model may be taking it). Close what you do not need and try again.",
   "chat.docker": "Docker could not start Claude Code's container. Check that Docker Desktop runs, then try again.",
