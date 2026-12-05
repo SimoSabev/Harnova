@@ -9356,3 +9356,57 @@ https://github.blog/engineering/platform-security/behind-githubs-new-authenticat
 **Проверка.** `add-remote-project.test.ts`: git сам потвърждава, че заглавката важи само за github.com (не за gitlab.com
 и не за github.com.evil.example); клониране с токен минава и огледалото няма следа от него. `keys.test.ts` (уеб):
 токенът стига до клонирането, не се връща; токен за друг хост или с друга форма → 400. `local-control.test.ts`.
+
+## D-919 — проучването и разговорите онлайн плащат с ключа на профила (5.12.2026)
+
+**Решение.** Като пусканията (D-914): преди проучване или отговор в разговор worker-ът дава ключовете на org-а на
+проксито (`pushOrgKeys` в `@mandat/channels`, общ за трите; `orgKeyPusher` в `apps/worker/src/online/keys.ts`), а
+mdt_ токенът носи org-а (`runToken(…, { org })`). `chatModelFor` получава `orgKeys` и `ChatRoute.org` (разговор,
+планиращ, съветник и вторият четец на оракула подават org-а си); клиентът дава ключовете при първото си повикване, а
+неуспешно даване се опитва пак при следващото. `hostResearchEnv` дава ключовете веднъж в началото и броя на моделите
+вижда от отговора (кои доставчици има org-ът), не от `/healthz` на проксито, който онлайн не държи свой ключ. CLI
+`worker` свързва и двете с `MANDAT_ORG_KEYS=1`; адресът на проксито за проучването и разговорите е вече
+`MANDAT_PROXY_ADMIN_HOST` (онлайн контейнерът `mandat-llm-proxy`), не само 127.0.0.1. Десктопът е без промяна.
+
+**Защо.** С изключена резерва на оператора проксито отказваше токените без org (403 `org_required`): онлайн
+проучването и разговорите не работеха, а с резервата щяха да плащат с ключа на оператора.
+
+**Граници.** Exa (търсене за проучването) още е с ключа на оператора от env на проксито; запазени връзки и локални
+модели не са онлайн (D-908).
+
+**Проверка.** `channels.test.ts` (pushOrgKeys: тялото, bearer-а, доставчиците; отказ → `E_PROXY_DOWN`);
+`org-keys-host.test.ts` (истинско прокси в режим по org без резерва и фалшив upstream: разговор на A плаща с ключа на
+A, на B с ключа на B; токен без org → отказ преди нещо да излезе; проучването брои ключовия канал на org-а и отговаря с
+неговия ключ). e2e `org-keys-e2e.test.ts`: ключът на профила запечатан в org-а му (същото `pgKeyStore`, което вика
+онлайн уебът) → задача → `runDaemonOnce` с истинския `runTask` (Docker е фалшив; агентът прави една LLM заявка с
+каквото контейнерът му е получил) → истинското прокси → фалшив Anthropic: upstream вижда само ключа на A, агентът —
+само mdt_ токен, проксито брои заявката към бюджета на пускането. Без истински ключ и без Docker.
+
+## D-920 — worker-ът влиза в базата като mandat_worker, не като суперпотребител (5.12.2026)
+
+**Решение.** Миграция `20261205000920_worker_role.sql`: `mandat_worker` — NOSUPERUSER, NOCREATEDB, NOCREATEROLE,
+NOREPLICATION, NOBYPASSRLS, NOINHERIT; член само на `service_role`, и `alter role mandat_worker set role =
+'service_role'`: всяка негова сесия започва като `service_role` (ролята на сървъра в Supabase: bypassrls за задачите на
+всички org-ове, частните функции, запечатаните ключове). Създава се NOLOGIN; `deploy/online/migrate.sh` ѝ дава LOGIN и
+парола от `MANDAT_WORKER_DB_PASSWORD` (`\getenv`, както D-915). `MANDAT_DB_URL` на worker-а в compose е с
+`mandat_worker`; паролата на `postgres` остава само в `postgres` и `migrate`. Ролева настройка се прилага при вход
+(https://www.postgresql.org/docs/17/sql-alterrole.html, 5.12.2026); проверено на живо в postgres:17.6 на пробата:
+`session_user = mandat_worker`, `current_user = service_role`; чете `public.tasks` и `private.api_keys`;
+`pg_read_file` и `set role postgres` → отказ.
+
+**Защо.** С `postgres` грешка или враждебен вход в worker-а можеше да чете файлове на сървъра, да сменя роли или да
+изтрие базата. Кодът на worker-а е писан за `service_role` (това правят и сървърните пътища на уеба).
+
+**Как е проверено, че стига.** Онлайн тестовете на worker-а бяха пуснати временно с всяка заявка като `service_role`
+(без seed-а на тестовете): 373 минаха; 5-те паднали са само тестове, които нарочно подправят данни (`alter table …
+disable trigger`, промяна на `private.hidden_tests`) или демо/локалния seed (`auth.identities`, `private.dev_totp`) —
+не код на worker-а онлайн. Промяната в помощника на тестовете не е оставена.
+
+**Граници.** Desktop-ът (`pnpm local`) влиза както досега. `service_role` е широка роля (всички org-ове) — по-тясна
+роля за worker-а би искала права по таблица; днес целта е без суперпотребител.
+
+**Проверка.** `supabase/tests/worker_role.test.sql` (15): не е суперпотребител, не наследява, членува само в
+`service_role`, сесията му започва като нея, не може да стане `postgres` или ролите за файлове на сървъра;
+`service_role` чете и пише всяка публична таблица, дневникът остава само за добавяне, чете ключовете и скритите тестове,
+вика `ledger_append` и `store_api_key`, не чете файлове на сървъра. `scripts/online-compose.test.ts`: адресът на
+worker-а е с `mandat_worker`; паролата на суперпотребителя е само в `postgres` и `migrate`.

@@ -126,6 +126,7 @@ openssl rand -hex 24      # MANDAT_PG_PASSWORD
 ```
 ```bash
 openssl rand -hex 24      # MANDAT_WEB_DB_PASSWORD (входът на уеба в базата, не суперпотребител; D-915)
+openssl rand -hex 24      # MANDAT_WORKER_DB_PASSWORD (входът на worker-а в базата, не суперпотребител; D-920)
 ```
 ```bash
 openssl rand -hex 32      # MANDAT_RUNNER_JWT_SECRET
@@ -149,6 +150,7 @@ install -m 600 /dev/null ~/harnova-online.env && nano ~/harnova-online.env
 | `MANDAT_KEK` | от `openssl rand -hex 32` |
 | `MANDAT_PG_PASSWORD` | от `openssl rand -hex 24` |
 | `MANDAT_WEB_DB_PASSWORD` | от `openssl rand -hex 24` (само hex — влиза в адреса на базата) |
+| `MANDAT_WORKER_DB_PASSWORD` | от `openssl rand -hex 24` (само hex; worker-ът влиза като `mandat_worker`, D-920) |
 | `MANDAT_RUNNER_JWT_SECRET` | от `openssl rand -hex 32` |
 | `MANDAT_SEARXNG_SECRET` | от `openssl rand -hex 24` |
 | `MANDAT_ROOTLESS_DOCKER_SOCK` | `/run/user/<uid на mandat>/docker.sock` |
@@ -212,7 +214,8 @@ docker compose -p harnova-online exec -T postgres pg_dump -U postgres mandat | g
 
 Само Postgres, миграциите и уеба, на `http://127.0.0.1:3100` (без TLS, без worker и прокси). Тайните са за пробата,
 във файл в scratch папка, не в хранилището: `BETTER_AUTH_SECRET`, `MANDAT_KEK`, `MANDAT_PG_PASSWORD` и
-`MANDAT_WEB_DB_PASSWORD` (без него `migrate` спира — уебът влиза като `mandat_web`, D-915):
+`MANDAT_WEB_DB_PASSWORD` и `MANDAT_WORKER_DB_PASSWORD` (без тях `migrate` спира — уебът и worker-ът влизат като
+`mandat_web` и `mandat_worker`, D-915, D-920):
 
 ```bash
 docker compose -p harnova-online-try --env-file <файл с тайните> -f deploy/docker-compose.online.yml -f deploy/docker-compose.online-try.yml up -d --build postgres migrate web
@@ -226,10 +229,11 @@ docker compose -p harnova-online-try -f deploy/docker-compose.online.yml -f depl
 
 ## Граници днес (подробно: docs/reports/web-online.md)
 
-- Всеки профил плаща със своя ключ (D-914): worker-ът дава ключовете на org-а на проксито за всяко пускане. Ресърчът
-  онлайн още не носи org-а и проксито го отказва (освен с `MANDAT_PROXY_OPERATOR_FALLBACK=1`).
-- Само публични хранилища; частни искат GitHub App на профила.
+- Всеки профил плаща със своя ключ (D-914, D-919): worker-ът дава ключовете на org-а на проксито преди всяко пускане,
+  проучване и разговор. Търсенето през Exa (ако е включено) още е с ключа на оператора.
+- Частни хранилища: клониране с GitHub токен на профила (D-918); PR и webhooks към частно хранилище искат GitHub App.
 - Онлайн няма: вход в CLI абонамент, терминал на хоста, локални папки, системни задачи, глас на живо — те са на
   десктопа. Настройките ги крият.
 - Ограничението на опитите за вход е в паметта на един `web` (един екземпляр); адресът е истинският само след стъпка 1.5.
-- Уебът влиза в базата като `mandat_web` (D-915); worker-ът още като `postgres`.
+- Уебът и worker-ът влизат в базата като `mandat_web` и `mandat_worker` (D-915, D-920); суперпотребителят `postgres` е
+  само в `postgres` и `migrate`.
