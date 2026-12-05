@@ -105,10 +105,10 @@ describe("хранилището на паметта (D-400)", () => {
     const [a, b] = await loadMemory(sql, { org: ORG, user: ME, statuses: ["active"] });
     if (!a || !b) throw new Error("no memory");
     await recordOutcome(sql, { org: ORG, task_id: "t_mem_1", attempt: 1, result: "VERIFIED" });
-    expect(await memoryExposures(sql, { org: ORG, user: ME, id: a.id })).toEqual([{ task_id: "t_mem_1", attempt: 1, conversation_id: null, slot: "core", cited: true, outcome: "VERIFIED", at: expect.any(String) }]);
+    expect(await memoryExposures(sql, { org: ORG, user: ME, id: a.id })).toEqual([{ task_id: "t_mem_1", attempt: 1, conversation_id: null, slot: "core", cited: true, outcome: "VERIFIED", helped: 2, harmed: false, at: expect.any(String) }]);
     expect(await memoryExposures(sql, { org: ORG, user: YOU, id: a.id })).toEqual([]);
     await recordExposures(sql, { org: ORG, ids: [b.id], slot: "session", session: "s1" });
-    expect(await loopStats(sql, { org: ORG, days: 30 })).toEqual({ shown: 3, tasks: 1, cited: 1, citedPct: 50 });
+    expect(await loopStats(sql, { org: ORG, days: 30 })).toMatchObject({ shown: 3, tasks: 1, cited: 1, citedPct: 50 });
   });
   it("консолидация: дубликатът се архивира към запазения, с история „merged“", async () => {
     const x = await addMemory(sql, { org: ORG, user: ME, note: { text: "Предпочитам малки комити", kind: "preference", scope: "user", basis: "user_said" }, source: "human", actor: `human:${ME}` });

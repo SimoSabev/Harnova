@@ -12,6 +12,10 @@ export function coreOrder(a: MemoryItem, b: MemoryItem): number {
   return Number(b.pinned) - Number(a.pinned) || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || b.uses - a.uses || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
 }
 
+/** ML3 (3.5): with measured utility the core is pinned → utility → the order above; unmeasured counts as 0.5 (the prior). */
+const byUtility = (u: ReadonlyMap<string, number>) => (a: MemoryItem, b: MemoryItem): number =>
+  Number(b.pinned) - Number(a.pinned) || (u.get(b.id) ?? 0.5) - (u.get(a.id) ?? 0.5) || coreOrder(a, b);
+
 /**
  * ML1: the short id an agent cites a memory by (`USED: m:<id>`): the last 8 hex of its uuid (the random part; the
  * first ones are the same for many test ids). Two memories with the same short id in one block → the citation is refused.
@@ -31,12 +35,12 @@ export interface Core {
   hash: Sha256;
 }
 
-function fit(items: MemoryItem[], budget: number): { kept: MemoryItem[]; dropped: MemoryItem[]; tokens: number; all: number } {
+function fit(items: MemoryItem[], budget: number, order: (a: MemoryItem, b: MemoryItem) => number): { kept: MemoryItem[]; dropped: MemoryItem[]; tokens: number; all: number } {
   const kept: MemoryItem[] = [];
   const dropped: MemoryItem[] = [];
   let tokens = 0;
   let all = 0;
-  for (const m of [...items].sort(coreOrder)) {
+  for (const m of [...items].sort(order)) {
     const t = estimateTokens(line(m));
     all += t;
     if (tokens + t <= budget) {
@@ -48,11 +52,12 @@ function fit(items: MemoryItem[], budget: number): { kept: MemoryItem[]; dropped
 }
 
 /** The core for a repo (null: no project part). Only active memories; session notes are never in the core. */
-export function renderCore(items: readonly MemoryItem[], repoId: string | null, budget: { user: number; project: number } = MEMORY_BUDGET): Core {
+export function renderCore(items: readonly MemoryItem[], repoId: string | null, budget: { user: number; project: number } = MEMORY_BUDGET, utility?: ReadonlyMap<string, number>): Core {
+  const order = utility ? byUtility(utility) : coreOrder;
   // ML2: episodes are the harness's own records, never in an agent's block
   const active = items.filter((m) => m.status === "active" && m.kind !== "episode");
-  const u = fit(active.filter((m) => m.scope === "user"), budget.user);
-  const p = fit(repoId === null ? [] : active.filter((m) => m.scope === "project" && m.repo_id === repoId), budget.project);
+  const u = fit(active.filter((m) => m.scope === "user"), budget.user, order);
+  const p = fit(repoId === null ? [] : active.filter((m) => m.scope === "project" && m.repo_id === repoId), budget.project, order);
   const pct = (all: number, b: number) => (b === 0 ? 0 : Math.round((all / b) * 100));
   return {
     user: u.kept, project: p.kept, dropped: [...u.dropped, ...p.dropped],

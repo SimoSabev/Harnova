@@ -29,6 +29,26 @@ describe("замразеното ядро (D-400)", () => {
     expect(c.dropped.length).toBeGreaterThan(0);
     expect(c.fill.user).toBeGreaterThan(100);
   });
+  it("AC-3.3: с мерена полза — закачени, после по полза, после по вид; бюджетът (500 + 800) не се надхвърля при никоя полза", () => {
+    const a = mem("факт с полза", { scope: "project", repo_id: REPO });
+    const b = mem("предпочитание без полза", { scope: "project", repo_id: REPO, kind: "preference" });
+    const c = mem("закачен капан", { scope: "project", repo_id: REPO, kind: "pitfall", pinned: true });
+    const d = mem("неизмерен факт", { scope: "project", repo_id: REPO });
+    const u = new Map([[a.id, 0.9], [b.id, 0.2]]);
+    expect(renderCore([a, b, c, d], REPO, undefined, u).project.map((x) => x.text)).toEqual(["закачен капан", "факт с полза", "неизмерен факт", "предпочитание без полза"]);
+    // the budget holds for every utility (a table of cases instead of a property test: fast-check is not a dependency)
+    const many = Array.from({ length: 60 }, (_, i) => mem(`Проектен спомен ${i} с достатъчно текст, за да заема място в ядрото`, { scope: i % 2 ? "project" : "user", repo_id: i % 2 ? REPO : null }));
+    for (const seed of [0, 1, 7, 42]) {
+      const util = new Map(many.map((m, i) => [m.id, ((i * 37 + seed * 11) % 100) / 100]));
+      const core = renderCore(many, REPO, undefined, util);
+      expect(core.tokens.user).toBeLessThanOrEqual(500);
+      expect(core.tokens.project).toBeLessThanOrEqual(800);
+      const kept = core.project.map((m) => util.get(m.id) ?? 0.5);
+      expect(kept).toEqual([...kept].sort((x, y) => y - x));
+      const worstKept = Math.min(...kept);
+      expect(core.dropped.filter((m) => m.scope === "project").every((m) => (util.get(m.id) ?? 0.5) <= worstKept)).toBe(true);
+    }
+  });
   it("хешът зависи от съдържанието, не от реда на входа", () => {
     const a = mem("едно"), b = mem("две");
     expect(renderCore([a, b], null).hash).toBe(renderCore([b, a], null).hash);

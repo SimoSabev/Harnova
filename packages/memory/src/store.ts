@@ -1,4 +1,4 @@
-import { MemoryItem } from "@mandat/contract";
+import { MemoryAblation, MemoryItem } from "@mandat/contract";
 import type { MemoryNote, MemoryPatch, MemoryProvenance, MemorySource, MemoryStatus } from "@mandat/contract";
 import type { RepoFacts } from "./temporal.js";
 import type { AttemptFacts, Candidate, LearnRefusal } from "./learn.js";
@@ -8,6 +8,8 @@ import { conflictsWith } from "./consolidate.js";
 import { initialStatus, scanMemory } from "./policy.js";
 import type { ScanReason } from "./policy.js";
 import { entitiesOf, normalizeKey } from "./text.js";
+import type { ExposureFact, Transition, Utility } from "./utility.js";
+import { effectOf, nextStatus, utilityOf } from "./utility.js";
 
 // D-400: the memory tables (supabase/migrations/*_memory.sql) as functions. The caller runs them as the server
 // (service_role) after its own permission check; every function still keeps to the org and to the person's own
@@ -206,9 +208,74 @@ export async function recordCitations(sql: MemorySql, o: { org: string; task_id:
   return { cited: fresh.length, refused };
 }
 
-/** How the attempt ended, on every memory that was in front of it (what ML3 measures helped / harmed by). */
-export async function recordOutcome(sql: MemorySql, o: { org: string; task_id: string; attempt: number; result: "VERIFIED" | "FAILED" | "UNKNOWN" }): Promise<void> {
-  await sql.query("update public.memory_exposures set outcome = $4 where org_id = $1::uuid and task_id = $2 and attempt = $3", [o.org, o.task_id, o.attempt, o.result]);
+/**
+ * How the attempt ended, on every memory that was in front of it, and what each exposure did (ML3, 3.6): helped when
+ * the task reached VERIFIED within the median attempts of its type, harmed when a cited memory names a path or script
+ * a failing check names. `median` and `failing` come from the caller (the worker knows the task and the verdict).
+ */
+export async function recordOutcome(sql: MemorySql, o: { org: string; task_id: string; attempt: number; result: "VERIFIED" | "FAILED" | "UNKNOWN"; median?: number | null; failing?: readonly string[] }): Promise<void> {
+  const rows = (await sql.query<{ id: string; slot: string; cited: boolean; text: string }>(
+    `select e.id::text as id, e.slot, e.cited, m.text from public.memory_exposures e join public.memory_items m on m.id = e.item_id
+      where e.org_id = $1::uuid and e.task_id = $2 and e.attempt = $3`, [o.org, o.task_id, o.attempt],
+  )).rows;
+  if (rows.length === 0) return;
+  const fx = rows.map((r) => effectOf(r, { slot: r.slot, cited: r.cited, result: o.result, attempt: o.attempt, median: o.median ?? null, failing: o.failing ?? [] }));
+  await sql.query(
+    `update public.memory_exposures e set outcome = $2, helped = x.helped, harmed = x.harmed
+       from unnest($3::bigint[], $4::real[], $5::boolean[]) as x(id, helped, harmed) where e.org_id = $1::uuid and e.id = x.id`,
+    [o.org, o.result, rows.map((r) => r.id), fx.map((f) => f.helped), fx.map((f) => f.harmed)],
+  );
+}
+
+/** The median attempt at which tasks of this type in this project reached VERIFIED (the last 50); null: none yet. */
+export async function medianAttempts(sql: MemorySql, o: { org: string; repo: string; type: string }): Promise<number | null> {
+  const xs = (await sql.query<{ attempt: number }>(
+    "select attempt from public.tasks where org_id = $1::uuid and repo_id = $2::uuid and type = $3 and last_result = 'VERIFIED' order by created_at desc limit 50", [o.org, o.repo, o.type],
+  )).rows.map((r) => Number(r.attempt)).sort((a, b) => a - b);
+  if (xs.length === 0) return null;
+  const m = Math.floor(xs.length / 2);
+  return xs.length % 2 ? (xs[m] as number) : ((xs[m - 1] as number) + (xs[m] as number)) / 2;
+}
+
+/** The measured utility of memories from their task exposures (interview and session exposures carry no outcome). */
+export async function utilityOfItems(sql: MemorySql, o: { org: string; ids: readonly string[]; now: Date }): Promise<Map<string, Utility>> {
+  const out = new Map<string, Utility>();
+  if (o.ids.length === 0) return out;
+  const rows = (await sql.query<{ item_id: string; at: string; helped: number; harmed: boolean; slot: string }>(
+    `select e.item_id::text as item_id, ${TS("e.created_at")} as at, e.helped, e.harmed, e.slot from public.memory_exposures e
+      where e.org_id = $1::uuid and e.item_id = any($2::uuid[]) and e.task_id is not null and e.outcome is not null`, [o.org, [...o.ids]],
+  )).rows;
+  const by = new Map<string, ExposureFact[]>();
+  for (const r of rows) by.set(r.item_id, [...(by.get(r.item_id) ?? []), { item_id: r.item_id, at: r.at, helped: Number(r.helped), harmed: r.harmed, held: r.slot === "held" }]);
+  for (const id of o.ids) out.set(id, utilityOf(by.get(id) ?? [], o.now));
+  return out;
+}
+
+export interface UtilityChange { id: string; text: string; source: MemorySource; from: MemoryStatus; to: MemoryStatus; why: Transition["why"]; utility: number }
+
+/**
+ * ML3 (3.7): the measured use moves memories — a helpful trial becomes active, a harmful active memory leaves the core as
+ * a trial, a harmful trial becomes invalid, unhelpful or unseen trials and long-unused harness memories are archived.
+ * A person's words are never archived or made invalid by this. Every move is a memory_events row by "worker".
+ */
+export async function applyUtility(sql: MemorySql, o: { org: string; user: string; repo: string; now: Date }): Promise<UtilityChange[]> {
+  const items = await loadMemory(sql, { org: o.org, user: o.user, repo: o.repo, statuses: ["active", "trial"] });
+  const util = await utilityOfItems(sql, { org: o.org, ids: items.map((m) => m.id), now: o.now });
+  const out: UtilityChange[] = [];
+  for (const m of items) {
+    const u = util.get(m.id);
+    const t = u ? nextStatus(m, u, o.now) : null;
+    if (!u || !t) continue;
+    const r = await sql.query(
+      `update public.memory_items set status = $3, invalid_at = case when $3 = 'invalid' then now() else invalid_at end, updated_at = now()
+        where org_id = $1::uuid and id = $2::uuid and status = $4 returning id`, [o.org, m.id, t.to, m.status],
+    );
+    if (r.rows.length === 0) continue;
+    const action = t.to === "active" ? "promoted" : t.to === "archived" ? "archived" : "demoted";
+    await event(sql, { org: o.org, id: m.id, action, actor: "worker", before: { status: m.status }, after: { status: t.to, why: t.why, utility: Math.round(u.utility * 1000) / 1000, helped: u.helped, harmed: u.harmed } });
+    out.push({ id: m.id, text: m.text, source: m.source, from: m.status, to: t.to, why: t.why, utility: u.utility });
+  }
+  return out;
 }
 
 /** A memory a person cited in their own session (memory_used): a use, and the session exposure becomes cited. */
@@ -225,29 +292,46 @@ export async function recordSessionCitations(sql: MemorySql, o: { org: string; s
   return { cited: once.length, refused: ids.length - shown.size };
 }
 
-export interface Exposure { task_id: string | null; attempt: number | null; conversation_id: string | null; slot: ExposureSlot; cited: boolean; outcome: "VERIFIED" | "FAILED" | "UNKNOWN" | null; at: string }
+export interface Exposure { task_id: string | null; attempt: number | null; conversation_id: string | null; slot: ExposureSlot; cited: boolean; outcome: "VERIFIED" | "FAILED" | "UNKNOWN" | null; helped: number; harmed: boolean; at: string }
 
 /** Where a memory was shown (newest first, at most 50): the detail in the menu (AC-1.6). */
 export async function memoryExposures(sql: MemorySql, o: { org: string; user: string; id: string }): Promise<Exposure[]> {
   if (!(await one(sql, o))) return [];
   const r = await sql.query<Exposure>(
-    `select e.task_id, e.attempt, e.conversation_id, e.slot, e.cited, e.outcome, ${TS("e.created_at")} as at
+    `select e.task_id, e.attempt, e.conversation_id, e.slot, e.cited, e.outcome, e.helped::float8 as helped, e.harmed, ${TS("e.created_at")} as at
        from public.memory_exposures e where e.org_id = $1::uuid and e.item_id = $2::uuid and e.slot <> 'session' order by e.id desc limit 50`, [o.org, o.id],
   );
   return r.rows;
 }
 
-export interface LoopStats { shown: number; tasks: number; cited: number; citedPct: number }
+export interface LoopStats {
+  shown: number; tasks: number; cited: number; citedPct: number;
+  /** ML3: of the task exposures with a verdict (held ones aside), the share that helped */
+  helpedPct: number;
+  /** ML3: the last 7 days — lessons learned (trials from the harness or a sandbox), promoted, demoted */
+  week: { learned: number; promoted: number; demoted: number };
+}
 
-/** The "Loop" strip: in the last days, how often memory was shown, in how many task attempts, how often cited. */
+/** The "Loop" strip: in the last days, how often memory was shown, in how many task attempts, how often cited and helped. */
 export async function loopStats(sql: MemorySql, o: { org: string; days: number }): Promise<LoopStats> {
-  const r = await sql.query<{ shown: number; tasks: number; cited: number; in_tasks: number }>(
+  const r = await sql.query<{ shown: number; tasks: number; cited: number; in_tasks: number; judged: number; helped: number }>(
     `select count(*)::int as shown, count(distinct (task_id, attempt)) filter (where task_id is not null)::int as tasks,
-            count(*) filter (where cited and task_id is not null)::int as cited, count(*) filter (where task_id is not null)::int as in_tasks
+            count(*) filter (where cited and task_id is not null)::int as cited, count(*) filter (where task_id is not null)::int as in_tasks,
+            count(*) filter (where task_id is not null and outcome is not null and slot <> 'held')::int as judged,
+            count(*) filter (where task_id is not null and slot <> 'held' and helped > 0)::int as helped
        from public.memory_exposures where org_id = $1::uuid and created_at > now() - make_interval(days => $2)`, [o.org, o.days],
   );
-  const x = r.rows[0] ?? { shown: 0, tasks: 0, cited: 0, in_tasks: 0 };
-  return { shown: x.shown, tasks: x.tasks, cited: x.cited, citedPct: x.in_tasks === 0 ? 0 : Math.round((x.cited / x.in_tasks) * 100) };
+  const w = (await sql.query<{ learned: number; promoted: number; demoted: number }>(
+    `select count(*) filter (where e.action = 'created' and m.source in ('harness', 'agent_sandbox') and m.kind <> 'episode')::int as learned,
+            count(*) filter (where e.action = 'promoted')::int as promoted, count(*) filter (where e.action = 'demoted')::int as demoted
+       from public.memory_events e join public.memory_items m on m.id = e.item_id
+      where e.org_id = $1::uuid and e.created_at > now() - interval '7 days'`, [o.org],
+  )).rows[0] ?? { learned: 0, promoted: 0, demoted: 0 };
+  const x = r.rows[0] ?? { shown: 0, tasks: 0, cited: 0, in_tasks: 0, judged: 0, helped: 0 };
+  return {
+    shown: x.shown, tasks: x.tasks, cited: x.cited, citedPct: x.in_tasks === 0 ? 0 : Math.round((x.cited / x.in_tasks) * 100),
+    helpedPct: x.judged === 0 ? 0 : Math.round((x.helped / x.judged) * 100), week: { learned: w.learned, promoted: w.promoted, demoted: w.demoted },
+  };
 }
 
 /** A memory got a use (cited by the agent of a task or a person's session; more used ranks higher). */
@@ -356,4 +440,18 @@ export async function writeEpisode(sql: MemorySql, o: { org: string; user: strin
     provenance: { task_id: o.facts.task_id, attempt: o.facts.attempt, verdict_hash: o.facts.verdict_hash },
   });
   return r.ok ? r.item : null;
+}
+
+/** ML3 (AC-3.6): a bench ablation report of memory, kept for the Memory screen (never deleted by Mandat). */
+export async function saveAblation(sql: MemorySql, o: { org: string; repo: string | null; report: MemoryAblation }): Promise<void> {
+  const r = MemoryAblation.parse(o.report);
+  await sql.query("insert into public.memory_ablations (org_id, repo_id, report, better) values ($1::uuid, $2::uuid, $3::jsonb, $4)", [o.org, o.repo, JSON.stringify(r), r.better]);
+}
+
+/** The newest ablation report of the org with its time; null: none run yet (a broken row reads as none). */
+export async function latestAblation(sql: MemorySql, o: { org: string }): Promise<(MemoryAblation & { at: string }) | null> {
+  const row = (await sql.query<{ report: unknown; at: string }>(`select report, ${TS("created_at")} as at from public.memory_ablations where org_id = $1::uuid order by id desc limit 1`, [o.org])).rows[0];
+  if (!row) return null;
+  const p = MemoryAblation.safeParse(typeof row.report === "string" ? JSON.parse(row.report) : row.report);
+  return p.success ? { ...p.data, at: row.at } : null;
 }

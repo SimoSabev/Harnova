@@ -67,11 +67,11 @@ export function namedInText(raw: string): { paths: string[]; scripts: string[] }
   return { paths, scripts };
 }
 
-/** Active project memories naming a path or a package script the repository does not have; the reasons, in text order. */
+/** Active (and, ML3, trial) project memories naming a path or a package script the repository does not have; the reasons. */
 export function staleAgainstRepo(items: readonly MemoryItem[], repo: RepoFacts): StaleMemory[] {
   const out: StaleMemory[] = [];
   for (const m of items) {
-    if (m.scope !== "project" || m.status !== "active") continue;
+    if (m.scope !== "project" || (m.status !== "active" && m.status !== "trial")) continue;
     const named = namedInText(m.text);
     const why = [
       ...named.paths.filter((p) => !repo.files.has(p)).map((p) => `path:${p}`),

@@ -32,8 +32,13 @@ export { memoryTokens, usageSummary } from "./metrics.js";
 export type { UsageSummary } from "./metrics.js";
 
 // Store (persistence)
-export { addMemory, applyConsolidation, deleteMemory, loadMemory, loopStats, markUsed, memoryExposures, memoryHistory, patchMemory, recordCitations, recordExposures, recordOutcome, recordSessionCitations, recordUsage, usageRows, learnLessons, writeEpisode } from "./store.js";
-export type { Actor, AddResult, Exposure, ExposureSlot, LearnOutcome, LoopStats, MemoryEvent, MemorySql, PatchResult } from "./store.js";
+export { addMemory, applyConsolidation, deleteMemory, loadMemory, loopStats, markUsed, memoryExposures, memoryHistory, patchMemory, recordCitations, recordExposures, recordOutcome, recordSessionCitations, recordUsage, usageRows, learnLessons, writeEpisode, applyUtility, medianAttempts, utilityOfItems, saveAblation, latestAblation } from "./store.js";
+export type { Actor, AddResult, Exposure, ExposureSlot, LearnOutcome, LoopStats, MemoryEvent, MemorySql, PatchResult, UtilityChange } from "./store.js";
+
+// ML3: utility and the moves it makes
+export { CITED, HALF_LIFE_DAYS, UNCITED, effectOf, nextStatus, utilityOf } from "./utility.js";
+export type { ExposureFact, Transition, Utility } from "./utility.js";
+export { compareAblation } from "./ablation.js";
 
 // Learning from the verdict (ML2)
 export { ATTEMPT_CAP, DAY_CAP, anchorOf, capped, episodeText, fromAgent, fromLabel, fromPair, fromVerdict, screenAgentNotes, trialShown } from "./learn.js";
