@@ -48,6 +48,12 @@ describe("the oracle contract (D-534)", () => {
     expect(t).not.toContain("rounds a discount that ends");
     expect(t.length).toBeLessThanOrEqual(CHAT_TEXT_MAX);
   });
+  it("the criteria's shapes, status codes and values are binding (real apps 5.12.2026: 3 oracles of 3 contradicted their spec: nested shapes, '400 or 404', null points the spec leaves out)", () => {
+    const t = oracleTaskText(spec);
+    expect(t).toContain("The criteria are exact: test the response shapes, status codes and values they name, as written");
+    expect(t).toContain("never accept an alternative the criterion does not allow");
+    expect(t.length).toBeLessThanOrEqual(CHAT_TEXT_MAX);
+  });
   it("a spec with no unchanged behavior asks for no U- tests (real apps 5.12.2026: the oracle wrote U-1 anyway → unknown_tag, not ready)", () => {
     const t = oracleTaskText({ ...spec, unchanged: [] });
     expect(t).not.toContain('it("U-1: ...")');
