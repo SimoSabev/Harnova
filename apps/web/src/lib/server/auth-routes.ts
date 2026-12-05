@@ -3,17 +3,17 @@ import { randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { authMode, supabaseServer } from "./auth";
 import { db } from "./db";
-import { CSRF_COOKIE, checkOrigin } from "./guard";
+import { CSRF_COOKIE, checkOrigin, secureRequest, seeOther } from "./guard";
 import { onlineSide } from "./online/wiring";
 import { signInOnline, signOutOnline, signUpOnline, githubOnline } from "./online/routes";
 import { SESSION_COOKIE, SESSION_TTL_S, devLogin, sessionSecret, signSession } from "./session";
 
 // POST /api/auth/login (form) and /api/auth/logout. Origin check; the CSRF cookie (double submit) is set on login.
 // D-909: in the online web the same forms go to Better Auth (online/routes.ts) and sign-up and GitHub are added.
-const back = (req: Request, path: string) => Response.redirect(new URL(path, req.url), 303);
+const back = (_req: Request, path: string) => seeOther(path);
 
 async function setCsrf(req: Request): Promise<void> {
-  const secure = new URL(req.url).protocol === "https:";
+  const secure = secureRequest(req);
   (await cookies()).set(CSRF_COOKIE, randomBytes(32).toString("base64url"), { httpOnly: false, sameSite: "strict", secure, path: "/", maxAge: SESSION_TTL_S });
 }
 
@@ -41,7 +41,7 @@ export async function login(req: Request): Promise<Response> {
   const password = String(form?.get("password") ?? "");
   const mode = authMode();
   const jar = await cookies();
-  const secure = new URL(req.url).protocol === "https:";
+  const secure = secureRequest(req);
   if (mode === "online") {
     const side = onlineSide();
     if (!side) return back(req, "/login?e=off");

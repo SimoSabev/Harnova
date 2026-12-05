@@ -75,3 +75,16 @@ export class RateLimiter {
     return true;
   }
 }
+
+/** D-912: a 303 with only the path in Location. Behind Caddy (or in a container) req.url names the server's own bind
+ *  address (http://0.0.0.0:3000); a relative Location keeps the browser on the address it used (RFC 9110 §10.2.2). */
+export function seeOther(path: string, from?: Response): Response {
+  const headers = new Headers({ location: path });
+  for (const c of from?.headers.getSetCookie() ?? []) headers.append("set-cookie", c);
+  return new Response(null, { status: 303, headers });
+}
+
+/** Cookies are Secure when the public address (MANDAT_WEB_ORIGIN) is https; without it, when the request itself is. */
+export function secureRequest(req: Request, configured: string | undefined = process.env.MANDAT_WEB_ORIGIN): boolean {
+  return (configured ?? req.url).startsWith("https:");
+}

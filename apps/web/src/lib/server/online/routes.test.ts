@@ -26,7 +26,7 @@ function setup(github = false) {
 const form = (path: string, fields: Record<string, string>) =>
   new Request(`${BASE}${path}`, { method: "POST", headers: { origin: BASE, "x-forwarded-for": `192.0.2.${++seq}` }, body: new URLSearchParams(fields) });
 const cookieOf = (r: Response) => r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
-const where = (r: Response) => new URL(r.headers.get("location") ?? "").pathname + new URL(r.headers.get("location") ?? "").search;
+const where = (r: Response) => { const u = new URL(r.headers.get("location") ?? "", BASE); return u.pathname + u.search; };
 
 describe("online sign-in forms (D-909)", () => {
   it("sign-up → 303 to / with the session; the profile is provisioned once", async () => {
@@ -66,5 +66,7 @@ describe("online sign-in forms (D-909)", () => {
     expect(where(await githubOnline(setup().auth, form("/api/auth/github", {})))).toBe("/login?e=off");
     const on = await githubOnline(setup(true).auth, form("/api/auth/github", {}));
     expect(on.headers.get("location")).toMatch(/^https:\/\/github\.com\/login\/oauth\/authorize/);
+    // docs/hosting.md: the GitHub OAuth app's callback is <BETTER_AUTH_URL>/api/online-auth/callback/github
+    expect(new URL(on.headers.get("location") ?? "").searchParams.get("redirect_uri")).toBe(`${BASE}/api/online-auth/callback/github`);
   });
 });

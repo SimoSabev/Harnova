@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { seeOther } from "../guard";
 import { MIN_PASSWORD, type OnlineAuth } from "./auth";
 
 // D-909: the sign-in page's plain HTML forms (they work without JavaScript) → Better Auth's server API. Every answer is
@@ -7,11 +8,7 @@ import { MIN_PASSWORD, type OnlineAuth } from "./auth";
 const SignIn = z.object({ email: z.string().trim().email().max(320), password: z.string().min(1).max(200) });
 const SignUp = z.object({ name: z.string().trim().min(1).max(100), email: z.string().trim().email().max(320), password: z.string().min(MIN_PASSWORD).max(200) });
 
-function redirect(req: Request, path: string, from?: Response): Response {
-  const headers = new Headers({ location: new URL(path, req.url).toString() });
-  for (const c of from?.headers.getSetCookie() ?? []) headers.append("set-cookie", c);
-  return new Response(null, { status: 303, headers });
-}
+const redirect = (_req: Request, path: string, from?: Response): Response => seeOther(path, from);
 
 const field = (f: FormData | null, k: string) => String(f?.get(k) ?? "");
 
