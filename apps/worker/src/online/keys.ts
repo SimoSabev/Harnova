@@ -39,3 +39,12 @@ export function pgKeyStore(db: SqlClient, org: string, kek: Buffer): KeyStore {
     },
   };
 }
+
+/** D-914: with MANDAT_ORG_KEYS=1 every online run pays with its org's own key; the reader unseals only when a run starts. */
+export function orgKeyReader(env: Record<string, string | undefined>, open: (org: string) => KeyStore): ((org: string) => () => Promise<{ anthropic: string | null; openai: string | null }>) | undefined {
+  if (env.MANDAT_ORG_KEYS !== "1") return undefined;
+  return (org) => async () => {
+    const s = open(org);
+    return { anthropic: await s.get("anthropic"), openai: await s.get("openai") };
+  };
+}

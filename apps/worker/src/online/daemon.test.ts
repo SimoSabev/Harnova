@@ -595,6 +595,19 @@ describe("daemon and MCP sidecars (E8e, D-354)", () => {
   });
 });
 
+describe("daemon and each profile's own key (D-914)", () => {
+  it("every run gets its task's org and a reader of that org's keys; without the reader nothing changes", async () => {
+    const s = await setup(0);
+    const asked: string[] = [];
+    s.deps.orgKeys = (org) => () => (asked.push(org), Promise.resolve({ anthropic: `key-of-${org}`, openai: null }));
+    await runDaemonOnce(s.deps);
+    const k = s.runs[0]?.orgKeys;
+    expect(k?.id).toBe(DEMO_ORG_ID);
+    expect(await k?.keys()).toEqual({ anthropic: `key-of-${DEMO_ORG_ID}`, openai: null });
+    expect(asked).toEqual([DEMO_ORG_ID]);
+  });
+});
+
 describe("daemon and file conflicts (E8f, AC-4.2)", () => {
   it("same_file wait: the later task touching a file another live task touches is stopped and re-queued behind it", async () => {
     const s = await setup(0);

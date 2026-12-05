@@ -23,7 +23,7 @@ import { seedFiles, seedHarness } from "./harness-seed.js";
 import { claudeAdapter, codexAdapter, fakeAdapter, geminiAdapter, subscriptionAdapter, fakeCodexAdapter, isFakeCodexScenario, isFakeScenario, subscriptionLimit } from "@mandat/agents";
 import type { AgentAdapter, FakeCodexScenario, FakeScenario } from "@mandat/agents";
 import { channelFor } from "@mandat/channels";
-import type { Channel, TaskUsage } from "@mandat/channels";
+import type { Channel, OrgKeys, TaskUsage } from "@mandat/channels";
 import { buildReasons, canaryCheck, decideVerdict, ev, na, nothingToCheck } from "@mandat/core";
 import { cleanClone, exportChangeset, packTree, readLockfile, recomputeTreeSha } from "@mandat/export";
 import type { ChangesetExport } from "@mandat/contract";
@@ -89,6 +89,8 @@ export interface RunTaskInput {
   jobFiles?: { path: string; data: Buffer }[];
   /** D-400: the memory block of the contract; its sha256 must be the contract's memory_hash */
   memoryBlock?: string | null;
+  /** D-914: the online profile's org — the run pays with that org's own key through the proxy's org mode */
+  orgKeys?: OrgKeys;
   /** test/CLI seams (not part of the 6.14 contract) */
   internals?: RunInternals;
 }
@@ -107,7 +109,7 @@ export interface RunInternals {
   gitVersion?: () => string | null;
   /** E9б: the advisor's model call (through llm-proxy; none configured → the advisor is skipped) */
   reviewCall?: ReviewCall;
-  healthz?: (port: number) => Promise<boolean>;
+  healthz?: (port: number, host?: string) => Promise<boolean>;
   channel?: Channel;
   usagePollMs?: number;
   /** D-760 tests: how often the agent's /m is measured (default 15 s) */
@@ -185,9 +187,9 @@ function gitVersion(): string | null {
   return r.status === 0 ? (/(\d+\.\d+\.\d+)/.exec(r.stdout)?.[1] ?? null) : null;
 }
 
-async function realHealthz(port: number): Promise<boolean> {
+async function realHealthz(port: number, host = "127.0.0.1"): Promise<boolean> {
   try {
-    return (await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(1500) })).status === 200;
+    return (await fetch(`http://${host}:${port}/healthz`, { signal: AbortSignal.timeout(1500) })).status === 200;
   } catch {
     return false;
   }
@@ -285,9 +287,9 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
     for (const t of [images.sandbox, images.gate]) {
       if ((await dockerText(docker, ["image", "inspect", t])).exitCode !== 0) return fail("E_IMAGES_MISSING", `${t} missing; пусни pnpm mandat images build${langTag === null ? "" : ` --lang ${lang}`}`);
     }
-    const proxyUp = await (x.healthz ?? realHealthz)(host.proxyAdminPort);
+    const proxyUp = await (x.healthz ?? realHealthz)(host.proxyAdminPort, host.proxyAdminHost);
     // D-295: a subscription profile run never touches the proxy
-    if (isKeyCli(i.agent) && contract.channel.kind !== "cli_profile" && !proxyUp) return fail("E_PROXY_DOWN", `llm-proxy is not answering on 127.0.0.1:${host.proxyAdminPort}`);
+    if (isKeyCli(i.agent) && contract.channel.kind !== "cli_profile" && !proxyUp) return fail("E_PROXY_DOWN", `llm-proxy is not answering on ${host.proxyAdminHost}:${host.proxyAdminPort}`);
     // ---- 5: mirror and base
     const mirrorPath = i.mirrorPath ?? path.join(i.home, "mirrors", `${i.mirror ?? "shop"}.git`);
     if (!existsSync(mirrorPath)) return fail("E_MIRROR_MISSING", "mirror missing; пусни pnpm mandat fixtures build");
@@ -511,7 +513,7 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
           return;
         }
         try {
-          channel = x.channel ?? channelFor(contract.channel, { proxyAdminUrl: `http://127.0.0.1:${host.proxyAdminPort}`, secretPath: path.join(i.home, "proxy", "secret"), provider: i.agent === "codex" || i.agent.startsWith("fake-codex:") ? "openai" : i.agent === "gemini" ? "gemini" : "anthropic" });
+          channel = x.channel ?? channelFor(contract.channel, { proxyAdminUrl: `http://${host.proxyAdminHost}:${host.proxyAdminPort}`, secretPath: path.join(i.home, "proxy", "secret"), provider: i.agent === "codex" || i.agent.startsWith("fake-codex:") ? "openai" : i.agent === "gemini" ? "gemini" : "anthropic", ...(i.orgKeys ? { org: i.orgKeys } : {}) });
           await g.setPolicy("agent", [...channel.gateRoutes(), ...mcpRoutes], channel.gateTunnels?.());
         } catch (e) {
           infra((e as { code?: ErrorCode }).code === "E_GATE_POLICY" ? "E_GATE_POLICY" : "E_CHANNEL_UNSUPPORTED", (e as Error).message);

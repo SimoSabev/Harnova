@@ -61,6 +61,8 @@ export interface DaemonDeps extends GhDeps {
   steer?: boolean;
   /** E8e (D-354): the secret values of an MCP server (api_keys provider mcp:<name>, a JSON object NAME → value) */
   mcpSecrets?: (org: string, name: string) => Promise<Record<string, string>>;
+  /** D-914: the online server — each run pays with its org's own key (the proxy's org mode); null/absent = the operator's key */
+  orgKeys?: (org: string) => () => Promise<{ anthropic: string | null; openai: string | null }>;
 }
 
 interface TaskRow {
@@ -445,6 +447,7 @@ export async function processTask(d: DaemonDeps, taskId: string): Promise<{ stat
         ...(Object.keys(catalogSkills).length > 0 ? { catalogSkills } : {}),
         ...(Object.keys(mcpBudgets).length > 0 ? { mcpBudgets } : {}),
         ...(mem ? { memoryBlock: mem.text } : {}),
+        ...(d.orgKeys ? { orgKeys: { id: t.org_id, keys: d.orgKeys(t.org_id) } } : {}),
       });
     } finally {
       if (steerable) await d.db.query("update public.tasks set steerable = false where id = $1", [t.id]).catch(() => undefined);
