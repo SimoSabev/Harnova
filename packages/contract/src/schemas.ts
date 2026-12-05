@@ -295,6 +295,7 @@ export const LedgerKind = z.enum([
   "project_approved", // D-557
   "runner_change", // D-702 (E10 hosted: a runner registered or revoked)
   "audit_export", // D-704
+  "memory_learned", // ML2: a lesson the harness learned from a verdict (a trial), with its provenance hash
 ]);
 export type LedgerKind = z.infer<typeof LedgerKind>;
 export const LedgerEntry = z

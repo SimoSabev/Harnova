@@ -14,13 +14,17 @@ export const MemoryScope = z.enum(["user", "project", "session"]);
 export type MemoryScope = z.infer<typeof MemoryScope>;
 export const MemoryKind = z.enum(["preference", "convention", "command", "pitfall", "fact", "note", "episode"]);
 export type MemoryKind = z.infer<typeof MemoryKind>;
-/** who wrote it: the person (menu, "запомни:" in a task), an agent in a session, an agent in the sandbox, consolidation */
-export const MemorySource = z.enum(["human", "chat", "agent_session", "agent_sandbox", "consolidation"]);
+/**
+ * who wrote it: the person (menu, "запомни:" in a task), an agent in a session, an agent in the sandbox, consolidation,
+ * the harness itself (ML2: templates from its verdict, fail→pass pairs, episodes — only fields it produced)
+ */
+export const MemorySource = z.enum(["human", "chat", "agent_session", "agent_sandbox", "consolidation", "harness"]);
 export type MemorySource = z.infer<typeof MemorySource>;
 /** an agent's ground: the person said it, or it read it in files, the web, an MCP or a tool's output */
 export const MemoryBasis = z.enum(["user_said", "observed"]);
 export type MemoryBasis = z.infer<typeof MemoryBasis>;
-export const MemoryStatus = z.enum(["active", "pending", "rejected", "invalid", "archived"]);
+/** ML2: trial ("проба") — a lesson the harness or a sandbox agent proposed; shown as unconfirmed until it proves useful */
+export const MemoryStatus = z.enum(["active", "pending", "trial", "rejected", "invalid", "archived"]);
 export type MemoryStatus = z.infer<typeof MemoryStatus>;
 
 export const MemoryText = z.string().trim().min(3).max(MEMORY_TEXT_MAX);
@@ -28,8 +32,23 @@ const Uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-
 const Instant = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/);
 const Entity = z.string().min(1).max(80);
 
+/** ML2: where a learned lesson came from (А verdict template, Б fail→pass pair, В the agent's line, Г a person's label) */
+export const LearnedFrom = z.enum(["verdict", "pair", "agent", "human"]);
+export type LearnedFrom = z.infer<typeof LearnedFrom>;
+
 export const MemoryProvenance = z
-  .object({ task_id: TaskId.optional(), session: z.string().max(80).optional(), note: z.string().max(200).optional() })
+  .object({
+    task_id: TaskId.optional(),
+    session: z.string().max(80).optional(),
+    note: z.string().max(200).optional(),
+    // ML2: a learned lesson always carries the attempt, the verdict's hash, its source and the evidence it stands on
+    attempt: z.number().int().min(1).optional(),
+    verdict_hash: z.string().regex(/^sha256:[0-9a-f]{64}$/).optional(),
+    learned_from: LearnedFrom.optional(),
+    evidence: z.array(z.string().max(120)).max(3).optional(),
+    /** the commit it was checked against and the blob (12 hex) of each file it names */
+    anchor: z.object({ commit: z.string().regex(/^[0-9a-f]{40}$/), files: z.record(z.string().max(160), z.string().regex(/^[0-9a-f]{12}$/)) }).strict().optional(),
+  })
   .strict();
 export type MemoryProvenance = z.infer<typeof MemoryProvenance>;
 
@@ -74,7 +93,7 @@ export type MemorySearch = z.infer<typeof MemorySearch>;
 
 export const MemoryPatch = z.discriminatedUnion("action", [
   z.object({ action: z.literal("edit"), text: MemoryText.optional(), kind: MemoryKind.optional() }).strict().refine((p) => p.text !== undefined || p.kind !== undefined, "nothing to edit"),
-  z.object({ action: z.literal("approve") }).strict(),
+  z.object({ action: z.literal("approve") }).strict(), // pending or trial → active (a person's word)
   z.object({ action: z.literal("reject") }).strict(),
   z.object({ action: z.literal("archive") }).strict(),
   z.object({ action: z.literal("restore") }).strict(),
