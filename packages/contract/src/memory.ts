@@ -100,3 +100,30 @@ export const MemoryPatch = z.discriminatedUnion("action", [
   z.object({ action: z.literal("pin"), pinned: z.boolean() }).strict(),
 ]);
 export type MemoryPatch = z.infer<typeof MemoryPatch>;
+
+/**
+ * ML3 (docs/prd/memory-loop.md 3.6, AC-3.6): the bench ablation of memory. The same pair of tasks with a repeated trap
+ * runs with the project's memory and without it; each arm is measured on the second task of the pair.
+ */
+export const AblationArm = z
+  .object({
+    rounds: z.number().int().min(0).max(20),
+    usd: z.number().min(0).max(1000),
+    verified: z.boolean(),
+    false_verified: z.boolean(),
+    ms: z.number().int().min(0),
+  })
+  .strict();
+export type AblationArm = z.infer<typeof AblationArm>;
+
+export const MemoryAblation = z
+  .object({
+    scenario: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),
+    with: AblationArm,
+    without: AblationArm,
+    /** fewer rounds, not more $ (strictly fewer when $ was spent), VERIFIED not lower, no false VERIFIED with memory */
+    better: z.boolean(),
+    why: z.array(z.string().max(120)).max(8),
+  })
+  .strict();
+export type MemoryAblation = z.infer<typeof MemoryAblation>;
