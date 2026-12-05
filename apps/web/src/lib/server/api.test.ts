@@ -57,6 +57,10 @@ describe("API (т. 8.1)", () => {
     expect((await postRetry(post("/api/tasks/t_seed_css/retry", {}), deps, "t_seed_css")).status).toBe(409);
     const v = (await db.query<{ id: string }>("select id::text as id from public.verdicts where task_id = 't_seed_failed'")).rows[0]?.id as string;
     expect((await postFailureLabel(post(`/api/verdicts/${v}/failure-label`, { layer: "agent", label: "изтрит тест" }), deps, v)).status).toBe(200);
+    // ML2 (Г): a person's label on a failure becomes a trial lesson of the project, with the verdict's provenance
+    const learned = (await db.query<{ text: string; status: string; source: string; provenance: { learned_from?: string; task_id?: string } }>("select text, status, source, provenance from public.memory_items where provenance->>'learned_from' = 'human'")).rows;
+    expect(learned).toEqual([expect.objectContaining({ status: "trial", source: "harness", provenance: expect.objectContaining({ learned_from: "human", task_id: "t_seed_failed" }) })]);
+    expect(learned[0]?.text).toContain("as agent: изтрит тест");
     expect(sent).toContain("task:t_seed_docs");
     expect(sent.some((t) => t.endsWith(":board"))).toBe(true);
     who = U.viewer;

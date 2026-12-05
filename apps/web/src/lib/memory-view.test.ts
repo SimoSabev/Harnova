@@ -13,6 +13,8 @@ const items = [
   m("Количката е в src/cart.ts", { status: "pending", scope: "project", repo_id: "22222222-2222-4222-8222-222222222222" }),
   m("Ползвам npm", { status: "invalid" }),
   m("Старо", { status: "archived" }),
+  m("Урок от проверката", { status: "trial", scope: "project", source: "harness", repo_id: "22222222-2222-4222-8222-222222222222" }),
+  m("Episode: bugfix task t_1, attempt 1: FAILED; $0.10.", { kind: "episode", scope: "project", source: "harness", repo_id: "22222222-2222-4222-8222-222222222222" }),
 ];
 
 describe("изгледът на паметта", () => {
@@ -20,13 +22,16 @@ describe("изгледът на паметта", () => {
     expect(parseMemoryQuery({})).toEqual({ view: "list", filter: "all", q: "", id: null });
     expect(parseMemoryQuery({ view: "graph", f: "pending", q: "  vitest ", id: items[1]?.id })).toEqual({ view: "graph", filter: "pending", q: "vitest", id: items[1]?.id });
     expect(parseMemoryQuery({ view: "x", f: "nope", id: "../etc" })).toEqual({ view: "list", filter: "all", q: "", id: null });
-    expect(MEMORY_FILTERS).toEqual(["all", "mine", "project", "pending", "archive"]);
+    expect(MEMORY_FILTERS).toEqual(["all", "mine", "project", "trial", "pending", "episode", "archive"]);
   });
   it("филтри: за теб, проекти, чака, архив (заменените са там)", () => {
     const t = (f: (typeof MEMORY_FILTERS)[number]) => visibleMemories(items, { view: "list", filter: f, q: "", id: null }).map((x) => x.text);
-    expect(t("all")).toEqual(["Отговаряй на български", "Тестовете са с vitest", "Количката е в src/cart.ts"]);
+    expect(t("all")).toEqual(["Отговаряй на български", "Тестовете са с vitest", "Количката е в src/cart.ts", "Урок от проверката"]);
     expect(t("mine")).toEqual(["Отговаряй на български"]);
-    expect(t("project")).toEqual(["Тестовете са с vitest", "Количката е в src/cart.ts"]);
+    expect(t("project")).toEqual(["Тестовете са с vitest", "Количката е в src/cart.ts", "Урок от проверката"]);
+    // ML2: trials have their own filter; episodes only under theirs
+    expect(t("trial")).toEqual(["Урок от проверката"]);
+    expect(t("episode")).toEqual(["Episode: bugfix task t_1, attempt 1: FAILED; $0.10."]);
     expect(t("pending")).toEqual(["Количката е в src/cart.ts"]);
     expect(t("archive")).toEqual(["Ползвам npm", "Старо"]);
   });

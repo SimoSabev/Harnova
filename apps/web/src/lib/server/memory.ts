@@ -1,7 +1,7 @@
 import { MemoryNote, MemoryPatch } from "@mandat/contract";
 import type { MemoryItem } from "@mandat/contract";
-import { addMemory, applyConsolidation, consolidationPlan, deleteMemory, loadMemory, memoryAsOf, memoryHistory, memoryTokens, patchMemory, renderCore, staleAgainstRepo, usageRows, usageSummary } from "@mandat/memory";
-import type { MemoryEvent, TimedEvent, UsageSummary } from "@mandat/memory";
+import { addMemory, applyConsolidation, consolidationPlan, deleteMemory, loadMemory, loopStats, memoryAsOf, memoryExposures, memoryHistory, memoryTokens, patchMemory, renderCore, staleAgainstRepo, usageRows, usageSummary } from "@mandat/memory";
+import type { Exposure, LoopStats, MemoryEvent, TimedEvent, UsageSummary } from "@mandat/memory";
 import { repoFacts } from "@mandat/worker";
 import { UUID, asService, asUser } from "./sql";
 import type { Db } from "./sql";
@@ -23,6 +23,8 @@ export interface MemoryOverview {
   /** the core of the person (user part) and what all active memory would take */
   tokens: { core: number; all: number; fill: number };
   usage: UsageSummary;
+  /** ML1: the "Loop" strip — the last 30 days of memory shown to tasks and cited by their agents */
+  loop: LoopStats;
 }
 
 export async function memoryOverview(db: Db, uid: string, org: string): Promise<MemoryOverview> {
@@ -34,6 +36,7 @@ export async function memoryOverview(db: Db, uid: string, org: string): Promise<
       items, repos, pending: items.filter((m) => m.status === "pending").length,
       tokens: { core: t.core, all: t.all, fill: renderCore(items, null).fill.user },
       usage: usageSummary(await usageRows(sql, org), t.all),
+      loop: await loopStats(sql, { org, days: 30 }),
     };
   });
 }
@@ -41,6 +44,12 @@ export async function memoryOverview(db: Db, uid: string, org: string): Promise<
 export async function memoryHistoryWeb(db: Db, uid: string, org: string, id: string): Promise<MemoryEvent[]> {
   if (!UUID.test(id)) return [];
   return asUser(db, uid, (sql) => memoryHistory(sql, { org, user: uid, id }));
+}
+
+/** ML1 (AC-1.6): the task attempts and interviews a memory was in front of, with their result. */
+export async function memoryExposuresWeb(db: Db, uid: string, org: string, id: string): Promise<Exposure[]> {
+  if (!UUID.test(id)) return [];
+  return asUser(db, uid, (sql) => memoryExposures(sql, { org, user: uid, id }));
 }
 
 /** Round 2: the memory the person sees, as it was at the end of a day (YYYY-MM-DD), replayed from its history. */

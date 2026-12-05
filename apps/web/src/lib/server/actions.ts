@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { ACCOUNT_AGENT, AGENT_IDS, CONNECTION_AGENT } from "../agents";
 import { z } from "zod";
 import { ModelId, TaskType, jcs, sha256Tag } from "@mandat/contract";
+import { fromLabel, learnLessons } from "@mandat/memory";
 import { asService, asUser } from "./sql";
 import type { Db, Sql } from "./sql";
 
@@ -127,6 +128,22 @@ export async function retryTask(db: Db, o: { uid: string; taskId: string }): Pro
   return { status: 200, body: { state: "CREATED", attempt: t.attempt + 1 }, broadcast: { org: t.org_id, task: o.taskId } };
 }
 
+/** No person on the task (a night or system task): no user-scope memory matches this id. */
+const NOBODY = "00000000-0000-4000-8000-000000000000";
+
+async function learnFromLabel(db: Db, o: { verdictId: string; layer: string; label: string }): Promise<void> {
+  await asService(db, async (sql) => {
+    const v = (await sql.query<{ org_id: string; task_id: string; attempt: number; verdict_hash: string; base_sha: string; type: string; repo_id: string; created_by: string | null; signature: string | null }>(
+      `select v.org_id::text as org_id, v.task_id, v.attempt, v.verdict_hash, v.base_sha, t.type, t.repo_id::text as repo_id, t.created_by::text as created_by,
+              (select e.signature from public.evidence e where e.verdict_id = v.id and e.signature is not null and e.status = 'fail' order by e.id limit 1) as signature
+         from public.verdicts v join public.tasks t on t.id = v.task_id where v.id = $1::uuid`, [o.verdictId],
+    )).rows[0];
+    if (!v || !/^sha256:[0-9a-f]{64}$/.test(v.verdict_hash)) return;
+    const facts = { task_id: v.task_id, attempt: v.attempt, task_type: v.type, result: "FAILED" as const, evidence: [], verdict_hash: v.verdict_hash, usd: 0 };
+    await learnLessons(sql, { org: v.org_id, user: v.created_by ?? NOBODY, repo: v.repo_id, facts, base: v.base_sha, repoFacts: null, createdBy: v.created_by, candidates: [fromLabel({ task_type: v.type, layer: o.layer, label: o.label, signature: v.signature })] });
+  });
+}
+
 export async function labelFailure(db: Db, o: { uid: string; verdictId: string; body: z.infer<typeof FailureLabelBody> }): Promise<Result> {
   const v = (await asService(db, (sql) => sql.query<{ org_id: string; task_id: string; result: string }>("select org_id::text as org_id, task_id, result from public.verdicts where id = $1::uuid", [o.verdictId]))).rows[0];
   if (!v) return err(404, "unknown_verdict");
@@ -136,6 +153,8 @@ export async function labelFailure(db: Db, o: { uid: string; verdictId: string; 
     await sql.query("insert into public.failure_labels (org_id, verdict_id, layer, label, by_user) values ($1::uuid, $2::uuid, $3, $4, $5::uuid)", [v.org_id, o.verdictId, o.body.layer, o.body.label, o.uid]);
     await ledger(sql, v.org_id, "failure_label", v.task_id, { layer: o.body.layer, verdict_id: o.verdictId });
   });
+  // ML2 (source 4, a person's label): the label becomes a trial lesson of the project (the person's words in the harness's sentence); never a stop
+  await learnFromLabel(db, { verdictId: o.verdictId, layer: o.body.layer, label: o.body.label }).catch(() => undefined);
   return { status: 200, body: { layer: o.body.layer }, broadcast: { org: v.org_id, task: v.task_id } };
 }
 

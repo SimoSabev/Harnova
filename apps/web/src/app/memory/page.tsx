@@ -16,7 +16,7 @@ import type { MemoryQuery } from "../../lib/memory-view";
 import { ago } from "../../lib/status";
 import type { Tone } from "../../lib/status";
 import { db } from "../../lib/server/db";
-import { memoryAsOfWeb, memoryHistoryWeb, memoryOverview, staleMemoriesWeb } from "../../lib/server/memory";
+import { memoryAsOfWeb, memoryExposuresWeb, memoryHistoryWeb, memoryOverview, staleMemoriesWeb } from "../../lib/server/memory";
 import { canAct, pageCtx } from "../../lib/server/page";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +24,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: pageName((await getT())("mem.title")) };
 }
 
-const TONE: Record<MemoryItem["status"], Tone> = { active: "green", pending: "amber", rejected: "gray", invalid: "gray", archived: "gray" };
+const TONE: Record<MemoryItem["status"], Tone> = { active: "green", pending: "amber", trial: "blue", rejected: "gray", invalid: "gray", archived: "gray" };
 const chip = "rounded-full px-3 py-1 text-sm text-mute hover:bg-raised hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent-text";
 
 function Row({ m, q, t, repos, now, stale }: { m: MemoryItem; q: MemoryQuery; t: T; repos: Record<string, string>; now: Date; stale: boolean }) {
@@ -57,7 +57,7 @@ export default async function MemoryPage({ searchParams }: { searchParams: Promi
   const [past, stale] = await Promise.all([q.at ? memoryAsOfWeb(db(), c.uid, c.org, q.at) : null, q.at ? ({} as Record<string, string[]>) : staleMemoriesWeb(db(), c.uid, c.org)]);
   const shown = visibleMemories(past ?? o.items, q);
   const sel = q.id ? o.items.find((m) => m.id === q.id) ?? null : null;
-  const history = sel ? await memoryHistoryWeb(db(), c.uid, c.org, sel.id) : [];
+  const [history, shownIn] = sel ? await Promise.all([memoryHistoryWeb(db(), c.uid, c.org, sel.id), memoryExposuresWeb(db(), c.uid, c.org, sel.id)]) : [[], []];
   const now = new Date();
   const repoList = Object.entries(o.repos).map(([id, name]) => ({ id, name }));
   const canEdit = (m: MemoryItem) => m.scope === "user" || canAct(c.role);
@@ -77,6 +77,11 @@ export default async function MemoryPage({ searchParams }: { searchParams: Promi
         <li>{o.usage.runs > 0 ? t("mem.stat.perTask", { avg: o.usage.avg, saved: o.usage.saved_pct }) : t("mem.stat.noTasks")}</li>
         {o.pending > 0 && <li className="text-warn">{t("mem.stat.pending", { n: o.pending })}</li>}
       </ul>
+      {/* ML1: the loop — how often memory was in front of a task and how often its agent said it helped */}
+      <p data-stage="memory-loop" className="-mt-2 pb-4 text-xs text-mute">
+        <span className="font-medium text-ink">{t("mem.loop.title")}</span>{" "}
+        {o.loop.tasks > 0 ? t("mem.loop.stats", { shown: o.loop.shown, tasks: o.loop.tasks, cited: o.loop.cited, pct: o.loop.citedPct }) : t("mem.loop.none")}
+      </p>
       <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div data-stage="memory" className="flex min-h-0 flex-col gap-3">
           <div className="flex flex-wrap items-center gap-3">
@@ -144,7 +149,12 @@ export default async function MemoryPage({ searchParams }: { searchParams: Promi
                 <p className="text-xs text-mute">
                   {t(`mem.status.${sel.status}`)} · {t(`mem.kind.${sel.kind}`)} · {t(`mem.source.${sel.source}`)}{sel.basis && ` (${t(`mem.basis.${sel.basis}`)})`}
                 </p>
+                {sel.status === "trial" && <p className="rounded-lg bg-accent-soft px-3 py-2 text-xs text-accent-text">{t("mem.trial.badge")}</p>}
                 {sel.provenance.task_id && <p className="text-xs"><Link className="underline" href={`/?task=${sel.provenance.task_id}`}>{t("mem.detail.task", { task: sel.provenance.task_id })}</Link></p>}
+                {sel.provenance.learned_from && <p className="text-xs text-mute">{t(`mem.learned.${sel.provenance.learned_from}`)}{sel.provenance.evidence?.[0] && <> · <span className="font-mono">{sel.provenance.evidence[0]}</span></>}</p>}
+                {sel.provenance.anchor && Object.keys(sel.provenance.anchor.files).length > 0 && (
+                  <p className="text-xs text-mute">{t("mem.detail.anchor", { commit: sel.provenance.anchor.commit.slice(0, 7) })}: <span className="font-mono">{Object.keys(sel.provenance.anchor.files).join(", ")}</span></p>
+                )}
                 {sel.entities.length > 0 && <p className="text-xs text-mute">{t("mem.detail.about")}: <span className="font-mono">{sel.entities.join(", ")}</span></p>}
                 <p className="text-xs text-mute">{t("mem.detail.used", { n: sel.uses })}</p>
                 {stale[sel.id] && (
@@ -157,6 +167,24 @@ export default async function MemoryPage({ searchParams }: { searchParams: Promi
                 )}
                 {replacedBy && <p className="text-xs"><Link className="underline" href={memoryHref(q, { id: replacedBy.id })}>{t("mem.detail.replaced")}: {replacedBy.text}</Link></p>}
                 {canEdit(sel) ? <MemoryEditor key={sel.id} item={sel} canEdit after={memoryHref(q, { id: null })} /> : <p className="text-sm">{sel.text}</p>}
+                <div>
+                  <h3 className={label}>{t("mem.detail.shown")}</h3>
+                  {shownIn.length === 0 ? (
+                    <p className="mt-2 text-xs text-mute">{t("mem.detail.shownNone")}</p>
+                  ) : (
+                    <ol className="mt-2 space-y-1 text-xs text-mute">
+                      {shownIn.map((e, i) => (
+                        <li key={i}>
+                          {ago(e.at, now, t.lang)} ·{" "}
+                          {e.task_id ? <Link className="underline" href={`/?task=${e.task_id}`}>{t("mem.ex.task", { task: e.task_id, n: e.attempt ?? 1 })}</Link> : t("mem.ex.interview")}
+                          {" · "}{t(`mem.ex.slot.${e.slot === "session" ? "interview" : e.slot}`)}
+                          {e.task_id && <> · {t(`mem.ex.outcome.${e.outcome ?? "running"}`)}</>}
+                          {e.cited && <span className="text-accent-text"> · {t("mem.ex.cited")}</span>}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
                 {history.length > 0 && (
                   <div>
                     <h3 className={label}>{t("mem.detail.history")}</h3>

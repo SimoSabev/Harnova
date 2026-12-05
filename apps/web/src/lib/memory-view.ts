@@ -3,7 +3,8 @@ import { searchMemory } from "@mandat/memory";
 
 // D-400: what the memory page shows — from the address (view, filter, search, the open memory), pure.
 
-export const MEMORY_FILTERS = ["all", "mine", "project", "pending", "archive"] as const;
+/** ML2: trial (lessons that are still being tried) and episode (the harness's own records of attempts) */
+export const MEMORY_FILTERS = ["all", "mine", "project", "trial", "pending", "episode", "archive"] as const;
 export type MemoryFilter = (typeof MEMORY_FILTERS)[number];
 /** `at`: round 2 — a day (YYYY-MM-DD) the memory is shown as of; absent = today */
 /** D-599: list, the 2D map (graph), 3D threads, a timeline per kind, clusters per kind */
@@ -30,11 +31,14 @@ export function parseMemoryQuery(sp: Record<string, string | string[] | undefine
   };
 }
 
+const live = (m: MemoryItem) => m.kind !== "episode" && (m.status === "active" || m.status === "pending" || m.status === "trial");
 const FILTER: Record<MemoryFilter, (m: MemoryItem) => boolean> = {
-  all: (m) => m.status === "active" || m.status === "pending",
-  mine: (m) => m.scope === "user" && (m.status === "active" || m.status === "pending"),
-  project: (m) => m.scope === "project" && (m.status === "active" || m.status === "pending"),
+  all: live,
+  mine: (m) => m.scope === "user" && live(m),
+  project: (m) => m.scope === "project" && live(m),
+  trial: (m) => m.status === "trial",
   pending: (m) => m.status === "pending",
+  episode: (m) => m.kind === "episode" && m.status === "active",
   archive: (m) => m.status === "archived" || m.status === "invalid",
 };
 

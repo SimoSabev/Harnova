@@ -93,10 +93,10 @@ export function MemoryEditor({ item, canEdit, after }: { item: MemoryItem; canEd
         <button type="button" className={btn.primary} disabled={!changed || text.trim().length < 3} onClick={() => void call({ action: "edit", text: text.trim(), kind })}>{t("mem.act.save")}</button>
       </div>
       <div className="flex flex-wrap gap-2">
-        {item.status === "pending" && <button type="button" className={btn.primary} onClick={() => void call({ action: "approve" })}>{t("mem.act.approve")}</button>}
-        {item.status === "pending" && <button type="button" className={btn.secondary} onClick={() => void call({ action: "reject" })}>{t("mem.act.reject")}</button>}
+        {(item.status === "pending" || item.status === "trial") && <button type="button" className={btn.primary} onClick={() => void call({ action: "approve" })}>{t(item.status === "trial" ? "mem.act.makeActive" : "mem.act.approve")}</button>}
+        {(item.status === "pending" || item.status === "trial") && <button type="button" className={btn.secondary} onClick={() => void call({ action: "reject" })}>{t("mem.act.reject")}</button>}
         {item.status === "active" && <button type="button" className={btn.secondary} onClick={() => void call({ action: "pin", pinned: !item.pinned })}>{t(item.pinned ? "mem.act.unpin" : "mem.act.pin")}</button>}
-        {(item.status === "active" || item.status === "pending") && <button type="button" className={btn.secondary} onClick={() => void call({ action: "archive" })}>{t("mem.act.archive")}</button>}
+        {(item.status === "active" || item.status === "pending" || item.status === "trial") && <button type="button" className={btn.secondary} onClick={() => void call({ action: "archive" })}>{t("mem.act.archive")}</button>}
         {(item.status === "archived" || item.status === "invalid" || item.status === "rejected") && <button type="button" className={btn.secondary} onClick={() => void call({ action: "restore" })}>{t("mem.act.restore")}</button>}
         <button type="button" className={btn.danger} onClick={() => (window.confirm(t("mem.act.deleteConfirm")) ? void call({}, "DELETE") : undefined)}>{t("mem.act.delete")}</button>
       </div>

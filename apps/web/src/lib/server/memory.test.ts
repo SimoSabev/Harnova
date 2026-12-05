@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEMO_ORG_ID, DEMO_REPO_ID } from "../../../../worker/src/online/seed";
-import { consolidateMemoryWeb, createMemoryWeb, deleteMemoryWeb, memoryHistoryWeb, memoryOverview, patchMemoryWeb } from "./memory";
+import { recordCitations, recordOutcome, recordUsage, shortId } from "@mandat/memory";
+import { consolidateMemoryWeb, createMemoryWeb, deleteMemoryWeb, memoryExposuresWeb, memoryHistoryWeb, memoryOverview, patchMemoryWeb } from "./memory";
 import { U, webDb } from "./web-db.test-helper";
 
 describe("паметта в уеба (D-400)", () => {
@@ -51,5 +52,17 @@ describe("паметта в уеба (D-400)", () => {
     expect(o.tokens.all).toBeGreaterThan(0);
     expect(o.usage).toMatchObject({ runs: 0 });
     expect(o.pending).toBe(0);
+  });
+  it("ML1 (AC-1.6): детайлът показва задачите, в които споменът е бил, с резултата; лентата „Цикъл“ брои", async () => {
+    expect((await memoryOverview(db, U.owner, DEMO_ORG_ID)).loop).toEqual({ shown: 0, tasks: 0, cited: 0, citedPct: 0 });
+    const r = await createMemoryWeb(db, { uid: U.owner, org: DEMO_ORG_ID, role: "owner", body: { text: "Кодът SAVE10 дава 10%", kind: "fact", scope: "project", repo_id: DEMO_REPO_ID } });
+    const id = (r.body.item as { id: string }).id;
+    await db.query("insert into public.tasks (id, org_id, repo_id, type, agent, text) values ('t_ml1_web', $1::uuid, $2::uuid, 'bugfix', 'claude', 'x')", [DEMO_ORG_ID, DEMO_REPO_ID]);
+    await recordUsage(db, { org: DEMO_ORG_ID, task_id: "t_ml1_web", attempt: 1, core_tokens: 10, recall_tokens: 0, core: [id], recall: [], hash: null });
+    await recordCitations(db, { org: DEMO_ORG_ID, task_id: "t_ml1_web", attempt: 1, cited: [shortId(id)] });
+    await recordOutcome(db, { org: DEMO_ORG_ID, task_id: "t_ml1_web", attempt: 1, result: "FAILED" });
+    expect(await memoryExposuresWeb(db, U.viewer, DEMO_ORG_ID, id)).toEqual([{ task_id: "t_ml1_web", attempt: 1, conversation_id: null, slot: "core", cited: true, outcome: "FAILED", at: expect.any(String) }]);
+    expect(await memoryExposuresWeb(db, U.viewer, DEMO_ORG_ID, "nope")).toEqual([]);
+    expect((await memoryOverview(db, U.viewer, DEMO_ORG_ID)).loop).toEqual({ shown: 1, tasks: 1, cited: 1, citedPct: 100 });
   });
 });
