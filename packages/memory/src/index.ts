@@ -6,11 +6,11 @@ export type { MemoryScope, MemorySource, MemoryStatus, MemoryItem, MemoryNote, M
 export { estimateTokens, terms, normalizeKey, similarity, entitiesOf, KNOWN_TOOLS } from "./text.js";
 
 // Policy / ingestion
-export { scanMemory, initialStatus, rememberLines, memoryFromNotes, NOTES_HINT } from "./policy.js";
+export { scanMemory, initialStatus, rememberLines, memoryFromNotes, usedFromNotes, NOTES_HINT } from "./policy.js";
 export type { ScanReason, ScanResult } from "./policy.js";
 
 // Core (frozen memory)
-export { renderCore, memoryBlock, coreOrder } from "./core.js";
+export { renderCore, memoryBlock, coreOrder, shortId, TRIALS_MAX } from "./core.js";
 export type { Core, MemoryBlock } from "./core.js";
 
 // Recall (search + visibility)
@@ -23,7 +23,7 @@ export type { ConsolidationPlan } from "./consolidate.js";
 
 // Graph + temporal
 export { memoryGraph } from "./graph.js";
-export { memoryAsOf, staleAgainstRepo } from "./temporal.js";
+export { memoryAsOf, namedInText, staleAgainstRepo } from "./temporal.js";
 export type { RepoFacts, StaleMemory, TimedEvent } from "./temporal.js";
 export type { GraphEdge, GraphNode, MemoryGraph, NodeType } from "./graph.js";
 
@@ -32,5 +32,9 @@ export { memoryTokens, usageSummary } from "./metrics.js";
 export type { UsageSummary } from "./metrics.js";
 
 // Store (persistence)
-export { addMemory, applyConsolidation, deleteMemory, loadMemory, markUsed, memoryHistory, patchMemory, recordUsage, usageRows } from "./store.js";
-export type { Actor, AddResult, MemoryEvent, MemorySql, PatchResult } from "./store.js";
+export { addMemory, applyConsolidation, deleteMemory, loadMemory, loopStats, markUsed, memoryExposures, memoryHistory, patchMemory, recordCitations, recordExposures, recordOutcome, recordSessionCitations, recordUsage, usageRows, learnLessons, writeEpisode } from "./store.js";
+export type { Actor, AddResult, Exposure, ExposureSlot, LearnOutcome, LoopStats, MemoryEvent, MemorySql, PatchResult } from "./store.js";
+
+// Learning from the verdict (ML2)
+export { ATTEMPT_CAP, DAY_CAP, anchorOf, capped, episodeText, fromAgent, fromLabel, fromPair, fromVerdict, screenAgentNotes, trialShown } from "./learn.js";
+export type { Anchor, AttemptFacts, Candidate, LearnRefusal } from "./learn.js";

@@ -15,14 +15,16 @@ export interface RecallOptions {
   /** tokens for all hits together */
   budget?: number;
   now?: Date;
+  /** ML2: search the trials instead of the active memories (the "unconfirmed hints" of a block) */
+  status?: "active" | "trial";
 }
 
 const RRF_K = 60;
 const DAY = 86_400_000;
 
 /** The memories a search may see: active, the person's own (user), this session's notes and this project's. */
-export function visible(items: readonly MemoryItem[], repoId: string | null): MemoryItem[] {
-  return items.filter((m) => m.status === "active" && (m.scope === "user" || m.scope === "session" || (repoId !== null && m.scope === "project" && m.repo_id === repoId)));
+export function visible(items: readonly MemoryItem[], repoId: string | null, status: "active" | "trial" = "active"): MemoryItem[] {
+  return items.filter((m) => m.status === status && m.kind !== "episode" && (m.scope === "user" || m.scope === "session" || (repoId !== null && m.scope === "project" && m.repo_id === repoId)));
 }
 
 function bm25(docs: readonly string[][], query: readonly string[]): number[] {
@@ -53,7 +55,7 @@ const ranks = (scores: number[]): Map<number, number> => {
 };
 
 export function searchMemory(items: readonly MemoryItem[], query: string, o: RecallOptions): Hit[] {
-  const pool = visible(items, o.repoId);
+  const pool = visible(items, o.repoId, o.status ?? "active");
   const q = terms(query);
   const qe = new Set([...entitiesOf(query), ...q]);
   const words = ranks(bm25(pool.map((m) => terms(m.text)), q));

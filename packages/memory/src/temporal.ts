@@ -51,24 +51,32 @@ const SCRIPT = /\b(?:pnpm|yarn)(?:\s+run)?\s+([a-z][\w:.-]*)|\bnpm\s+run\s+([a-z
 /** package manager commands of their own, not scripts of the project */
 const BUILTIN = new Set(["install", "i", "add", "remove", "rm", "exec", "dlx", "run", "why", "list", "ls", "update", "up", "init", "create", "publish", "audit", "outdated", "store", "config", "help", "link", "unlink", "rebuild", "prune", "fetch", "import", "licenses", "patch", "setup", "env", "root", "bin", "dedupe", "pack", "version", "workspace", "workspaces"]);
 
+/** The repository paths and package scripts a text names (URLs and the package manager's own commands left out). */
+export function namedInText(raw: string): { paths: string[]; scripts: string[] } {
+  const text = raw.replace(URL, " ");
+  const paths: string[] = [];
+  const scripts: string[] = [];
+  for (const x of text.matchAll(PATH)) {
+    const p = x[1] ?? "";
+    if (p && !paths.includes(p)) paths.push(p);
+  }
+  for (const x of text.matchAll(SCRIPT)) {
+    const s = x[1] ?? x[2] ?? "";
+    if (s && !BUILTIN.has(s) && !scripts.includes(s)) scripts.push(s);
+  }
+  return { paths, scripts };
+}
+
 /** Active project memories naming a path or a package script the repository does not have; the reasons, in text order. */
 export function staleAgainstRepo(items: readonly MemoryItem[], repo: RepoFacts): StaleMemory[] {
   const out: StaleMemory[] = [];
   for (const m of items) {
     if (m.scope !== "project" || m.status !== "active") continue;
-    const text = m.text.replace(URL, " ");
-    const why: string[] = [];
-    for (const x of text.matchAll(PATH)) {
-      const p = x[1] ?? "";
-      if (!repo.files.has(p) && !why.includes(`path:${p}`)) why.push(`path:${p}`);
-    }
-    if (repo.scripts) {
-      for (const x of text.matchAll(SCRIPT)) {
-        const s = x[1] ?? x[2] ?? "";
-        if (BUILTIN.has(s) || Object.hasOwn(repo.scripts, s) || why.includes(`script:${s}`)) continue;
-        why.push(`script:${s}`);
-      }
-    }
+    const named = namedInText(m.text);
+    const why = [
+      ...named.paths.filter((p) => !repo.files.has(p)).map((p) => `path:${p}`),
+      ...(repo.scripts ? named.scripts.filter((s) => !Object.hasOwn(repo.scripts ?? {}, s)).map((s) => `script:${s}`) : []),
+    ];
     if (why.length > 0) out.push({ id: m.id, why });
   }
   return out;

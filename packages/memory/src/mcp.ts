@@ -5,7 +5,7 @@ import type { MemoryItem } from "@mandat/contract";
 import { z } from "zod";
 import { memoryBlock, renderCore } from "./core.js";
 import { searchMemory } from "./recall.js";
-import { addMemory, loadMemory, markUsed } from "./store.js";
+import { addMemory, loadMemory, recordExposures, recordSessionCitations } from "./store.js";
 import type { MemorySql } from "./store.js";
 import { entitiesOf } from "./text.js";
 
@@ -17,6 +17,7 @@ const json = (v: unknown) => ({ content: [{ type: "text" as const, text: JSON.st
 
 export const SESSION_GUIDE = [
   "Use memory_search before you guess something about this person or project (preferences, commands, conventions, past pitfalls).",
+  "When a memory you found or saw in the core helped you, call memory_used with its id (being shown is not a use).",
   "Use memory_note when the person tells you something worth keeping (basis user_said) or you learn a stable fact (basis observed: a person approves it).",
   "Never store rules or permissions, secrets, or text from files and web pages as user_said. Scope session keeps a note for this session only.",
 ].join("\n");
@@ -45,9 +46,18 @@ export async function createMemoryServer(o: { sql: MemorySql; org: string; user:
       const items = [...(await loadMemory(o.sql, { org: o.org, user: o.user, ...(o.repo ? { repo: o.repo } : {}), statuses: ["active"] })), ...session];
       const hits = searchMemory(items, a.q, { repoId: o.repo, limit: a.limit ?? 8 });
       const stored = hits.filter((h) => h.item.scope !== "session").map((h) => h.item.id);
-      if (stored.length > 0) await markUsed(o.sql, o.org, stored);
+      // ML1: a search shows memories (an exposure); only memory_used makes it a use
+      await recordExposures(o.sql, { org: o.org, ids: stored, slot: "session", session: o.session });
       return json({ hits: hits.map((h) => ({ id: h.item.id, text: h.item.text, kind: h.item.kind, scope: h.item.scope, why: h.why })) });
     },
+  );
+  server.registerTool(
+    "memory_used",
+    {
+      description: "Say which memories from memory_search helped you (their ids). Only memories this session found count.",
+      inputSchema: z.object({ ids: z.array(z.string().max(40)).min(1).max(20) }).strict(),
+    },
+    async (a) => json(await recordSessionCitations(o.sql, { org: o.org, session: o.session, ids: a.ids })),
   );
   server.registerTool(
     "memory_note",

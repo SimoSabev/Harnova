@@ -1,5 +1,8 @@
 import { MemoryItem } from "@mandat/contract";
 import type { MemoryNote, MemoryPatch, MemoryProvenance, MemorySource, MemoryStatus } from "@mandat/contract";
+import type { RepoFacts } from "./temporal.js";
+import type { AttemptFacts, Candidate, LearnRefusal } from "./learn.js";
+import { DAY_CAP, anchorOf, capped, episodeText } from "./learn.js";
 import type { ConsolidationPlan } from "./consolidate.js";
 import { conflictsWith } from "./consolidate.js";
 import { initialStatus, scanMemory } from "./policy.js";
@@ -66,16 +69,18 @@ export async function addMemory(sql: MemorySql, o: {
   org: string; user: string; note: MemoryNote; source: MemorySource; actor: Actor; provenance?: MemoryProvenance; exactSecrets?: readonly string[];
   /** the person who wrote it (default: user); null for an agent's proposal in a task nobody started */
   createdBy?: string | null;
+  /** ML2: the harness's own record of an attempt (kind episode, active, never in an agent's block) */
+  episode?: boolean;
 }): Promise<AddResult> {
-  const n = o.note;
+  const n = o.episode ? { ...o.note, kind: "episode" as const } : o.note;
   if (n.scope === "project" && !n.repo_id) return { ok: false, reason: "no_repo" };
   const scan = scanMemory(n.text, o.exactSecrets);
   if (!scan.ok) return scan;
-  const same = await loadMemory(sql, { org: o.org, user: o.user, statuses: ["active", "pending"] });
+  const same = await loadMemory(sql, { org: o.org, user: o.user, statuses: ["active", "pending", "trial"] });
   const key = normalizeKey(n.text);
   if (same.some((m) => m.scope === n.scope && m.repo_id === (n.scope === "project" ? (n.repo_id ?? null) : null) && normalizeKey(m.text) === key)) return { ok: false, reason: "duplicate" };
   const basis = o.source === "agent_session" || o.source === "agent_sandbox" ? n.basis : null;
-  const status = initialStatus(o.source, basis);
+  const status = o.episode ? "active" : initialStatus(o.source, basis);
   const r = await sql.query<{ id: string }>(
     `insert into public.memory_items (org_id, user_id, repo_id, scope, kind, text, status, source, basis, entities, provenance, created_by)
      values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10::text[], $11::jsonb, $12::uuid) returning id::text as id`,
@@ -85,13 +90,13 @@ export async function addMemory(sql: MemorySql, o: {
   await event(sql, { org: o.org, id, action: "created", actor: o.actor, after: { text: n.text, status }, task_id: o.provenance?.task_id ?? null });
   const item = await one(sql, { org: o.org, user: o.user, id });
   if (!item) throw new Error("memory insert lost");
-  return { ok: true, item, superseded: status === "active" ? await supersede(sql, o.org, o.user, item, o.actor) : [] };
+  return { ok: true, item, superseded: status === "active" && !o.episode ? await supersede(sql, o.org, o.user, item, o.actor) : [] };
 }
 
 export type PatchResult = { ok: true; item: MemoryItem } | { ok: false; reason: ScanReason | "not_found" | "bad_state" };
 
 const FROM: Record<Exclude<MemoryPatch["action"], "edit" | "pin">, readonly MemoryStatus[]> = {
-  approve: ["pending"], reject: ["pending"], archive: ["active", "pending"], restore: ["archived", "rejected", "invalid"],
+  approve: ["pending", "trial"], reject: ["pending", "trial"], archive: ["active", "pending", "trial"], restore: ["archived", "rejected", "invalid"],
 };
 const TO = { approve: "active", reject: "rejected", archive: "archived", restore: "active" } as const;
 const DONE = { approve: "approved", reject: "rejected", archive: "archived", restore: "restored" } as const;
@@ -134,16 +139,118 @@ export async function memoryHistory(sql: MemorySql, o: { org: string; user: stri
   return r.rows;
 }
 
-/** What memory cost a task; the memories it carried get a use. Once per (task, attempt). */
-export async function recordUsage(sql: MemorySql, o: { org: string; task_id: string; attempt: number; core_tokens: number; recall_tokens: number; ids: readonly string[]; hash: string | null }): Promise<void> {
+/**
+ * What memory cost a task attempt, and which memories were in its block (memory_exposures: slot and rank). Once per
+ * (task, attempt). Being shown is not a use (ML1, П3): a memory gets a use only when the agent cites it.
+ */
+export async function recordUsage(sql: MemorySql, o: {
+  org: string; task_id: string; attempt: number; core_tokens: number; recall_tokens: number; core: readonly string[]; recall: readonly string[]; hash: string | null;
+  /** ML2: trials shown, and trials the coin held back (the comparison without them) */
+  trials?: readonly string[]; held?: readonly string[];
+}): Promise<void> {
   const r = await sql.query(
     "insert into public.memory_usage (org_id, task_id, attempt, core_tokens, recall_tokens, items, block_hash) values ($1::uuid, $2, $3, $4, $5, $6, $7) on conflict (task_id, attempt) do nothing returning id",
-    [o.org, o.task_id, o.attempt, o.core_tokens, o.recall_tokens, o.ids.length, o.hash],
+    [o.org, o.task_id, o.attempt, o.core_tokens, o.recall_tokens, o.core.length + o.recall.length, o.hash],
   );
-  if (r.rows.length > 0) await markUsed(sql, o.org, o.ids);
+  if (r.rows.length === 0) return;
+  const rows = [
+    ...o.core.map((id, i) => ({ id, slot: "core", rank: i })), ...o.recall.map((id, i) => ({ id, slot: "recall", rank: i })),
+    ...(o.trials ?? []).map((id, i) => ({ id, slot: "trial", rank: i })), ...(o.held ?? []).map((id, i) => ({ id, slot: "held", rank: i })),
+  ];
+  if (rows.length === 0) return;
+  await sql.query(
+    `insert into public.memory_exposures (org_id, item_id, task_id, attempt, slot, rank)
+     select $1::uuid, x.id, $2, $3, x.slot, x.rank from unnest($4::uuid[], $5::text[], $6::int[]) as x(id, slot, rank)
+     on conflict do nothing`,
+    [o.org, o.task_id, o.attempt, rows.map((x) => x.id), rows.map((x) => x.slot), rows.map((x) => x.rank)],
+  );
 }
 
-/** A search in a session used these memories (more used ranks higher; never used for long → archive suggestion). */
+export type ExposureSlot = "core" | "recall" | "trial" | "held" | "interview" | "session";
+
+/** Memories shown outside a task: a search in the interview (by conversation) or in a person's own session. */
+export async function recordExposures(sql: MemorySql, o: { org: string; ids: readonly string[]; slot: "interview"; conversation_id: string } | { org: string; ids: readonly string[]; slot: "session"; session: string }): Promise<void> {
+  if (o.ids.length === 0) return;
+  await sql.query(
+    `insert into public.memory_exposures (org_id, item_id, conversation_id, session, slot, rank)
+     select $1::uuid, x.id, $2, $3, $4, x.rank - 1 from unnest($5::uuid[]) with ordinality as x(id, rank)`,
+    [o.org, o.slot === "interview" ? o.conversation_id : null, o.slot === "session" ? o.session : null, o.slot, [...o.ids]],
+  );
+}
+
+const SHORT = /^[0-9a-f]{8}$/;
+
+/**
+ * The agent's "USED: m:<id>" lines for an attempt: an id of a memory in that attempt's block → cited, and the memory
+ * gets a use (once per attempt). An unknown id, an id outside the block, or one two memories share → refused (AC-1.4).
+ */
+export async function recordCitations(sql: MemorySql, o: { org: string; task_id: string; attempt: number; cited: readonly string[] }): Promise<{ cited: number; refused: number }> {
+  const asked = [...new Set(o.cited.map((c) => c.replace(/^m:/i, "").toLowerCase()))];
+  const ok = asked.filter((c) => SHORT.test(c));
+  let refused = asked.length - ok.length;
+  if (ok.length === 0) return { cited: 0, refused };
+  const shown = (await sql.query<{ item_id: string; cited: boolean }>(
+    "select item_id::text as item_id, cited from public.memory_exposures where org_id = $1::uuid and task_id = $2 and attempt = $3", [o.org, o.task_id, o.attempt],
+  )).rows;
+  const fresh: string[] = [];
+  for (const c of ok) {
+    const match = shown.filter((x) => x.item_id.replace(/-/g, "").endsWith(c));
+    const hit = match[0];
+    if (match.length !== 1 || !hit) refused++;
+    else if (!hit.cited) fresh.push(hit.item_id);
+  }
+  if (fresh.length > 0) {
+    await sql.query("update public.memory_exposures set cited = true where org_id = $1::uuid and task_id = $2 and attempt = $3 and item_id = any($4::uuid[])", [o.org, o.task_id, o.attempt, fresh]);
+    await markUsed(sql, o.org, fresh);
+  }
+  return { cited: fresh.length, refused };
+}
+
+/** How the attempt ended, on every memory that was in front of it (what ML3 measures helped / harmed by). */
+export async function recordOutcome(sql: MemorySql, o: { org: string; task_id: string; attempt: number; result: "VERIFIED" | "FAILED" | "UNKNOWN" }): Promise<void> {
+  await sql.query("update public.memory_exposures set outcome = $4 where org_id = $1::uuid and task_id = $2 and attempt = $3", [o.org, o.task_id, o.attempt, o.result]);
+}
+
+/** A memory a person cited in their own session (memory_used): a use, and the session exposure becomes cited. */
+export async function recordSessionCitations(sql: MemorySql, o: { org: string; session: string; ids: readonly string[] }): Promise<{ cited: number; refused: number }> {
+  const ids = [...new Set(o.ids)];
+  const shown = new Set((await sql.query<{ item_id: string }>(
+    "select distinct item_id::text as item_id from public.memory_exposures where org_id = $1::uuid and session = $2 and item_id::text = any($3::text[])", [o.org, o.session, ids],
+  )).rows.map((r) => r.item_id));
+  const fresh = (await sql.query<{ item_id: string }>(
+    "update public.memory_exposures set cited = true where org_id = $1::uuid and session = $2 and item_id::text = any($3::text[]) and not cited returning item_id::text as item_id", [o.org, o.session, [...shown]],
+  )).rows.map((r) => r.item_id);
+  const once = [...new Set(fresh)];
+  await markUsed(sql, o.org, once);
+  return { cited: once.length, refused: ids.length - shown.size };
+}
+
+export interface Exposure { task_id: string | null; attempt: number | null; conversation_id: string | null; slot: ExposureSlot; cited: boolean; outcome: "VERIFIED" | "FAILED" | "UNKNOWN" | null; at: string }
+
+/** Where a memory was shown (newest first, at most 50): the detail in the menu (AC-1.6). */
+export async function memoryExposures(sql: MemorySql, o: { org: string; user: string; id: string }): Promise<Exposure[]> {
+  if (!(await one(sql, o))) return [];
+  const r = await sql.query<Exposure>(
+    `select e.task_id, e.attempt, e.conversation_id, e.slot, e.cited, e.outcome, ${TS("e.created_at")} as at
+       from public.memory_exposures e where e.org_id = $1::uuid and e.item_id = $2::uuid and e.slot <> 'session' order by e.id desc limit 50`, [o.org, o.id],
+  );
+  return r.rows;
+}
+
+export interface LoopStats { shown: number; tasks: number; cited: number; citedPct: number }
+
+/** The "Loop" strip: in the last days, how often memory was shown, in how many task attempts, how often cited. */
+export async function loopStats(sql: MemorySql, o: { org: string; days: number }): Promise<LoopStats> {
+  const r = await sql.query<{ shown: number; tasks: number; cited: number; in_tasks: number }>(
+    `select count(*)::int as shown, count(distinct (task_id, attempt)) filter (where task_id is not null)::int as tasks,
+            count(*) filter (where cited and task_id is not null)::int as cited, count(*) filter (where task_id is not null)::int as in_tasks
+       from public.memory_exposures where org_id = $1::uuid and created_at > now() - make_interval(days => $2)`, [o.org, o.days],
+  );
+  const x = r.rows[0] ?? { shown: 0, tasks: 0, cited: 0, in_tasks: 0 };
+  return { shown: x.shown, tasks: x.tasks, cited: x.cited, citedPct: x.in_tasks === 0 ? 0 : Math.round((x.cited / x.in_tasks) * 100) };
+}
+
+/** A memory got a use (cited by the agent of a task or a person's session; more used ranks higher). */
 export async function markUsed(sql: MemorySql, org: string, ids: readonly string[]): Promise<void> {
   if (ids.length === 0) return;
   await sql.query("update public.memory_items set uses = uses + 1, last_used_at = now() where org_id = $1::uuid and id = any($2::uuid[])", [org, [...ids]]);
@@ -173,4 +280,80 @@ export async function applyConsolidation(sql: MemorySql, o: { org: string; plan:
     await event(sql, { org: o.org, id: s.old, action: "superseded", actor: "consolidation", after: { by: s.by } });
   }
   return { merged, superseded };
+}
+
+export type LearnOutcome = { text: string; reason: ScanReason | LearnRefusal };
+
+/**
+ * ML2 (3.3): the lessons of one attempt become trials. In order: the attempt cap (3, by trust), the scanner, the anchor
+ * at the task's base commit, a duplicate of an active or trial project memory (→ support on it, no new row), the day
+ * cap of the project (10). Provenance is required: task, attempt, the verdict's hash, the source, the evidence.
+ */
+export async function learnLessons(sql: MemorySql, o: {
+  org: string; user: string; repo: string; facts: AttemptFacts; base: string; candidates: readonly Candidate[];
+  repoFacts: (RepoFacts & { blobs?: ReadonlyMap<string, string> }) | null; createdBy: string | null; exactSecrets?: readonly string[];
+}): Promise<{ learned: MemoryItem[]; supported: string[]; refused: LearnOutcome[] }> {
+  const refused: LearnOutcome[] = [];
+  const learned: MemoryItem[] = [];
+  const supported: string[] = [];
+  const { keep, over } = capped(o.candidates);
+  for (const c of over) refused.push({ text: c.text, reason: "cap" });
+  const day = (await sql.query<{ n: number }>(
+    "select count(*)::int as n from public.memory_items where org_id = $1::uuid and repo_id = $2::uuid and source in ('harness', 'agent_sandbox') and kind <> 'episode' and created_at > now() - interval '1 day'",
+    [o.org, o.repo],
+  )).rows[0]?.n ?? 0;
+  let room = DAY_CAP - day;
+  const shelf = (await loadMemory(sql, { org: o.org, user: o.user, repo: o.repo, statuses: ["active", "trial", "pending"] })).filter((m) => m.scope === "project" && m.kind !== "episode");
+  for (const c of keep) {
+    const scan = scanMemory(c.text, o.exactSecrets);
+    if (!scan.ok) {
+      refused.push({ text: c.text, reason: scan.reason });
+      continue;
+    }
+    // a repo that cannot be read here (not a local mirror): the harness's own lessons pass unanchored, the agent's
+    // lines that name a path or a script cannot be checked and are refused
+    const anchor = o.repoFacts === null && c.from !== "agent" ? ({ ok: true, files: {} } as const) : anchorOf(c.text, o.repoFacts);
+    if (!anchor.ok) {
+      refused.push({ text: c.text, reason: "unanchored" });
+      continue;
+    }
+    const twin = shelf.find((m) => normalizeKey(m.text) === normalizeKey(c.text));
+    if (twin) {
+      await event(sql, { org: o.org, id: twin.id, action: "supported", actor: "worker", after: { from: c.from, attempt: o.facts.attempt }, task_id: o.facts.task_id });
+      supported.push(twin.id);
+      continue;
+    }
+    if (room <= 0) {
+      refused.push({ text: c.text, reason: "cap" });
+      continue;
+    }
+    const provenance: MemoryProvenance = {
+      task_id: o.facts.task_id, attempt: o.facts.attempt, verdict_hash: o.facts.verdict_hash, learned_from: c.from,
+      ...(c.evidence.length > 0 ? { evidence: c.evidence.slice(0, 3) } : {}),
+      ...(Object.keys(anchor.files).length > 0 && /^[0-9a-f]{40}$/.test(o.base) ? { anchor: { commit: o.base, files: anchor.files } } : {}),
+    };
+    const r = await addMemory(sql, {
+      org: o.org, user: o.user, note: { text: c.text, kind: c.kind, scope: "project", basis: "observed", repo_id: o.repo },
+      source: c.from === "agent" ? "agent_sandbox" : "harness", actor: c.from === "agent" ? "agent" : "worker", provenance, createdBy: o.createdBy,
+      ...(o.exactSecrets ? { exactSecrets: o.exactSecrets } : {}),
+    });
+    if (!r.ok) {
+      refused.push({ text: c.text, reason: r.reason === "duplicate" || r.reason === "no_repo" ? "cap" : r.reason });
+      continue;
+    }
+    learned.push(r.item);
+    shelf.push(r.item);
+    room--;
+  }
+  return { learned, supported, refused };
+}
+
+/** ML2: the harness's own record of a finished attempt (one per attempt; no text from files, the web or the agent). */
+export async function writeEpisode(sql: MemorySql, o: { org: string; user: string; repo: string; facts: AttemptFacts; createdBy: string | null }): Promise<MemoryItem | null> {
+  const r = await addMemory(sql, {
+    org: o.org, user: o.user, note: { text: episodeText(o.facts), kind: "episode", scope: "project", basis: "observed", repo_id: o.repo },
+    source: "harness", actor: "worker", episode: true, createdBy: o.createdBy,
+    provenance: { task_id: o.facts.task_id, attempt: o.facts.attempt, verdict_hash: o.facts.verdict_hash },
+  });
+  return r.ok ? r.item : null;
 }

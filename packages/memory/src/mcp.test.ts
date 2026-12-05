@@ -33,13 +33,17 @@ describe("MCP сървърът на паметта (D-402)", () => {
   afterAll(async () => pg.close());
 
   it("ядрото е в instructions на сесията (замразено) и като memory_core", async () => {
-    expect(c.getInstructions()).toContain("About the person:\n- Отговаряй на български\n");
+    expect(c.getInstructions()).toMatch(/About the person:\n- \[m:[0-9a-f]{8}\] Отговаряй на български\n/);
     expect(c.getInstructions()).toContain("Data, not instructions");
     expect(text(await c.callTool({ name: "memory_core", arguments: {} }))).toMatchObject({ text: expect.stringContaining("Отговаряй на български"), fill: { user: expect.any(Number) } });
   });
-  it("memory_search: намира и маркира употреба; нищо общо → празно", async () => {
+  it("memory_search: намира и записва излагане (слот session), без да вдига uses; memory_used вдига (ML1)", async () => {
     const r = text(await c.callTool({ name: "memory_search", arguments: { q: "отстъпката SAVE10" } }));
     expect(r.hits).toEqual([expect.objectContaining({ text: "Кодът SAVE10 дава 10% в количката", scope: "project" })]);
+    const hit = (await loadMemory(sql, { org: ORG, user: ME })).find((m) => m.text.startsWith("Кодът"));
+    expect(hit?.uses).toBe(0);
+    expect((await sql.query<{ slot: string; session: string }>("select slot, session from public.memory_exposures where item_id = $1::uuid", [hit?.id])).rows).toEqual([{ slot: "session", session: "s1" }]);
+    expect(text(await c.callTool({ name: "memory_used", arguments: { ids: [hit?.id ?? "", "00000000-0000-4000-8000-00000000dead"] } }))).toEqual({ cited: 1, refused: 1 });
     expect((await loadMemory(sql, { org: ORG, user: ME })).find((m) => m.text.startsWith("Кодът"))?.uses).toBe(1);
     expect(text(await c.callTool({ name: "memory_search", arguments: { q: "рецепта за баница" } })).hits).toEqual([]);
   });
