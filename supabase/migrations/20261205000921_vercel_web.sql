@@ -31,3 +31,9 @@ create table if not exists better_auth."rateLimit" (
 );
 revoke all on better_auth."rateLimit" from public, anon, authenticated;
 grant select, insert, update, delete on better_auth."rateLimit" to mandat_web;
+
+-- D-923: Better Auth's pool used to set search_path=better_auth as a connection option; a database pooler (Supabase's,
+-- for a web on Vercel) may not pass such options on. The role's own setting does the same on every connection. The
+-- web's other queries name their schema (public., private., auth.), and no public table shares a name with Better
+-- Auth's, so better_auth first changes nothing for them.
+alter role mandat_web set search_path = better_auth, public, extensions;

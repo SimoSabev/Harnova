@@ -7,7 +7,7 @@ const LOCAL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 let pool: pg.Pool | null = null;
 
 export function db(): Db {
-  pool ??= new pg.Pool({ connectionString: process.env.MANDAT_DB_URL ?? LOCAL, max: 5, idleTimeoutMillis: 10_000 });
+  pool ??= new pg.Pool({ connectionString: process.env.MANDAT_DB_URL ?? LOCAL, max: process.env.VERCEL === "1" ? 3 : 5, idleTimeoutMillis: 10_000 }); // D-923: many copies on Vercel
   const p = pool;
   return {
     query: async (text, params) => ({ rows: (await p.query(text, params)).rows }),

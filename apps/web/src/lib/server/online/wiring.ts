@@ -4,7 +4,7 @@ import { db } from "../db";
 import { createOnlineAuth, provisionProfile, type OnlineAuth } from "./auth";
 import { onlineConfig, type OnlineConfig } from "./config";
 
-// D-909: one Better Auth per server process, over its own small pool whose search_path is the schema better_auth
+// D-909: one Better Auth per server process, over its own small pool whose search_path starts with better_auth
 // (its four tables; no user role may read them). Provisioning (auth.users + the personal org) goes over the harness
 // pool as the service role. Kept on globalThis: Next bundles Route Handlers and pages separately.
 const SLOT = Symbol.for("harnova.online.side");
@@ -15,7 +15,9 @@ export function onlineSide(): Side | null {
   if (!config) return null;
   const g = globalThis as { [SLOT]?: Side };
   if (g[SLOT]) return g[SLOT];
-  const pool = new pg.Pool({ connectionString: config.dbUrl, max: 5, idleTimeoutMillis: 10_000, options: "-c search_path=better_auth" });
+  // D-923: search_path=better_auth comes from mandat_web's own role setting (a pooler may drop connection options); on
+  // Vercel each copy keeps a smaller pool, since many copies share the database's connections
+  const pool = new pg.Pool({ connectionString: config.dbUrl, max: process.env.VERCEL === "1" ? 2 : 5, idleTimeoutMillis: 10_000 });
   const auth = createOnlineAuth({
     database: pool,
     secret: config.secret,

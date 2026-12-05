@@ -2,7 +2,7 @@
 -- worker: the web leaves a request in private.project_adds and reads its answer there (D-921). Better Auth's sign-in
 -- limit lives in better_auth."rateLimit", so every copy of the web counts the same attempts (D-922).
 begin;
-select plan(12);
+select plan(13);
 
 -- D-921: the requests
 select has_table('private', 'project_adds', 'private.project_adds exists');
@@ -23,6 +23,9 @@ select lives_ok($$ insert into better_auth."rateLimit" (id, key, count, "lastReq
 select throws_ok($$ insert into better_auth."rateLimit" (id, key, count, "lastRequest") values ('r2', '203.0.113.7/sign-in/email', 1, 1764950400000) $$, '23505', null, 'one row per address and path');
 reset role;
 select ok(not has_table_privilege('authenticated', 'better_auth."rateLimit"', 'select') and not has_table_privilege('anon', 'better_auth."rateLimit"', 'select'), 'no user role reads the limit');
+
+-- D-923: Better Auth finds its tables through mandat_web's own search_path, not a connection option a pooler may drop
+select ok(exists (select 1 from pg_db_role_setting s join pg_roles r on r.oid = s.setrole where r.rolname = 'mandat_web' and s.setdatabase = 0 and 'search_path=better_auth, public, extensions' = any (s.setconfig)), 'mandat_web starts with better_auth first on its search_path');
 
 select * from finish();
 rollback;
