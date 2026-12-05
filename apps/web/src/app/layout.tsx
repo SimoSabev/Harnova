@@ -28,7 +28,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const lang = await getLang();
   return (
     <html lang={lang} data-theme={theme} {...look.data} style={look.style as React.CSSProperties}>
-      <body className="min-h-screen">
+      {/* D-911: the online web (no computer of the person's behind it) — client parts read it, e.g. "Add project" by address */}
+      <body className="min-h-screen" {...(authMode() === "online" ? { "data-online": "1" } : {})}>
         <LangProvider lang={lang}>
           {authMode() === "local" && <LocalCsrf />}
           <DesktopCommands />

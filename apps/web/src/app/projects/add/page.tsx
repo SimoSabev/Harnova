@@ -4,6 +4,7 @@ import { AddProject } from "../../../components/local-access";
 import { Shell } from "../../../components/shell";
 import { getT } from "../../../i18n/server";
 import { pageName } from "../../../lib/brand";
+import { authMode } from "../../../lib/server/auth";
 import { pageCtx } from "../../../lib/server/page";
 import { agentsView } from "../../../lib/server/connections";
 
@@ -26,7 +27,7 @@ export default async function AddProjectPage({ searchParams }: { searchParams: P
   return (
     <Shell current="harness" waiting={c.waiting}>
       <h1 className="font-display text-2xl font-semibold tracking-tight">{t("add.title")}</h1>
-      <p className="mt-1 max-w-2xl text-sm text-mute">{t("add.intro")}</p>
+      <p className="mt-1 max-w-2xl text-sm text-mute">{t(authMode() === "online" ? "add.introOnline" : "add.intro")}</p>
       <AddProject initialPath={p.success ? p.data : null} interview={interview} />
     </Shell>
   );

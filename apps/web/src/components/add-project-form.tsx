@@ -18,7 +18,12 @@ const ERR: Record<string, Key> = {
   keys_unavailable: "add.err.unavailable",
   control_unavailable: "add.err.unavailable",
   bad_path: "add.err.bad_path",
+  bad_url: "add.err.bad_url",
+  unreachable: "add.err.unreachable",
 };
+
+/** D-911: the online web marks its body (layout.tsx); there a project comes from its public git address, not a folder */
+export const isOnlineWeb = (): boolean => typeof document !== "undefined" && document.body.dataset.online === "1";
 
 // D-388: "Add project" in a browser — a git folder on this computer, picked from the found projects or the folder
 // navigator (folder-picker.tsx), or its full path typed; `mandat local` makes its own mirror of it, adds the project and
@@ -29,7 +34,7 @@ export interface Interview { agent: string; model: string | null }
 /** D-626: the project the form added (or found already added) — the chat box selects it and stays where it is */
 export interface AddedProject { id: string; full_name: string }
 
-export function AddProjectForm({ path: given, interview = null, onAdded }: { path?: string; interview?: Interview | null; onAdded?: (p: AddedProject) => void }) {
+export function AddProjectForm({ path: given, interview = null, onAdded, byUrl = false }: { path?: string; interview?: Interview | null; onAdded?: (p: AddedProject) => void; /** D-911: the online web — a git address instead of a folder */ byUrl?: boolean }) {
   const t = useT();
   const router = useRouter();
   const [path, setPath] = useState(given ?? "");
@@ -39,7 +44,7 @@ export function AddProjectForm({ path: given, interview = null, onAdded }: { pat
   const add = async (p: string) => {
     setBusy(true);
     setErr(null);
-    const r = await postJson("/api/repos", { path: p.trim() });
+    const r = await postJson("/api/repos", byUrl ? { url: p.trim() } : { path: p.trim() });
     setBusy(false);
     const reply = AddProjectReply.safeParse(r.body);
     if (r.status === 200 && reply.success && reply.data.ok) {
@@ -78,8 +83,19 @@ export function AddProjectForm({ path: given, interview = null, onAdded }: { pat
   return (
     <section aria-labelledby="reg-h" className={`${card} mt-6 p-5`}>
       <h2 id="reg-h" className="sr-only">{t("add.title")}</h2>
-      {!given && <FolderPicker busy={busy} onAdd={(p) => void add(p)} />}
-      {!given && (
+      {!given && !byUrl && <FolderPicker busy={busy} onAdd={(p) => void add(p)} />}
+      {!given && byUrl && (
+        <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => (e.preventDefault(), void add(path))} aria-labelledby="url-h">
+          <h3 id="url-h" className={`${label} w-full`}>{t("add.url.title")}</h3>
+          <label className="min-w-0 flex-1">
+            <span className="text-sm font-medium">{t("add.url.label")}</span>
+            <input className={`${input} mt-1 font-mono`} type="url" inputMode="url" value={path} onChange={(e) => setPath(e.target.value)} placeholder="https://github.com/owner/repo" spellCheck={false} autoComplete="off" required aria-describedby="url-hint" />
+            <span id="url-hint" className="mt-1 block text-xs text-mute">{t("add.url.hint")}</span>
+          </label>
+          <button type="submit" className={btn.primary} disabled={busy || path.trim() === ""}>{busy ? t("add.registering") : t("add.register")}</button>
+        </form>
+      )}
+      {!given && !byUrl && (
         <form className="mt-6 flex flex-wrap items-end gap-3 border-t border-line pt-5" onSubmit={(e) => (e.preventDefault(), void add(path))} aria-labelledby="type-h">
           <h3 id="type-h" className={`${label} w-full`}>{t("add.orType")}</h3>
           <label className="min-w-0 flex-1">
