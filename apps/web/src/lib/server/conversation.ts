@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { CHAT_BUDGET_USD, CHAT_MINUTES, CHAT_TEXT_MAX, ChatApproveBody, ChatLive, ChatMessageBody, ChatRetryBody, ChatTurn, ORACLE_ADVICE_MAX, OracleAdvice, OracleApproveBody, OracleBuildBody, OracleManifest, OracleProblem, OracleReviewStatus, OracleStatus, PROFILES_NEED_TESTS, Spec, SurvivedMutant, TaskAxes, briefText, jcs, oracleHash, oracleTaskText, personNote, sha256Tag, specHash, specText, survivedNote, limitResetsAt, newestWindows, spentUntil } from "@mandat/contract";
+import { CHAT_BUDGET_USD, CHAT_MINUTES, CHAT_TEXT_MAX, ChatApproveBody, ChatLive, ChatMessageBody, ChatRetryBody, ChatTurn, ORACLE_ADVICE_MAX, OracleAdvice, OracleApproveBody, OracleBuildBody, OracleManifest, OracleProblem, OracleReviewStatus, OracleStatus, ORACLE_TEXT_MAX, PROFILES_NEED_TESTS, Spec, SurvivedMutant, TaskAxes, briefText, jcs, oracleHash, oracleTaskText, personNote, sha256Tag, specHash, specText, survivedNote, limitResetsAt, newestWindows, spentUntil } from "@mandat/contract";
 import { deriveProfile, unreadableCriteria } from "@mandat/core";
 import type { Brief, StageFeed } from "@mandat/contract";
 import { stageFeedOf } from "../stage";
@@ -195,7 +195,7 @@ async function lastNotReadyProblems(db: Db, id: string, hash: string): Promise<u
  *  every criterion and unchanged id still reaches the agent (cutting its end lost U-7 and U-8 on the live test) */
 function oracleTextWithNote(spec: Spec, problems: unknown, survived: readonly SurvivedMutant[] = [], person?: string): string {
   const note = `${lastProblemsNote(problems)}${survivedNote(survived)}${personNote(person)}`;
-  return `${oracleTaskText(spec, CHAT_TEXT_MAX - note.length)}${note}`;
+  return `${oracleTaskText(spec, ORACLE_TEXT_MAX - note.length)}${note}`;
 }
 
 function lastProblemsNote(problems: unknown): string {

@@ -63,8 +63,12 @@ export function apiBlock(api: readonly string[], max: number): string {
   return render(k).slice(0, cap);
 }
 
-/** the oracle agent's task text: tests only, one tag per test, only in __hidden__ folders the runner finds (≤ 4000 chars) */
-export function oracleTaskText(s: Spec, max: number = CHAT_TEXT_MAX): string {
+/** real apps 5.12.2026: the oracle's task takes the room of a job's (the tasks table and the contract take 16000, D-604);
+ *  at 4000 a 14-criterion spec was cut to ~80 characters a line, the response shapes were lost and the oracle guessed them */
+export const ORACLE_TEXT_MAX = 16000;
+
+/** the oracle agent's task text: tests only, one tag per test, only in __hidden__ folders the runner finds (≤ ORACLE_TEXT_MAX) */
+export function oracleTaskText(s: Spec, max: number = ORACLE_TEXT_MAX): string {
   const head: string[] = [
     "Write hidden acceptance tests for the spec below. Do not implement anything.",
     `Write only new test files (*.spec.ts or *.test.ts) and put them in a ${HIDDEN_SEGMENT} folder inside a directory the project's test runner already discovers: look at the test config (e.g. vitest.workspace / vitest.config / jest config / the package test scripts); in a monorepo that is usually inside a package, e.g. packages/<name>/test/${HIDDEN_SEGMENT}/. Do not change any other file.`,

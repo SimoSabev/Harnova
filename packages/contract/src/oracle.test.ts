@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CHAT_TEXT_MAX } from "./conversation.js";
-import { HIDDEN_SEGMENT, ORACLE_API_ITEM_MAX, ORACLE_GLOB, OracleAdvice, OracleApproveBody, OracleBuildBody, OracleReviewStatus, OracleTitle, personNote, OracleProblemKind, hiddenFileOf, hiddenRootPath, isHiddenPath, oracleTag, oracleTaskText, parseOracleApi, survivedNote, withApi } from "./oracle.js";
+import { HIDDEN_SEGMENT, ORACLE_API_ITEM_MAX, ORACLE_TEXT_MAX, ORACLE_GLOB, OracleAdvice, OracleApproveBody, OracleBuildBody, OracleReviewStatus, OracleTitle, personNote, OracleProblemKind, hiddenFileOf, hiddenRootPath, isHiddenPath, oracleTag, oracleTaskText, parseOracleApi, survivedNote, withApi } from "./oracle.js";
 import { Contract, DetectorId, LedgerKind } from "./schemas.js";
 import type { Spec } from "./task-spec.js";
 
@@ -79,6 +79,18 @@ describe("the oracle contract (D-534)", () => {
   });
 });
 
+describe("a real app's spec reaches the oracle uncut (real apps 5.12.2026)", () => {
+  it("14 criteria with their response shapes fit whole: nothing is cut to '{ server, …' (the oracle guessed the shapes and contradicted the spec)", () => {
+    const shape = (k: number) => `GET /api/series?iso=BGR&metric=co2 number ${k} returns { iso, name, metric, points: [{ year, value }] } in ascending years, skipping empty values, value exactly Number of the CSV text`;
+    const app = { ...spec, criteria: Array.from({ length: 14 }, (_, k) => ({ id: `AC-${k + 1}`, when: shape(k), shall: shape(k + 50), proof: "tests" as const })), unchanged: ["data/ is not changed", "no rounding", "works offline", "vitest collects tests/**/*.spec.ts"] };
+    const t = oracleTaskText(app);
+    expect(t).not.toContain("…");
+    for (let k = 0; k < 14; k++) expect(t).toContain(shape(k + 50));
+    expect(ORACLE_TEXT_MAX).toBe(16000); // the tasks table and the contract take 16000 (D-604)
+    expect(t.length).toBeLessThanOrEqual(ORACLE_TEXT_MAX);
+  });
+});
+
 describe("a long spec still reaches the oracle agent whole (live test 20.11)", () => {
   it("every criterion and every unchanged behavior keeps its id and the text fits the task; short specs stay as they were", () => {
     const long = (n: number) => `${"a detailed rule about loyalty points and gift cards ".repeat(6)}${n}`;
@@ -88,7 +100,7 @@ describe("a long spec still reaches the oracle agent whole (live test 20.11)", (
       unchanged: Array.from({ length: 9 }, (_, k) => long(k + 200)),
     };
     const t = oracleTaskText(big);
-    expect(t.length).toBeLessThanOrEqual(4000);
+    expect(t.length).toBeLessThanOrEqual(ORACLE_TEXT_MAX);
     for (let k = 1; k <= 12; k++) expect(t).toContain(`\nAC-${k}: `);
     for (let k = 1; k <= 9; k++) expect(t).toContain(`\nU-${k}: `);
     expect(oracleTaskText(spec)).not.toContain("…");
