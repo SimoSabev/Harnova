@@ -2,7 +2,7 @@ import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { LangProvider } from "../i18n/client";
-import { getLang, getT } from "../i18n/server";
+import { getLang, getPlace, getT } from "../i18n/server";
 import { DesktopCommands } from "../components/desktop-commands";
 import { LocalCsrf } from "../components/local-csrf";
 import { SecondFactorProvider } from "../components/second-factor";
@@ -30,7 +30,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang={lang} data-theme={theme} {...look.data} style={look.style as React.CSSProperties}>
       {/* D-911: the online web (no computer of the person's behind it) — client parts read it, e.g. "Add project" by address */}
       <body className="min-h-screen" {...(authMode() === "online" ? { "data-online": "1" } : {})}>
-        <LangProvider lang={lang}>
+        <LangProvider lang={lang} place={getPlace()}>
           {authMode() === "local" && <LocalCsrf />}
           <DesktopCommands />
           <SecondFactorProvider needsCode={authMode() !== "local"}>{children}</SecondFactorProvider>
