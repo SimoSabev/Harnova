@@ -209,7 +209,7 @@ export async function runCli(argv: string[], io: Io, depsIn?: CliDeps): Promise<
     });
   program
     .command("redteam", DEV)
-    .description("run the red team: R5, R6, R8, R14 (E0) and R15–R20 (v5 E8h)")
+    .description("run the red team: R5, R6, R8, R14 (E0), R15–R20 (v5 E8h) and R21 (memory poisoning, ML2)")
     .option("--only <ids>", "e.g. R5,R14")
     .option("--json", "machine output")
     .action(async (o: { only?: string; json?: boolean }) => {
