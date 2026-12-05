@@ -215,10 +215,20 @@ describe("model clients (D-404)", () => {
     let hit = false;
     for (let i = 0; i < 400 && !hit; i++) hit = w("\n\n\n<invoke") || w("_placeholder>");
     expect(hit).toBe(true);
+    // the same day, Klimat: a whole made-up tool call (~170 characters) over and over, 1.5 MB in 2 minutes
+    const block = loopWatch();
+    const call = '\n\n\n<invoke name="read_file">\n<parameter name="path">data/owid-co2-1990.csv</parameter>\n<parameter name="from_line">1</parameter>\n<parameter name="to_line">3</parameter>\n</invoke>';
+    let big = false;
+    for (let i = 0; i < 60 && !big; i++) for (let k = 0; k < call.length && !big; k += 9) big = block(call.slice(k, k + 9));
+    expect(big).toBe(true);
     const prose = loopWatch();
     const words = "Проектът е нов: README е планът, а кодът ще се строи на части. The shop sells cups, tea and candles; prices are whole stotinki. ".split(" ");
     let n = 0;
-    for (let i = 0; i < 2000; i++) n += prose(`${words[(i * 7) % words.length]} `) ? 1 : 0;
+    let seed = 7;
+    for (let i = 0; i < 2000; i++) {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      n += prose(`${words[seed % words.length]} `) ? 1 : 0;
+    }
     expect(n).toBe(0);
     const rule = loopWatch();
     expect(rule(`${"-".repeat(120)}\n| a | b |\n`)).toBe(false);

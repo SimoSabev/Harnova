@@ -312,12 +312,13 @@ export function cliDelta(line: string): { kind: "thinking" | "writing"; text: st
 /** real apps 5.12.2026: a model that only repeats one short piece (seen: "\n\n\n<invoke_placeholder>" for minutes) */
 export const MODEL_LOOPED = "the model repeated itself in a loop";
 /** a watch over a stream's appended text: true once its last `window` characters are one piece of at most `maxPeriod`
- *  characters repeated. Every row of such a stream is a sign of life, so the stall check never stops it. Checked every
+ *  characters repeated (a short phrase or a whole tool call). Every row of such a stream is a sign of life, so the stall check never stops it. Checked every
  *  `every` new characters (a stream comes a few characters at a time). Ordinary prose, code or a rule line is not periodic
  *  over 2000 characters. */
 export function loopWatch(o: { window?: number; maxPeriod?: number; every?: number } = {}): (chunk: string) => boolean {
   const window = o.window ?? 2000;
-  const maxPeriod = o.maxPeriod ?? 64;
+  // the same day: a whole made-up tool call (~170 characters) repeated, so a piece up to 400 (still ≥ 5 times in the window)
+  const maxPeriod = o.maxPeriod ?? 400;
   const every = o.every ?? 500;
   let tail = "";
   let fresh = 0;
