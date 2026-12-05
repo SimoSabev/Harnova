@@ -8,7 +8,7 @@ import { bringPlain } from "./plain-bring.js";
 // D-540 (live test 18.11): after a job is merged, the change is only in Mandat's mirror. "Bring into my folder" — a
 // person's click, never the worker by itself — fast-forwards the project's own folder (the mirror's `mandat.source`,
 // D-388) to the delivered commit. Only when it is safe: the folder is a git repo on the delivered branch, clean (nothing
-// staged, changed, or untracked and not ignored), and its HEAD is an ancestor of the mirror's main. Everything is checked
+// staged or changed; an untracked file only blocks at a path the change brings, real apps 5.12), and its HEAD is an ancestor of the mirror's main. Everything is checked
 // in the mirror before the folder is touched; then one `fetch` and one `merge --ff-only`. Never force, stash or reset.
 const SHA = /^[0-9a-f]{40}$/;
 const q = (p: string) => `"${p}"`;
@@ -54,12 +54,19 @@ export async function bringToFolder(o: { home: string; mirror: string; sha: stri
     // on the delivered branch (a detached HEAD is no branch)
     const current = await text(["symbolic-ref", "--quiet", "--short", "HEAD"], folder);
     if (current.code !== 0 || current.out !== branch) return no("other_branch", folder, current.code === 0 ? current.out.slice(0, 200) : "HEAD", `git -C ${q(folder)} switch ${branch}`);
-    // clean: nothing staged, changed or untracked-but-not-ignored
+    // clean: nothing staged or changed, and no untracked-but-not-ignored file at a path the change brings
     const st = await git.run(["status", "--porcelain=v1", "-z", "--untracked-files=normal"], { cwd: folder });
     if (st.code !== 0) return no("not_a_repo", folder);
-    const dirty = st.stdout.toString("utf8").split("\0").filter((x) => x !== "").length;
-    if (dirty > 0) return no("dirty", folder, `${dirty}`, pull);
+    const entries = st.stdout.toString("utf8").split("\0").filter((x) => x !== "");
     const head = await text(["rev-parse", "--verify", "HEAD^{commit}"], folder);
+    // real apps 5.12.2026: the running app's own database (tablo.db, untracked) blocked every later bring; a
+    // fast-forward never touches an untracked file the change does not bring (and git refuses one it would overwrite)
+    const untracked = entries.filter((x) => x.startsWith("?? ")).map((x) => x.slice(3));
+    const known = head.code === 0 && SHA.test(head.out) && (await text(["merge-base", "--is-ancestor", head.out, main.out], mirror)).code === 0;
+    const incoming = untracked.length > 0 && known ? (await text(["diff", "--name-only", head.out, main.out], mirror)).out.split("\n").filter(Boolean) : [];
+    const hits = (u: string) => !known || incoming.some((f) => f === u || (u.endsWith("/") && f.startsWith(u)) || u.startsWith(`${f}/`));
+    const dirty = entries.filter((x) => !x.startsWith("?? ")).length + untracked.filter(hits).length;
+    if (dirty > 0) return no("dirty", folder, `${dirty}`, pull);
     if (head.code !== 0 || !SHA.test(head.out)) return no("not_a_repo", folder);
     if (head.out === main.out) return { ok: true, folder, from: head.out, to: main.out, files: 0 };
     // a fast-forward only when the folder's HEAD is in the mirror's main (an unknown commit is the person's own work)

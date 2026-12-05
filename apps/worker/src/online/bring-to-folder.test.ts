@@ -66,11 +66,11 @@ describe("bringToFolder (D-540)", () => {
     await bring(s);
     expect(await bring(s)).toEqual({ ok: true, folder: s.folder, from: s.sha, to: s.sha, files: 0 });
   });
-  it("a changed file or an untracked file that is not ignored → refused, the folder untouched", async () => {
+  it("a changed file, or an untracked file at a path the change brings → refused, the folder untouched", async () => {
     for (const change of ["modified", "untracked", "staged"] as const) {
       const s = setup();
       if (change === "modified") writeFileSync(path.join(s.folder, "a.txt"), "mine\n");
-      if (change === "untracked") writeFileSync(path.join(s.folder, "notes.md"), "mine\n");
+      if (change === "untracked") writeFileSync(path.join(s.folder, "b.txt"), "mine\n");
       if (change === "staged") {
         writeFileSync(path.join(s.folder, "c.txt"), "mine\n");
         git(s.folder, "add", "c.txt");
@@ -81,6 +81,14 @@ describe("bringToFolder (D-540)", () => {
       expect(git(s.folder, "rev-parse", "HEAD")).toBe(s.base);
       expect(git(s.folder, "status", "--porcelain")).not.toBe("");
     }
+  });
+  it("real apps 5.12: an untracked file the change does not bring (the running app's own database) stays and the folder still moves", async () => {
+    const s = setup();
+    writeFileSync(path.join(s.folder, "tablo.db"), "data\n");
+    const r = await bring(s);
+    expect(r).toEqual({ ok: true, folder: s.folder, from: s.base, to: s.sha, files: 2 });
+    expect(readFileSync(path.join(s.folder, "tablo.db"), "utf8")).toBe("data\n");
+    expect(readFileSync(path.join(s.folder, "b.txt"), "utf8")).toBe("new\n");
   });
   it("another branch checked out → refused with the branch it is on", async () => {
     const s = setup();
