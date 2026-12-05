@@ -1,0 +1,109 @@
+import { memoryAdapter } from "better-auth/adapters/memory";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { membership } from "../queries";
+import { asService, asUser } from "../sql";
+import { webDb } from "../web-db.test-helper";
+import { createOnlineAuth, ONLINE_AUTH_PATH, provisionProfile, sessionUser } from "./auth";
+
+// D-909: the online web's sign-in — Better Auth, email + password. Sign-up provisions the profile's own org in the
+// harness database (PGlite with every migration), so two profiles never see each other's projects or tasks.
+const BASE = "http://online.test";
+const SECRET = "test-secret-not-real-0123456789abcdef0123456789"; // test value only
+const PASSWORD = "correct-horse-battery-staple"; // test value only
+
+let db: Awaited<ReturnType<typeof webDb>>;
+beforeAll(async () => (db = await webDb()));
+afterAll(async () => db.end());
+
+let ipSeq = 0;
+function setup(o: { github?: boolean } = {}) {
+  const ip = `198.51.100.${++ipSeq}`;
+  const store: Record<string, unknown[]> = { user: [], session: [], account: [], verification: [] };
+  const auth = createOnlineAuth({
+    database: memoryAdapter(store),
+    secret: SECRET,
+    baseURL: BASE,
+    github: o.github ? { clientId: "gh-test-id", clientSecret: "gh-test-secret" } : null,
+    provision: (p) => provisionProfile(db, p),
+  });
+  const call = (path: string, init: RequestInit & { json?: unknown } = {}) => {
+    const headers = new Headers(init.headers);
+    headers.set("x-forwarded-for", ip);
+    if (init.json !== undefined) {
+      headers.set("content-type", "application/json");
+      if (!headers.has("origin")) headers.set("origin", BASE);
+    }
+    return auth.handler(new Request(`${BASE}${ONLINE_AUTH_PATH}${path}`, { ...init, headers, body: init.json === undefined ? init.body : JSON.stringify(init.json) }));
+  };
+  return { auth, store, call };
+}
+
+const cookieOf = (r: Response): string => r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+
+async function signUp(s: ReturnType<typeof setup>, email: string, name: string): Promise<{ cookie: string; id: string }> {
+  const r = await s.call("/sign-up/email", { method: "POST", json: { email, password: PASSWORD, name } });
+  expect(r.status).toBe(200);
+  const body = (await r.json()) as { user: { id: string } };
+  return { cookie: cookieOf(r), id: body.user.id };
+}
+
+describe("online sign-in (D-909)", () => {
+  it("sign-up gives an httpOnly session and a UUID profile that owns a fresh org", async () => {
+    const s = setup();
+    const r = await s.call("/sign-up/email", { method: "POST", json: { email: "ana@online.test", password: PASSWORD, name: "Ана" } });
+    expect(r.status).toBe(200);
+    const raw = r.headers.getSetCookie().find((c) => c.startsWith("harnova.session_token="));
+    expect(raw).toMatch(/HttpOnly/i);
+    expect(raw).toMatch(/SameSite=Lax/i);
+    const id = ((await r.json()) as { user: { id: string } }).user.id;
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(await membership(db, id)).toMatchObject({ role: "owner" });
+    expect(await sessionUser(s.auth, new Headers({ cookie: cookieOf(r) }))).toBe(id);
+  });
+
+  it("two profiles: neither sees the other's org, project or task", async () => {
+    const s = setup();
+    const a = await signUp(s, "vera@online.test", "Вера");
+    const b = await signUp(s, "georgi@online.test", "Георги");
+    const orgA = (await membership(db, a.id))?.org_id;
+    const orgB = (await membership(db, b.id))?.org_id;
+    expect(orgA && orgB && orgA !== orgB).toBe(true);
+    await asService(db, async (sql) => {
+      await sql.query("insert into public.repos (id, org_id, provider, full_name, remote_url) values ('c9000000-0000-4000-8000-000000000001', $1, 'github', 'vera/shop', 'https://github.com/vera/shop.git')", [orgA]);
+      await sql.query("insert into public.task_types (org_id, repo_id, name, risk_class) values ($1, 'c9000000-0000-4000-8000-000000000001', 'bugfix', 'low')", [orgA]);
+      await sql.query("insert into public.tasks (id, org_id, repo_id, type, agent, text) values ('t_vera_1', $1, 'c9000000-0000-4000-8000-000000000001', 'bugfix', 'claude', 'x')", [orgA]);
+    });
+    const seen = (uid: string) => asUser(db, uid, async (sql) => ({
+      orgs: (await sql.query<{ id: string }>("select id::text as id from public.orgs")).rows.map((x) => x.id),
+      repos: (await sql.query("select 1 from public.repos where full_name = 'vera/shop'")).rows.length,
+      tasks: (await sql.query("select 1 from public.tasks where id = 't_vera_1'")).rows.length,
+    }));
+    expect(await seen(b.id)).toEqual({ orgs: [orgB], repos: 0, tasks: 0 });
+    expect(await seen(a.id)).toEqual({ orgs: [orgA], repos: 1, tasks: 1 });
+  });
+
+  it("a wrong password, a short password and a foreign Origin are refused", async () => {
+    const s = setup();
+    await signUp(s, "dora@online.test", "Дора");
+    expect((await s.call("/sign-in/email", { method: "POST", json: { email: "dora@online.test", password: "wrong-password-123456" } })).status).toBe(401);
+    expect((await s.call("/sign-up/email", { method: "POST", json: { email: "short@online.test", password: "short", name: "x" } })).status).toBe(400);
+    const foreign = await s.call("/sign-in/email", { method: "POST", headers: { origin: "https://evil.example" }, json: { email: "dora@online.test", password: PASSWORD } });
+    expect(foreign.status).toBe(403);
+    const ok = await s.call("/sign-in/email", { method: "POST", json: { email: "dora@online.test", password: PASSWORD } });
+    expect(ok.status).toBe(200);
+  });
+
+  it("no session cookie → no user; a made-up cookie → no user", async () => {
+    const s = setup();
+    expect(await sessionUser(s.auth, new Headers())).toBeNull();
+    expect(await sessionUser(s.auth, new Headers({ cookie: "harnova.session_token=made-up.value" }))).toBeNull();
+  });
+
+  it("GitHub is offered only when its OAuth app is set", async () => {
+    const off = await setup().call("/sign-in/social", { method: "POST", json: { provider: "github", callbackURL: "/" } });
+    expect(off.status).toBeGreaterThanOrEqual(400);
+    const on = await setup({ github: true }).call("/sign-in/social", { method: "POST", json: { provider: "github", callbackURL: "/" } });
+    expect(on.status).toBe(200);
+    expect(((await on.json()) as { url: string }).url).toContain("github.com/login/oauth/authorize");
+  });
+});
