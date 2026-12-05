@@ -1,9 +1,13 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sha256Tag } from "@mandat/contract";
 import { NOTES_HINT, addMemory, learnLessons, loadMemory, shortId, trialShown } from "@mandat/memory";
 import { DEMO_ORG_ID, DEMO_OWNER_ID, DEMO_REPO_ID, seedMinimal } from "./seed.js";
 import { pgliteDb } from "./pglite-db.test-helper.js";
-import { citeFromNotes, learnFromVerdict, memoryForTask, tidyAfterTask } from "./memory.js";
+import { citeFromNotes, learnFromVerdict, memoryForTask, memoryOutcome, tidyAfterTask, utilityAfterVerdict } from "./memory.js";
 
 let shared: Awaited<ReturnType<typeof pgliteDb>>;
 beforeAll(async () => {
@@ -117,5 +121,63 @@ describe("паметта за задача (D-400)", () => {
     const r = await learnFromVerdict(d, { org: DEMO_ORG_ID, user: DEMO_OWNER_ID, repo: DEMO_REPO_ID, remote: "https://example.invalid/x.git", taskType: "bugfix", verdict, verdictHash: `sha256:${"a".repeat(64)}`,
       notes: null, note: "Round half up", previous: ["D1:regression:cart rounds totals"] });
     expect(r.learned.map((m) => m.text)).toEqual(["In bugfix tasks here a first attempt failed on D1:regression:cart rounds totals; the next attempt passed. What helped: Round half up"]);
+  });
+
+  it("AC-3.4: спомен, който назовава файл, липсващ в main, не влиза в блока; наличният влиза", async () => {
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "mem-stale-"));
+    try {
+      const src = path.join(tmp, "src");
+      mkdirSync(path.join(src, "lib"), { recursive: true });
+      writeFileSync(path.join(src, "lib", "cart.ts"), "export const cart = 1;\n");
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: src, env });
+      execFileSync("git", ["add", "-A"], { cwd: src, env });
+      execFileSync("git", ["commit", "-q", "-m", "x"], { cwd: src, env });
+      const mirror = path.join(tmp, "x.git");
+      execFileSync("git", ["clone", "-q", "--bare", src, mirror], { env });
+      const d = await db();
+      const add = (text: string) => addMemory(d, { org: DEMO_ORG_ID, user: DEMO_OWNER_ID, note: { text, kind: "fact", scope: "project", basis: "user_said", repo_id: DEMO_REPO_ID }, source: "human", actor: `human:${DEMO_OWNER_ID}` });
+      await add("The cart total lives in lib/cart.ts");
+      await add("The cart discount lives in lib/discount.ts");
+      const m = await memoryForTask(d, { org: DEMO_ORG_ID, user: DEMO_OWNER_ID, repo: DEMO_REPO_ID, remote: `file://${mirror}`, taskId: "t_mem_1", attempt: 1, text: "Fix the cart discount" });
+      expect(m.block.text).toContain("lib/cart.ts");
+      expect(m.block.text).not.toContain("lib/discount.ts");
+      // an unreadable remote checks nothing: both stay
+      const n = await memoryForTask(d, { org: DEMO_ORG_ID, user: DEMO_OWNER_ID, repo: DEMO_REPO_ID, remote: "https://example.invalid/x.git", taskId: "t_mem_1", attempt: 2, text: "Fix the cart discount" });
+      expect(n.block.text).toContain("lib/discount.ts");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("ML3: изходът с медиана и провалени подписи → ефект на излагането; три помогнали опита издигат пробата, вредата сваля активния и праща известие", async () => {
+    const d = await db();
+    await d.query("delete from public.outbox where kind = 'web_push'");
+    const trial = await learnLessons(d, { org: DEMO_ORG_ID, user: DEMO_OWNER_ID, repo: DEMO_REPO_ID, facts: { task_id: "t_mem_1", attempt: 1, task_type: "bugfix", result: "FAILED", evidence: [], verdict_hash: `sha256:${"a".repeat(64)}`, usd: 0 }, base: "f".repeat(40),
+      candidates: [{ text: "Coupons in the cart are case insensitive", kind: "pitfall", from: "verdict", evidence: [] }], repoFacts: null, createdBy: null });
+    const t = trial.learned[0];
+    const active = await addMemory(d, { org: DEMO_ORG_ID, user: DEMO_OWNER_ID, note: { text: "Edit src/cart.ts only through the helper", kind: "pitfall", scope: "project", basis: "observed", repo_id: DEMO_REPO_ID }, source: "harness", actor: "worker" });
+    expect(t?.status).toBe("trial");
+    if (!t || !active.ok) return;
+    await d.query("update public.memory_items set status = 'active' where id = $1::uuid", [active.item.id]);
+    for (let i = 2; i <= 4; i++) {
+      const id = `t_mem_${i}`;
+      await d.query("insert into public.tasks (id, org_id, repo_id, type, agent, text, created_by, last_result) values ($1, $2, $3, 'bugfix', 'claude', 'x', $4, 'VERIFIED') on conflict (id) do nothing", [id, DEMO_ORG_ID, DEMO_REPO_ID, DEMO_OWNER_ID]);
+      await d.query("insert into public.memory_exposures (org_id, item_id, task_id, attempt, slot, rank, cited) values ($1::uuid, $2::uuid, $3, 1, 'trial', 0, true)", [DEMO_ORG_ID, t.id, id]);
+      await memoryOutcome(d, { org: DEMO_ORG_ID, repo: DEMO_REPO_ID, taskType: "bugfix", taskId: id, attempt: 1, result: "VERIFIED", evidence: [] });
+    }
+    for (let i = 5; i <= 6; i++) {
+      const id = `t_mem_${i}`;
+      await d.query("insert into public.tasks (id, org_id, repo_id, type, agent, text, created_by, last_result) values ($1, $2, $3, 'bugfix', 'claude', 'x', $4, 'FAILED') on conflict (id) do nothing", [id, DEMO_ORG_ID, DEMO_REPO_ID, DEMO_OWNER_ID]);
+      await d.query("insert into public.memory_exposures (org_id, item_id, task_id, attempt, slot, rank, cited) values ($1::uuid, $2::uuid, $3, 1, 'core', 0, true)", [DEMO_ORG_ID, active.item.id, id]);
+      await memoryOutcome(d, { org: DEMO_ORG_ID, repo: DEMO_REPO_ID, taskType: "bugfix", taskId: id, attempt: 1, result: "FAILED", evidence: [{ detector: "D1.base_tests", status: "fail", signature: "D1:regression:src/cart.ts > totals" }, { detector: "EXPORT", status: "pass" }] });
+    }
+    const moves = await utilityAfterVerdict(d, { org: DEMO_ORG_ID, user: DEMO_OWNER_ID, repo: DEMO_REPO_ID, taskId: "t_mem_6", attempt: 1 });
+    expect(moves.map((x) => [x.id, x.to, x.why]).sort()).toEqual([[t.id, "active", "helped"], [active.item.id, "trial", "harmed"]].sort());
+    // only the demotion of an active memory for harm makes a notice (the rest makes no noise)
+    const push = (await d.query<{ payload: { kind: string; item_id: string; title: string } }>("select payload from public.outbox where kind = 'web_push'")).rows.map((r) => r.payload);
+    expect(push).toHaveLength(1);
+    expect(push[0]).toMatchObject({ kind: "memory_demoted", item_id: active.item.id });
+    expect(push[0]?.title).toContain("излезе от ядрото");
   });
 });

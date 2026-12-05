@@ -1,7 +1,8 @@
 import { sha256Tag } from "@mandat/contract";
 import type { Sha256 } from "@mandat/contract";
-import { NOTES_HINT, TRIALS_MAX, addMemory, applyConsolidation, consolidationPlan, estimateTokens, fromAgent, fromPair, fromVerdict, learnLessons, loadMemory, memoryBlock, memoryFromNotes, recordCitations, recordOutcome, recordUsage, rememberLines, renderCore, searchMemory, trialShown, usedFromNotes, writeEpisode } from "@mandat/memory";
-import type { AttemptFacts, LearnOutcome, MemoryBlock, MemoryItem, MemorySql } from "@mandat/memory";
+import { NOTES_HINT, TRIALS_MAX, addMemory, applyConsolidation, applyUtility, consolidationPlan, estimateTokens, fromAgent, fromPair, fromVerdict, learnLessons, loadMemory, medianAttempts, memoryBlock, memoryFromNotes, namedInText, recordCitations, recordOutcome, recordUsage, rememberLines, renderCore, searchMemory, staleAgainstRepo, trialShown, usedFromNotes, utilityOfItems, writeEpisode } from "@mandat/memory";
+import type { AttemptFacts, LearnOutcome, MemoryBlock, MemoryItem, MemorySql, UtilityChange } from "@mandat/memory";
+import { enqueueOutbox } from "./pg-outbox.js";
 import { repoFacts } from "./repo-facts.js";
 
 // D-400: memory in the worker. Before a task: the person's "запомни:" lines become memories, then the frozen core and the
@@ -23,15 +24,22 @@ export interface TaskMemory {
  * The memory part of a task's contract. Always there (ML1, П4): with no memory yet it is only the hint how to suggest
  * and cite one, otherwise a new project never starts to learn. Which memories were in the block → memory_exposures.
  */
-export async function memoryForTask(db: MemorySql, t: { org: string; user: string | null; repo: string; taskId: string; attempt: number; text: string }): Promise<TaskMemory> {
+export async function memoryForTask(db: MemorySql, t: { org: string; user: string | null; repo: string; taskId: string; attempt: number; text: string; /** Mandat's mirror: memories naming what main lacks stay out (ML3) */ remote?: string }): Promise<TaskMemory> {
   const user = t.user ?? NOBODY;
   if (t.user && t.attempt === 1) {
     for (const text of rememberLines(t.text)) {
       await addMemory(db, { org: t.org, user: t.user, note: { text, kind: "preference", scope: "user", basis: "user_said" }, source: "chat", actor: `human:${t.user}`, provenance: { task_id: t.taskId } });
     }
   }
-  const items = await loadMemory(db, { org: t.org, user, repo: t.repo, statuses: ["active", "trial"] });
-  const core = renderCore(items, t.repo);
+  const all = await loadMemory(db, { org: t.org, user, repo: t.repo, statuses: ["active", "trial"] });
+  // ML3 (AC-3.4): a project memory naming a file or a script main no longer has is out of the block (the menu shows why)
+  const names = all.some((m) => m.scope === "project" && (namedInText(m.text).paths.length > 0 || namedInText(m.text).scripts.length > 0));
+  const facts = names && t.remote ? await repoFacts(t.remote).catch(() => null) : null;
+  const stale = new Set(facts ? staleAgainstRepo(all, facts).map((s) => s.id) : []);
+  const items = all.filter((m) => !stale.has(m.id));
+  // ML3 (3.5): the core is ordered by measured utility
+  const util = await utilityOfItems(db, { org: t.org, ids: items.filter((m) => m.status === "active").map((m) => m.id), now: new Date() });
+  const core = renderCore(items, t.repo, undefined, new Map([...util].map(([id, u]) => [id, u.utility])));
   const recall = searchMemory(items, t.text, { repoId: t.repo }).map((h) => h.item);
   // ML2 (3.5): up to 3 trials that fit the task; each is shown by a fair coin seeded by (task, memory), the rest held
   const fit = searchMemory(items, t.text, { repoId: t.repo, status: "trial", limit: TRIALS_MAX }).map((h) => h.item);
@@ -104,7 +112,27 @@ export async function learnFromVerdict(db: MemorySql, t: {
   return { learned: r.learned, supported: r.supported, refused: [...agent.refused, ...r.refused], episode };
 }
 
-/** How the attempt ended goes on every memory that was in front of it (ML1; what ML3 measures helped / harmed by). */
-export async function memoryOutcome(db: MemorySql, t: { org: string; taskId: string; attempt: number; result: "VERIFIED" | "FAILED" | "UNKNOWN" }): Promise<void> {
-  await recordOutcome(db, { org: t.org, task_id: t.taskId, attempt: t.attempt, result: t.result });
+/**
+ * How the attempt ended goes on every memory that was in front of it (ML1), with what each exposure did (ML3): the
+ * median attempts of the task type decide "helped", the attempt's failing signatures decide "harmed".
+ */
+export async function memoryOutcome(db: MemorySql, t: { org: string; repo: string; taskType: string; taskId: string; attempt: number; result: "VERIFIED" | "FAILED" | "UNKNOWN"; evidence: VerdictFacts["evidence"] }): Promise<void> {
+  const median = t.result === "VERIFIED" ? await medianAttempts(db, { org: t.org, repo: t.repo, type: t.taskType }) : null;
+  const failing = t.evidence.filter((e) => (e.status === "fail" || e.status === "unknown") && e.signature).map((e) => e.signature as string);
+  await recordOutcome(db, { org: t.org, task_id: t.taskId, attempt: t.attempt, result: t.result, median, failing });
+}
+
+const clip = (s: string, n: number) => ([...s].length > n ? `${[...s].slice(0, n - 1).join("")}…` : s);
+
+/**
+ * ML3 (3.7): after the verdict the measured use moves the project's memories. The one move that makes a notice is an
+ * active memory leaving the core for harm (4.2: "Спомен X навреди в 2 задачи и излезе от ядрото"); the rest is quiet.
+ */
+export async function utilityAfterVerdict(db: MemorySql, t: { org: string; user: string | null; repo: string; taskId: string; attempt: number }): Promise<UtilityChange[]> {
+  const moves = await applyUtility(db, { org: t.org, user: t.user ?? NOBODY, repo: t.repo, now: new Date() });
+  for (const m of moves.filter((x) => x.from === "active" && x.why === "harmed")) {
+    const title = clip(`Спомен навреди в задачи и излезе от ядрото: ${m.text.replace(/\s+/g, " ")}`, 80);
+    await enqueueOutbox(db, { org_id: t.org, kind: "web_push", idempotency_key: `push:memory:${m.id}:${t.taskId}:${t.attempt}`, payload: { item_id: m.id, kind: "memory_demoted", title } });
+  }
+  return moves;
 }

@@ -30,7 +30,7 @@ import { enqueueOutbox } from "./pg-outbox.js";
 import { claimNext, findConflicts, liveTouches, recordConflicts } from "./coordination.js";
 import { mainHead, rebaseOnto } from "./rebase.js";
 import { ciNote } from "./ci.js";
-import { citeFromNotes, learnFromVerdict, memoryForTask, memoryOutcome, tidyAfterTask } from "./memory.js";
+import { citeFromNotes, learnFromVerdict, memoryForTask, memoryOutcome, tidyAfterTask, utilityAfterVerdict } from "./memory.js";
 import { deliverLocal, mergeLocal } from "./deliver-local.js";
 import { commitSigningKey } from "./signing.js";
 import { finishOracle, oracleTestsFor } from "./oracle.js";
@@ -343,7 +343,7 @@ export async function processTask(d: DaemonDeps, taskId: string): Promise<{ stat
   const selfNote = t.retry_reason === "auto" ? (await d.db.query<{ text: string }>("select text from public.task_activities where task_id = $1 and kind = 'self' order by id desc limit 1", [t.id])).rows[0]?.text : undefined;
   const steerable = t.agent === "fake:steer-echo" || (route.run === "claude" && d.steer === true);
   // D-400: the person's memory for this task (frozen core + the slice for its text); memory never stops a task
-  const mem = await memoryForTask(d.db, { org: t.org_id, user: t.created_by, repo: t.repo_id, taskId: t.id, attempt: t.attempt, text: t.text }).catch((e: unknown) => {
+  const mem = await memoryForTask(d.db, { org: t.org_id, user: t.created_by, repo: t.repo_id, remote: t.remote_url, taskId: t.id, attempt: t.attempt, text: t.text }).catch((e: unknown) => {
     log(`[daemon] ${t.id}: memory skipped: ${e instanceof Error ? e.message.slice(0, 200) : "error"}`);
     return null;
   });
@@ -569,8 +569,8 @@ export async function processTask(d: DaemonDeps, taskId: string): Promise<{ stat
     await bc("BLOCKED", seq, { wait_reason: `infra:${out.error?.code ?? "error"}` });
     return { state: "BLOCKED", verdict: null };
   }
-  // ML1: the attempt's result on every memory that was in front of it
-  if (mem && mem.block.core.length + mem.block.recall.length > 0) await memoryOutcome(d.db, { org: t.org_id, taskId: t.id, attempt: t.attempt, result: v.result }).catch(() => undefined);
+  // ML1: the attempt's result on every memory that was in front of it (trials and held ones too); ML3: what each did
+  if (mem) await memoryOutcome(d.db, { org: t.org_id, repo: t.repo_id, taskType: t.type, taskId: t.id, attempt: t.attempt, result: v.result, evidence: v.evidence }).catch(() => undefined);
   // D-450: what the proxy recorded for this run, in every ending below (replies the client threw away, a failed agent)
   const usd = v.usage.usd;
   const emptyChange = v.evidence.some((e) => e.detector === "EXPORT" && /^0 file\(s\) changed/.test(e.summary));
@@ -805,6 +805,9 @@ async function learnAfterVerdict(d: DaemonDeps, t: TaskRow, v: Verdict, o: { not
     });
   }
   if (r.learned.length + r.supported.length + r.refused.length > 0) d.log?.(`[daemon] ${t.id}: memory learned ${r.learned.length} trial(s), ${r.supported.length} supported, ${r.refused.length} refused`);
+  // ML3: the measured use moves memories (promote a helpful trial, demote a harmful active one — with a notice)
+  const moves = await utilityAfterVerdict(d.db, { org: t.org_id, user: t.created_by, repo: t.repo_id, taskId: t.id, attempt: t.attempt });
+  if (moves.length > 0) d.log?.(`[daemon] ${t.id}: memory moved ${moves.map((m) => `${m.from}→${m.to}`).join(", ")}`);
 }
 
 export async function finishOutcome(d: Pick<DaemonDeps, "db" | "broadcast">, t: { id: string; org_id: string; repo_id: string; type: string; agent: string; is_demo: boolean }, ladder: LadderState, result: "success" | "failure" | "hard_fail" | "neutral", changesetId: string, prNumber: number | null, mergeSha: string): Promise<void> {

@@ -81,3 +81,6 @@ export { hostedFromEnv, workerRole } from "./online/hosted-env.js";
 export type { WorkerRole } from "./online/hosted-env.js";
 // ML2: the red team (R21) screens a real sandbox's notes the way memory learning does
 export { screenAgentNotes } from "@mandat/memory";
+export { runMemoryAblation } from "./memory-ablation.js";
+export type { AblationInput } from "./memory-ablation.js";
+export { latestAblation as latestMemoryAblation, saveAblation as saveMemoryAblation } from "@mandat/memory";

@@ -135,6 +135,7 @@ export function webPushHandler(d: { db: { query<T = Record<string, unknown>>(t: 
     const vapid = vapidFromEnv(d.env ?? process.env);
     if (row.payload.kind === "night_report") return nightPush(row.payload, vapid);
     if (row.payload.kind === "profile_learn") return learnPush(row.payload, vapid);
+    if (row.payload.kind === "memory_demoted") return memoryPush(row.payload, vapid);
     const taskId = String(row.payload.task_id ?? "");
     const kind = String(row.payload.kind ?? "") as NotifyKind;
     if (!/^t_[a-z0-9_]{1,40}$/.test(taskId) || !["waiting", "failed", "merged", "expired", "reverted"].includes(kind)) throw new Error("web_push: bad payload");
@@ -153,6 +154,19 @@ export function webPushHandler(d: { db: { query<T = Record<string, unknown>>(t: 
       if (!r.ok && r.gone) await d.db.query("delete from public.push_subscriptions where id = $1::uuid", [s.id]);
       d.log?.(`[push] ${label} → ${r.ok ? r.status : r.reason}`);
     }
+  }
+  /** ML3: an active memory left the core for harm — the title the worker wrote (the memory's first words), to its org */
+  async function memoryPush(payload: Record<string, unknown>, vapid: Vapid | null): Promise<void> {
+    const itemId = String(payload.item_id ?? "");
+    const title = typeof payload.title === "string" ? [...payload.title].slice(0, 80).join("") : "";
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(itemId) || !title) throw new Error("web_push: bad payload");
+    if (!vapid) {
+      d.log?.("[push] SKIPPED: VAPID keys are not set (docs/setup/push.md)");
+      return;
+    }
+    const m = (await d.db.query<{ org_id: string }>("select org_id::text as org_id from public.memory_items where id = $1::uuid", [itemId])).rows[0];
+    if (!m) return;
+    await sendAll(m.org_id, JSON.stringify({ item_id: itemId, kind: "memory_demoted", title, url: "/memory" }), `memory ${itemId.slice(0, 8)}`, vapid);
   }
   async function learnPush(payload: Record<string, unknown>, vapid: Vapid | null): Promise<void> {
     const trialId = String(payload.trial_id ?? "");

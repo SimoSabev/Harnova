@@ -143,4 +143,13 @@ describe("push-send (локален фалшив push endpoint)", () => {
       srv.close();
     }
   });
+  it("ML3: outbox web_push {item_id, kind: memory_demoted, title}: лош id или празно заглавие → грешка; без VAPID → SKIPPED", async () => {
+    const db = { query: () => Promise.resolve({ rows: [] }) };
+    const id = "50000000-0000-4000-8000-000000000003";
+    await expect(webPushHandler({ db, env: {} })({ payload: { item_id: "nope", kind: "memory_demoted", title: "x" } })).rejects.toThrow();
+    await expect(webPushHandler({ db, env: {} })({ payload: { item_id: id, kind: "memory_demoted", title: "" } })).rejects.toThrow();
+    const logs: string[] = [];
+    await webPushHandler({ db, env: {}, log: (l) => logs.push(l) })({ payload: { item_id: id, kind: "memory_demoted", title: "Спомен навреди" } });
+    expect(logs).toEqual(["[push] SKIPPED: VAPID keys are not set (docs/setup/push.md)"]);
+  });
 });
