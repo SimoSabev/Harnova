@@ -1,0 +1,155 @@
+# D-912: Harnova online on ONE server with Docker (docs/hosting.md). Deployed by Simo, never by the coder.
+#   caddy     the only open ports (443, and 80 for the certificate); TLS by Let's Encrypt for MANDAT_DOMAIN
+#   web       Next.js in online mode: profiles by Better Auth, one org per profile, keys sealed with MANDAT_KEK
+#   worker    runs the tasks: agents in sandboxes through the host's ROOTLESS Docker (SANDBOX_HARDENING, D-700)
+#   llm-proxy the only service with a real key (AGENTS.md rule 2); internal network only, never routed
+#   research  SearXNG for research (its own network with internet access)
+#   postgres  the database (shim + migrations by the one-shot `migrate`); never published
+# web and worker share the volume mandat-home (the project mirrors, D-911) at the same path.
+name: harnova-online
+services:
+  postgres:
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${MANDAT_PG_PASSWORD:?set MANDAT_PG_PASSWORD (random, this terminal only)}
+      POSTGRES_DB: mandat
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d mandat"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+    networks: [db]
+    restart: unless-stopped
+  migrate:
+    image: postgres:17.6-alpine
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGDATABASE: mandat
+      PGPASSWORD: ${MANDAT_PG_PASSWORD:?set MANDAT_PG_PASSWORD}
+    volumes:
+      - ../supabase:/mandat/supabase:ro
+      - ./online/migrate.sh:/mandat/migrate.sh:ro
+    entrypoint: ["sh", "/mandat/migrate.sh"]
+    networks: [db]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+  web:
+    build: { context: .., dockerfile: docker/web/Dockerfile }
+    expose: ["3000"]
+    environment:
+      MANDAT_ONLINE: "1"
+      BETTER_AUTH_URL: https://${MANDAT_DOMAIN:?set MANDAT_DOMAIN}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET (≥ 32 random characters)}
+      MANDAT_WEB_ORIGIN: https://${MANDAT_DOMAIN}
+      MANDAT_DB_URL: postgresql://postgres:${MANDAT_PG_PASSWORD}@postgres:5432/mandat
+      MANDAT_KEK: ${MANDAT_KEK:?set MANDAT_KEK (64 hex characters)}
+      MANDAT_HOME: /home/mandat/.mandat
+      MANDAT_AUTH_GITHUB_ID: ${MANDAT_AUTH_GITHUB_ID:-}
+      MANDAT_AUTH_GITHUB_SECRET: ${MANDAT_AUTH_GITHUB_SECRET:-}
+    volumes:
+      - mandat-home:/home/mandat/.mandat
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=512m", "/opt/mandat/apps/web/.next/cache:rw,nosuid,nodev,size=256m,uid=1001,gid=1001"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [edge, db]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+  worker:
+    build: { context: .., dockerfile: docker/worker/Dockerfile }
+    expose: ["8790"]
+    environment:
+      MANDAT_MODE: worker
+      MANDAT_HOSTED: "1"
+      MANDAT_WORKER_ROLE: all
+      MANDAT_WEBHOOK_HOST: 0.0.0.0
+      MANDAT_WEBHOOK_PORT: "8790"
+      MANDAT_RUNNER_JWT_SECRET: ${MANDAT_RUNNER_JWT_SECRET:?set MANDAT_RUNNER_JWT_SECRET (≥ 32 random characters)}
+      MANDAT_DB_URL: postgresql://postgres:${MANDAT_PG_PASSWORD}@postgres:5432/mandat
+      MANDAT_KEK: ${MANDAT_KEK}
+      MANDAT_HOME: /home/mandat/.mandat
+      MANDAT_SEARXNG_URL: http://research:8080
+      DOCKER_HOST: unix:///run/mandat/docker.sock
+    volumes:
+      - ${MANDAT_ROOTLESS_DOCKER_SOCK:?set MANDAT_ROOTLESS_DOCKER_SOCK}:/run/mandat/docker.sock
+      - mandat-home:/home/mandat/.mandat
+      - mandat-proxy:/home/mandat/.mandat/proxy:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8790/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+    networks: [edge, db, internal, research]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      llm-proxy: { condition: service_started }
+    restart: unless-stopped
+  caddy:
+    image: caddy:2.10.2
+    ports: ["443:443", "80:80"]
+    volumes:
+      - ./online/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    environment:
+      MANDAT_DOMAIN: ${MANDAT_DOMAIN}
+    networks: [edge]
+    depends_on:
+      web: { condition: service_healthy }
+    restart: unless-stopped
+  # the proxy's token secret, made once (32 random bytes); the proxy reads it, the worker mounts it read-only
+  proxy-init:
+    image: ${MANDAT_LLM_PROXY_IMAGE:?pnpm mandat images build}
+    user: "0:0"
+    entrypoint: ["node", "-e", "const fs=require('fs'),c=require('crypto'),d='/var/lib/mandat-proxy',f=d+'/secret';if(!fs.existsSync(f))fs.writeFileSync(f,c.randomBytes(32));fs.chmodSync(f,0o440);fs.chownSync(f,1000,1001);fs.chownSync(d,1000,1001);fs.chmodSync(d,0o750)"]
+    volumes:
+      - mandat-proxy:/var/lib/mandat-proxy
+    network_mode: none
+    restart: "no"
+  llm-proxy:
+    image: ${MANDAT_LLM_PROXY_IMAGE:?pnpm mandat images build}
+    expose: ["8787", "8788"]
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      MANDAT_PROXY_SECRET_FILE: /var/lib/mandat-proxy/secret
+    volumes:
+      - mandat-proxy:/var/lib/mandat-proxy
+    networks: [internal]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      proxy-init: { condition: service_completed_successfully }
+    restart: unless-stopped
+  research:
+    image: searxng/searxng:2026.10.19-81371861f@sha256:5ed0323b5f5f8701264ef65e239a2bd83cb57098f2b971fa30bf79c06eeae271
+    expose: ["8080"]
+    environment:
+      SEARXNG_SECRET: ${MANDAT_SEARXNG_SECRET:?set MANDAT_SEARXNG_SECRET (random)}
+      GRANIAN_HOST: 0.0.0.0
+    volumes:
+      - ../docker/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    tmpfs: ["/var/cache/searxng:rw,nosuid,nodev,size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 512m
+    cpus: 1
+    networks: [research]
+    restart: unless-stopped
+networks:
+  edge: {}
+  db: { internal: true }
+  internal: { internal: true }
+  research: {}
+volumes:
+  pgdata: {}
+  caddy-data: {}
+  mandat-home: {}
+  mandat-proxy: {}

@@ -1,0 +1,22 @@
+# D-912: the online web. Caddy is the only open port (443; 80 only for the certificate's challenge and the redirect).
+# The worker's hosted port gets the GitHub webhooks and the runner protocol (D-700); everything else is the web.
+# The LLM proxy is never routed (it holds the real key; AGENTS.md rule 2).
+{$MANDAT_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 5MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	handle /api/webhooks/* {
+		reverse_proxy worker:8790
+	}
+	handle /api/runner/* {
+		reverse_proxy worker:8790
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}
