@@ -362,6 +362,7 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
     };
     const gateLogs: { tree: string; file: string }[] = [];
     let infraCode: ErrorCode | null = null;
+    let internalError: string | null = null;
     let agentStop: "timeout" | "budget_stop" | "conflict" | "no_tools" | "disk_full" | null = null;
     const startGate = x.startGate ?? startRunGate;
     const user = x.infraUser ?? (await infraUserFor(docker).catch(() => ({ user: "1000:1000" }))).user;
@@ -871,7 +872,9 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
       else if (e instanceof MandatError) infraCode = e.code;
       else {
         infraCode = "E_DOCKER";
-        process.stderr.write(`internal error: ${(e as Error).message}\n`);
+        // real apps 5.12.2026: the cause went only to a stderr nobody reads; keep it (short) on the verdict
+        internalError = String((e as Error)?.message ?? e).replace(/\s+/g, " ").slice(0, 200);
+        process.stderr.write(`internal error: ${internalError}\n`);
       }
       if (interrupted) infraCode = "E_INTERRUPTED";
     } finally {
@@ -899,7 +902,8 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
     const s = Date.now();
     if (infraCode) {
       aliases.push(`infra:${infraCode.replace(/^E_/, "").toLowerCase()}`);
-      set(ev("INFRA", "unknown", `infra: ${infraCode}`, {}, { cls: infraCode.replace(/^E_/, ""), id: "-" }));
+      const why = internalError ? `infra: ${infraCode} (internal error: ${internalError})` : `infra: ${infraCode}`;
+      set(ev("INFRA", "unknown", why.slice(0, 300), internalError ? { internal: internalError } : {}, { cls: infraCode.replace(/^E_/, ""), id: "-" }));
     }
     // E9б (AC-5.5): the advisor reads the verified change; it can only make a human look (REVIEW unknown), never lift
     const reviewed = diffPatch as Buffer | null; // assigned inside the export step's closure

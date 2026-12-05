@@ -538,6 +538,15 @@ describe("runTask (fake docker)", () => {
     expect(stuck.calls.some((x) => x.args[0] === "run" && x.args.includes("claude"))).toBe(false);
   });
 
+  it("an internal error keeps its message in the verdict (real apps 5.12.2026: a bare `infra: E_DOCKER`, the cause only on a stderr nobody reads)", async () => {
+    const docker = new FakeDocker({ head: honest });
+    const a = await go({ docker, x: { recompute: () => Promise.reject(new Error("boom: no space left on device")) } });
+    expect([a.r.verdict?.result, a.r.verdict?.reasons[0]]).toEqual(["UNKNOWN", "infra:docker"]);
+    const infra = det(a.r, "INFRA");
+    expect(infra?.summary).toContain("boom: no space left on device");
+    expect(infra?.data).toEqual({ internal: "boom: no space left on device" });
+  });
+
   it("D-765: an API-key run never scrubs anything", async () => {
     const docker = new FakeDocker({ head: honest });
     await go({ docker });
