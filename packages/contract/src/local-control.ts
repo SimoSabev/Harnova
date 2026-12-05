@@ -165,7 +165,15 @@ export function publicGitUrl(raw: string): { url: string; owner: string; repo: s
   if (!m?.[1] || !m[2] || m[2].endsWith(".")) return null;
   return { url: `https://${u.hostname.toLowerCase()}/${m[1]}/${m[2]}.git`, owner: m[1], repo: m[2] };
 }
-export const AddProjectUrlBody = z.object({ url: z.string().max(300).refine((v) => publicGitUrl(v) !== null, "a public https git address of a known host") }).strict();
+/**
+ * D-918: a GitHub token of the person's (classic ghp_/gho_/ghu_/ghs_/ghr_ or fine-grained github_pat_), for a private
+ * repository. The server uses it for the one clone and never keeps it (the mirror has no remote afterwards).
+ */
+export const GitHubToken = z.string().regex(/^(?:gh[pousr]_[A-Za-z0-9]{30,251}|github_pat_[A-Za-z0-9_]{30,244})$/);
+export const AddProjectUrlBody = z
+  .object({ url: z.string().max(300).refine((v) => publicGitUrl(v) !== null, "a public https git address of a known host"), token: GitHubToken.optional() })
+  .strict()
+  .refine((b) => b.token === undefined || publicGitUrl(b.url)?.url.startsWith("https://github.com/") === true, "a token only for a github.com address");
 export type AddProjectUrlBody = z.infer<typeof AddProjectUrlBody>;
 
 /**

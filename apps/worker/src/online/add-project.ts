@@ -85,7 +85,17 @@ export async function addLocalProject(o: { db: SqlClient; home: string; org: str
  * trusted remote, as for a local folder), its main = the remote's default branch. Only the https protocol is allowed
  * to git, without prompts or credentials; a clone takes at most 2 minutes. `source` is the test's stand-in for the host.
  */
-export async function addRemoteProject(o: { db: SqlClient; home: string; org: string; url: string; tmpRoot?: string; source?: (url: string) => string }): Promise<AddProjectReply> {
+/**
+ * D-918: a private GitHub repository — the profile's own token as one header, for github.com only, through git's
+ * environment config (GIT_CONFIG_COUNT/KEY/VALUE: not on the command line, not written to any config file). The form is
+ * the one actions/checkout uses ([НП] live with a real private repository). Empty for another host or no token.
+ */
+export function gitTokenEnv(cloneUrl: string, token: string | null | undefined): Record<string, string> {
+  if (!token || !cloneUrl.startsWith("https://github.com/")) return {};
+  return { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader", GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}` };
+}
+
+export async function addRemoteProject(o: { db: SqlClient; home: string; org: string; url: string; tmpRoot?: string; source?: (url: string) => string; token?: string | null }): Promise<AddProjectReply> {
   const g = publicGitUrl(o.url);
   if (!g || !/^[0-9a-f-]{36}$/.test(o.org)) return { ok: false, error: "bad_url" };
   const home = real(o.home) ?? path.resolve(o.home);
@@ -94,6 +104,8 @@ export async function addRemoteProject(o: { db: SqlClient; home: string; org: st
   let mirror: string | null = null;
   try {
     const git = cleanGit({ tmpHome: tmp });
+    // D-918: only the clone sees the token; every other git call runs without it
+    const cloneGit = cleanGit({ tmpHome: tmp, env: gitTokenEnv(g.url, o.token) });
     const rows = (await o.db.query<{ id: string; full_name: string; remote_url: string }>("select id::text as id, full_name, remote_url from public.repos where org_id = $1::uuid and provider = 'local'", [o.org])).rows;
     for (const r of rows) {
       const m = r.remote_url.replace(/^file:\/\//, "");
@@ -109,7 +121,7 @@ export async function addRemoteProject(o: { db: SqlClient; home: string; org: st
     mirror = path.join(projects, `${name}.git`);
     const from = o.source ? o.source(g.url) : g.url;
     const clone = await Promise.race([
-      git.run(["-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", `protocol.file.allow=${o.source ? "always" : "never"}`, "clone", "-q", "--bare", "--no-hardlinks", "--single-branch", "--end-of-options", from, mirror], { cwd: tmp }),
+      cloneGit.run(["-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", `protocol.file.allow=${o.source ? "always" : "never"}`, "clone", "-q", "--bare", "--no-hardlinks", "--single-branch", "--end-of-options", from, mirror], { cwd: tmp }),
       new Promise<{ code: number }>((r) => setTimeout(() => r({ code: 124 }), 120_000).unref()),
     ]);
     if (clone.code !== 0) {

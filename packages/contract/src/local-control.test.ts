@@ -128,3 +128,19 @@ describe("D-911: a project by its public git address (the online web)", () => {
     }
   });
 });
+
+describe("D-918: a private GitHub repository by the profile's own token (used for the clone only, never kept)", () => {
+  const classic = ["ghp", "A".repeat(36)].join("_"); // test values only, the shapes of GitHub's tokens
+  const fine = ["github", "pat", "B".repeat(22), "c".repeat(59)].join("_");
+  it("takes GitHub's token shapes, only with a github.com address", async () => {
+    const { AddProjectUrlBody } = await import("./local-control.js");
+    expect(AddProjectUrlBody.safeParse({ url: "https://github.com/a/private", token: classic }).success).toBe(true);
+    expect(AddProjectUrlBody.safeParse({ url: "https://github.com/a/private", token: fine }).success).toBe(true);
+    expect(AddProjectUrlBody.safeParse({ url: "https://gitlab.com/a/private", token: classic }).success).toBe(false);
+    for (const bad of ["", "password123", `${classic}\nx`, `${classic} `, "ghp_short", "Bearer " + classic]) {
+      expect(AddProjectUrlBody.safeParse({ url: "https://github.com/a/private", token: bad }).success, bad).toBe(false);
+    }
+    expect(AddProjectUrlBody.safeParse({ url: "https://github.com/a/public" }).success).toBe(true);
+  });
+});
+
