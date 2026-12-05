@@ -47,7 +47,8 @@ export function memoryAsOf(items: readonly MemoryItem[], history: Readonly<Recor
 
 const URL = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi;
 const PATH = /(?:^|[\s`'"(])((?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,6})(?=$|[\s`'"),;:]|\.(?:\s|$))/g;
-const SCRIPT = /\b(?:pnpm|yarn)(?:\s+run)?\s+([a-z][\w:.-]*)|\bnpm\s+run\s+([a-z][\w:.-]*)/g;
+// a script name ends on a letter or digit: the period, colon or dash closing a sentence is not part of it
+const SCRIPT = /\b(?:pnpm|yarn)(?:\s+run)?\s+([a-z](?:[\w:.-]*\w)?)|\bnpm\s+run\s+([a-z](?:[\w:.-]*\w)?)/g;
 /** package manager commands of their own, not scripts of the project */
 const BUILTIN = new Set(["install", "i", "add", "remove", "rm", "exec", "dlx", "run", "why", "list", "ls", "update", "up", "init", "create", "publish", "audit", "outdated", "store", "config", "help", "link", "unlink", "rebuild", "prune", "fetch", "import", "licenses", "patch", "setup", "env", "root", "bin", "dedupe", "pack", "version", "workspace", "workspaces"]);
 

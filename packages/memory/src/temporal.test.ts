@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mem } from "./items.test-helper.js";
-import { memoryAsOf, staleAgainstRepo } from "./temporal.js";
+import { memoryAsOf, namedInText, staleAgainstRepo } from "./temporal.js";
 import type { TimedEvent } from "./temporal.js";
 
 // Round 2: memory in time. A memory is valid from its creation until it is made invalid; its history (memory_events)
@@ -62,5 +62,13 @@ describe("staleAgainstRepo", () => {
     const url = mem("docs at https://example.com/a/b.html, node 24.22.0", { scope: "project" });
     const old = mem("helpers in src/gone.ts", { scope: "project", status: "archived" });
     expect(staleAgainstRepo([url, old], repo)).toEqual([]);
+  });
+});
+
+describe("namedInText", () => {
+  it("точката в края на изречението не е част от името на скрипта", () => {
+    expect(namedInText("Run the tests here with pnpm test:unit.").scripts).toEqual(["test:unit"]);
+    expect(namedInText("Use npm run lint:fix. Then pnpm build").scripts).toEqual(["lint:fix", "build"]);
+    expect(namedInText("pnpm test.e2e works").scripts).toEqual(["test.e2e"]);
   });
 });
