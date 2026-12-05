@@ -10,6 +10,9 @@ import type { ScanReason } from "./policy.js";
 import { entitiesOf, normalizeKey } from "./text.js";
 import type { ExposureFact, Transition, Utility } from "./utility.js";
 import { effectOf, nextStatus, utilityOf } from "./utility.js";
+import { renderCore } from "./core.js";
+import { goldenGate, sleepPlan } from "./sleep.js";
+import type { SleepPlanner } from "./sleep.js";
 
 // D-400: the memory tables (supabase/migrations/*_memory.sql) as functions. The caller runs them as the server
 // (service_role) after its own permission check; every function still keeps to the org and to the person's own
@@ -73,6 +76,8 @@ export async function addMemory(sql: MemorySql, o: {
   createdBy?: string | null;
   /** ML2: the harness's own record of an attempt (kind episode, active, never in an agent's block) */
   episode?: boolean;
+  /** ML4: a convention a sleep generalized — a trial, and its "created" event carries the sleep's id (for "Върни") */
+  sleep?: string;
 }): Promise<AddResult> {
   const n = o.episode ? { ...o.note, kind: "episode" as const } : o.note;
   if (n.scope === "project" && !n.repo_id) return { ok: false, reason: "no_repo" };
@@ -82,14 +87,14 @@ export async function addMemory(sql: MemorySql, o: {
   const key = normalizeKey(n.text);
   if (same.some((m) => m.scope === n.scope && m.repo_id === (n.scope === "project" ? (n.repo_id ?? null) : null) && normalizeKey(m.text) === key)) return { ok: false, reason: "duplicate" };
   const basis = o.source === "agent_session" || o.source === "agent_sandbox" ? n.basis : null;
-  const status = o.episode ? "active" : initialStatus(o.source, basis);
+  const status = o.episode ? "active" : o.sleep ? "trial" : initialStatus(o.source, basis);
   const r = await sql.query<{ id: string }>(
     `insert into public.memory_items (org_id, user_id, repo_id, scope, kind, text, status, source, basis, entities, provenance, created_by)
      values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10::text[], $11::jsonb, $12::uuid) returning id::text as id`,
     [o.org, n.scope === "user" ? o.user : null, n.scope === "project" ? n.repo_id : null, n.scope, n.kind, n.text, status, o.source, basis, entitiesOf(n.text), JSON.stringify(o.provenance ?? {}), o.createdBy === undefined ? o.user : o.createdBy],
   );
   const id = r.rows[0]?.id ?? "";
-  await event(sql, { org: o.org, id, action: "created", actor: o.actor, after: { text: n.text, status }, task_id: o.provenance?.task_id ?? null });
+  await event(sql, { org: o.org, id, action: "created", actor: o.actor, after: { text: n.text, status, ...(o.sleep ? { sleep: o.sleep } : {}) }, task_id: o.provenance?.task_id ?? null });
   const item = await one(sql, { org: o.org, user: o.user, id });
   if (!item) throw new Error("memory insert lost");
   return { ok: true, item, superseded: status === "active" && !o.episode ? await supersede(sql, o.org, o.user, item, o.actor) : [] };
@@ -454,4 +459,98 @@ export async function latestAblation(sql: MemorySql, o: { org: string }): Promis
   if (!row) return null;
   const p = MemoryAblation.safeParse(typeof row.report === "string" ? JSON.parse(row.report) : row.report);
   return p.success ? { ...p.data, at: row.at } : null;
+}
+
+export interface SleepCounts { moves: number; promoted: number; demoted: number; archived: number; generalized: number; children: number; stale: number }
+export interface SleepRow { id: string; repo_id: string; status: "applied" | "refused" | "undone"; core_before: string; core_after: string; counts: Partial<SleepCounts>; reason: string | null; at: string; undone_at: string | null }
+
+/**
+ * ML4 (3.4): one night's sleep of a project's memory. The golden gate runs first on the same planner: under D-401's
+ * thresholds the sleep is refused whole (a row says why) and nothing changes. Otherwise its moves, conventions and
+ * merged children are written, every event carrying the sleep's id, and the row keeps the core hash before and after.
+ */
+export async function runSleep(sql: MemorySql, o: { org: string; user: string; repo: string; facts: RepoFacts | null; now: Date; planner?: SleepPlanner }): Promise<{ id: string; status: "applied" | "refused"; counts: SleepCounts; core_before: string; core_after: string; reason?: string }> {
+  const planner = o.planner ?? sleepPlan;
+  const items = await loadMemory(sql, { org: o.org, user: o.user, repo: o.repo, statuses: ["active", "trial"] });
+  const utility = await utilityOfItems(sql, { org: o.org, ids: items.map((m) => m.id), now: o.now });
+  const plan = planner(items, { repo: o.repo, utility, facts: o.facts, now: o.now });
+  const counts: SleepCounts = { moves: 0, promoted: 0, demoted: 0, archived: 0, generalized: 0, children: 0, stale: plan.stale.length };
+  const gate = goldenGate(planner);
+  if (!gate.ok) {
+    const g = gate.result;
+    const reason = `golden set under D-401: recall@5 ${g.recallAt5.toFixed(2)}, updates ${g.updates.toFixed(2)}, abstain ${g.abstain.toFixed(2)}`;
+    const r = await sql.query<{ id: string }>(
+      "insert into public.memory_sleeps (org_id, repo_id, status, core_before, core_after, counts, reason) values ($1::uuid, $2::uuid, 'refused', $3, $3, $4::jsonb, $5) returning id::text as id",
+      [o.org, o.repo, plan.coreBefore, JSON.stringify(counts), reason],
+    );
+    return { id: r.rows[0]?.id ?? "", status: "refused", counts, core_before: plan.coreBefore, core_after: plan.coreBefore, reason };
+  }
+  const id = (await sql.query<{ id: string }>(
+    "insert into public.memory_sleeps (org_id, repo_id, status, core_before, core_after) values ($1::uuid, $2::uuid, 'applied', $3, $3) returning id::text as id", [o.org, o.repo, plan.coreBefore],
+  )).rows[0]?.id ?? "";
+  const byId = new Map(items.map((m) => [m.id, m]));
+  for (const mv of plan.moves) {
+    const r = await sql.query(
+      `update public.memory_items set status = $3, invalid_at = case when $3 = 'invalid' then now() else invalid_at end, updated_at = now()
+        where org_id = $1::uuid and id = $2::uuid and status = $4 returning id`, [o.org, mv.id, mv.to, mv.from],
+    );
+    if (r.rows.length === 0) continue;
+    const action = mv.to === "active" ? "promoted" : mv.to === "archived" ? "archived" : "demoted";
+    await event(sql, { org: o.org, id: mv.id, action, actor: "consolidation", before: { status: mv.from, superseded_by: byId.get(mv.id)?.superseded_by ?? null }, after: { status: mv.to, why: mv.why, sleep: id } });
+    counts.moves++;
+    if (action === "promoted") counts.promoted++;
+    else if (action === "archived") counts.archived++;
+    else counts.demoted++;
+  }
+  for (const g of plan.generalize) {
+    const add = await addMemory(sql, { org: o.org, user: o.user, note: { text: g.text, kind: "convention", scope: "project", basis: "observed", repo_id: o.repo }, source: "consolidation", actor: "consolidation", provenance: { evidence: g.evidence }, createdBy: null, sleep: id });
+    if (!add.ok) continue;
+    counts.generalized++;
+    for (const c of g.children) {
+      const was = byId.get(c);
+      const r = await sql.query("update public.memory_items set status = 'archived', superseded_by = $3::uuid, updated_at = now() where org_id = $1::uuid and id = $2::uuid and status in ('active', 'trial') returning id", [o.org, c, add.item.id]);
+      if (r.rows.length === 0 || !was) continue;
+      await event(sql, { org: o.org, id: c, action: "merged", actor: "consolidation", before: { status: was.status, superseded_by: was.superseded_by }, after: { into: add.item.id, sleep: id } });
+      counts.children++;
+    }
+  }
+  const after = renderCore((await loadMemory(sql, { org: o.org, user: o.user, repo: o.repo, statuses: ["active"] })).filter((m) => !plan.stale.some((s) => s.id === m.id)), o.repo, undefined,
+    new Map([...(await utilityOfItems(sql, { org: o.org, ids: items.map((m) => m.id), now: o.now }))].map(([k, u]) => [k, u.utility]))).hash;
+  await sql.query("update public.memory_sleeps set core_after = $2, counts = $3::jsonb where id = $1::uuid", [id, after, JSON.stringify(counts)]);
+  return { id, status: "applied", counts, core_before: plan.coreBefore, core_after: after };
+}
+
+/** "Върни" on a sleep: every event of it reversed, newest first — moved and merged memories get their old status back, its conventions are archived. */
+export async function undoSleep(sql: MemorySql, o: { org: string; id: string }): Promise<{ ok: true; restored: number } | { ok: false; reason: "not_applied" }> {
+  const row = (await sql.query<{ status: string }>("select status from public.memory_sleeps where org_id = $1::uuid and id = $2::uuid", [o.org, o.id])).rows[0];
+  if (row?.status !== "applied") return { ok: false, reason: "not_applied" };
+  const evs = (await sql.query<{ item_id: string; action: string; before: { status?: MemoryStatus; superseded_by?: string | null } | null }>(
+    "select item_id::text as item_id, action, before from public.memory_events where org_id = $1::uuid and after ->> 'sleep' = $2 order by id desc", [o.org, o.id],
+  )).rows;
+  let restored = 0;
+  for (const e of evs) {
+    if (e.action === "created") {
+      await sql.query("update public.memory_items set status = 'archived', updated_at = now() where org_id = $1::uuid and id = $2::uuid", [o.org, e.item_id]);
+      await event(sql, { org: o.org, id: e.item_id, action: "archived", actor: "consolidation", after: { undo: o.id } });
+    } else if (e.before?.status) {
+      await sql.query(
+        `update public.memory_items set status = $3, superseded_by = $4::uuid, invalid_at = case when $3 = 'invalid' then invalid_at else null end, updated_at = now() where org_id = $1::uuid and id = $2::uuid`,
+        [o.org, e.item_id, e.before.status, e.before.superseded_by ?? null],
+      );
+      await event(sql, { org: o.org, id: e.item_id, action: "restored", actor: "consolidation", after: { status: e.before.status, undo: o.id } });
+    } else continue;
+    restored++;
+  }
+  await sql.query("update public.memory_sleeps set status = 'undone', undone_at = now() where id = $1::uuid", [o.id]);
+  return { ok: true, restored };
+}
+
+/** The sleeps of an org (or one project), newest first: the "Научено" chronicle of the Memory screen. */
+export async function listSleeps(sql: MemorySql, o: { org: string; repo?: string; limit?: number }): Promise<SleepRow[]> {
+  const r = await sql.query<SleepRow>(
+    `select id::text as id, repo_id::text as repo_id, status, core_before, core_after, counts, reason, ${TS("created_at")} as at, ${TS("undone_at")} as undone_at
+       from public.memory_sleeps where org_id = $1::uuid and ($2::uuid is null or repo_id = $2::uuid) order by created_at desc, id desc limit $3`,
+    [o.org, o.repo ?? null, Math.min(100, o.limit ?? 20)],
+  );
+  return r.rows;
 }

@@ -2,5 +2,5 @@
 // This module is intentionally separate from the main index to keep test data
 // out of the library runtime. Import explicitly:
 //   import { GOLDEN, evaluate } from "@mandat/memory/eval";
-export { GOLDEN, evaluate } from "./eval.js";
+export { GOLDEN, GOLDEN_NOW, GOLDEN_REPO, evaluate, passes } from "./eval.js";
 export type { EvalResult, GoldenCase } from "./eval.js";

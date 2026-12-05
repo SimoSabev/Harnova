@@ -73,15 +73,25 @@ export const GOLDEN = Object.freeze({ seeds: SEEDS, cases: CASES });
 
 export interface EvalResult { recallAt5: number; updates: number; abstain: number; failures: string[] }
 
-/** Runs the golden set: consolidation first (as Mandat does after writes), then a search per question. */
-export function evaluate(): EvalResult {
+/** The golden set's project (a transform that needs the repo, like the sleep, gets it). */
+export const GOLDEN_REPO = REPO;
+/** The day the golden set is evaluated on. */
+export const GOLDEN_NOW = new Date("2026-10-26T00:00:00Z");
+
+/**
+ * Runs the golden set: consolidation first (as Mandat does after writes), then a search per question. ML4: `transform`
+ * is what a sleep would do to memory (its plan applied to the golden memories); the sleep is refused when the result
+ * falls under the thresholds of D-401 (`passes`).
+ */
+export function evaluate(transform?: (items: readonly MemoryItem[]) => MemoryItem[]): EvalResult {
   const { items: list, id } = items();
-  const plan = consolidationPlan(list, new Date("2026-10-26T00:00:00Z"));
-  const consolidated = list.map((m) => {
+  const plan = consolidationPlan(list, GOLDEN_NOW);
+  const tidy = list.map((m) => {
     const s = plan.supersede.find((x) => x.old === m.id);
     const d = plan.duplicates.find((x) => x.drop === m.id);
     return s ? { ...m, status: "invalid" as const, superseded_by: s.by } : d ? { ...m, status: "archived" as const, superseded_by: d.keep } : m;
   });
+  const consolidated = transform ? transform(tidy) : tidy;
   const failures: string[] = [];
   let found = 0, recallN = 0, upd = 0, updN = 0, abst = 0, abstN = 0;
   for (const c of CASES) {
@@ -104,3 +114,6 @@ export function evaluate(): EvalResult {
   }
   return { recallAt5: found / recallN, updates: updN === 0 ? 1 : upd / updN, abstain: abstN === 0 ? 1 : abst / abstN, failures };
 }
+
+/** D-401's thresholds: recall@5 ≥ 0.9, updated facts and abstention 100%. */
+export const passes = (r: EvalResult): boolean => r.recallAt5 >= 0.9 && r.updates === 1 && r.abstain === 1;
