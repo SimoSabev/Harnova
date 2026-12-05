@@ -18,7 +18,8 @@
 | `postgres` | базата; никога не е публикувана | db (вътрешна) |
 | `migrate` | еднократно: shim + миграциите, всяка веднъж | db |
 
-`web` и `worker` делят тома `mandat-home` (огледалата на проектите, D-911).
+Уебът не пази нищо на диск: проект по адрес е заявка, която worker-ът клонира в своя `mandat-home` (D-921). Затова
+уебът може да е и на Vercel, с базата в Supabase и worker-а на VPS: `docs/hosting-vercel.md` (D-924).
 
 ## 1. Сървър (VPS)
 
@@ -212,7 +213,8 @@ docker compose -p harnova-online exec -T postgres pg_dump -U postgres mandat | g
 
 ## Локална проба (без сървър)
 
-Само Postgres, миграциите и уеба, на `http://127.0.0.1:3100` (без TLS, без worker и прокси). Тайните са за пробата,
+Само Postgres, миграциите и уеба, на `http://127.0.0.1:3100` (без TLS, без worker и прокси; без worker „Добави проект“
+отговаря, че хранилището още се копира). Тайните са за пробата,
 във файл в scratch папка, не в хранилището: `BETTER_AUTH_SECRET`, `MANDAT_KEK`, `MANDAT_PG_PASSWORD` и
 `MANDAT_WEB_DB_PASSWORD` и `MANDAT_WORKER_DB_PASSWORD` (без тях `migrate` спира — уебът и worker-ът влизат като
 `mandat_web` и `mandat_worker`, D-915, D-920):
@@ -234,6 +236,7 @@ docker compose -p harnova-online-try -f deploy/docker-compose.online.yml -f depl
 - Частни хранилища: клониране с GitHub токен на профила (D-918); PR и webhooks към частно хранилище искат GitHub App.
 - Онлайн няма: вход в CLI абонамент, терминал на хоста, локални папки, системни задачи, глас на живо — те са на
   десктопа. Настройките ги крият.
-- Ограничението на опитите за вход е в паметта на един `web` (един екземпляр); адресът е истинският само след стъпка 1.5.
+- Ограничението на опитите за вход е в базата (D-922), общо за всички копия на уеба; адресът е истинският само след
+  стъпка 1.5 (на Vercel — `x-vercel-forwarded-for`, D-923).
 - Уебът и worker-ът влизат в базата като `mandat_web` и `mandat_worker` (D-915, D-920); суперпотребителят `postgres` е
   само в `postgres` и `migrate`.

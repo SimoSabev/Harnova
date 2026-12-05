@@ -5,8 +5,9 @@
 **Решения:** D-908 (какво зависи от компютъра и как става онлайн), D-909 (профили), D-910 (ключове), D-911 (проект от
 git адрес), D-912 (хостинг), D-913 (код за одобрения); втора част: D-914 (ключ на профила в проксито), D-915 (роля на
 базата), D-916 (думи онлайн), D-917 (IP зад прокси), D-918 (частни GitHub хранилища); трета част: D-919 (проучване и
-разговори с ключа на профила), D-920 (роля на worker-а в базата) в `docs/decisions.md`. Стъпки за сървъра:
-`docs/hosting.md`.
+разговори с ключа на профила), D-920 (роля на worker-а в базата); четвърта част (Vercel): D-921 (проект чрез
+worker-а), D-922 (лимитът на входа в базата), D-923 (адресът на Vercel, search_path), D-924 (Vercel + Supabase + VPS)
+в `docs/decisions.md`. Стъпки: `docs/hosting.md` (един VPS) или `docs/hosting-vercel.md` (Vercel + Supabase + VPS).
 
 ## Какво е направено
 
@@ -52,6 +53,19 @@ git адрес), D-912 (хостинг), D-913 (код за одобрения);
 Колко стига ролята на worker-а: онлайн тестовете му бяха пуснати временно с всяка заявка като `service_role` — 373
 минаха; петте паднали са тестове, които нарочно подправят данни, или демо/локалният seed, не код на worker-а онлайн
 (D-920).
+
+## Четвърта част (5.12.2026): уебът на Vercel, базата в Supabase, worker-ът на VPS
+
+Симо избра Vercel. Vercel пуска само функции без диск и без Docker, затова на него е само уебът; worker-ът, проксито и
+търсачката остават на VPS с Docker, а базата е в Supabase.
+
+| Част | Какво | Доказателство |
+|---|---|---|
+| Проект чрез worker-а (D-921) | уебът вече не клонира и не пише на диск: „Добави проект“ е заявка в `private.project_adds`, токенът на частно хранилище запечатан с KEK; worker-ът клонира, отговаря и трие токена; уебът чака до 50 s, иначе „още се копира“. Уебът е без git и без общ том | `project-adds.test.ts` (7), `keys.test.ts`, pgTAP `vercel_web` |
+| Лимитът на входа в базата (D-922) | Better Auth брои опитите в `better_auth."rateLimit"`, общо за всички копия на уеба | `auth.test.ts`: две копия над една база — 5 + 5 опита, 11-ият отказан и от двете |
+| Адресът и пуловете (D-923) | на Vercel адресът е `x-vercel-forwarded-for`; `search_path` на Better Auth идва от ролята `mandat_web` (pooler-ът на Supabase може да не подаде параметри при свързване); по-малки пулове на копие | `config.test.ts`, `auth.test.ts`, pgTAP |
+| Деплой (D-924) | `apps/web/vercel.json`; `deploy/docker-compose.worker.yml` (migrate към Supabase без shim, worker, прокси, търсачка; нищо публикувано); нови имена в `.env.example`; `docs/hosting-vercel.md` | `online-compose.test.ts` |
+| Намерена грешка | уебът и `docs/hosting.md` дават `MANDAT_KEK` като 64 hex знака, а worker-ът го четеше само като base64 → онлайн worker-ът не би отворил ключовете на профилите. Вече приема и двете | `envelope.test.ts` |
 
 ## Проверка в браузъра (локална проба)
 
@@ -113,12 +127,33 @@ upstream е покрит от e2e теста.
    хранилище трябва GitHub App (docs/setup/github-apps.md). С истински токен не е пробвано [НП].
 4. **Онлайн няма** вход в CLI абонамент, терминал на хоста, локални папки, системни задачи и глас на живо (D-908) —
    те остават на десктопа.
-5. **Повече от един `web`.** Ограничението на опитите за вход е в паметта; при няколко екземпляра — в базата.
-   Истинският IP на клиента зад rootless Docker е проверен само по документацията [НП] — да се види на VPS-а.
+5. **Деплоят на Vercel и Supabase не е пробван** (на Симо е): pnpm 12 в build-а на Vercel, ролите `mandat_web` и
+   `mandat_worker` през pooler-а на Supabase, правото на `postgres` там да даде `service_role` — [НП], списъкът е в
+   `docs/hosting-vercel.md`. Истинският IP на клиента зад rootless Docker (вариантът с един VPS) — също [НП].
 6. **Изпращане на имейли** (потвърждение, забравена парола) не е включено: няма пощенска услуга.
 7. Истински сървър, домейн и GitHub OAuth приложение не са пробвани — те са на Симо (списъкът по-долу).
 
 ## Какво трябва да направи Симо
+
+### Път с Vercel (избран, D-924; подробно `docs/hosting-vercel.md`)
+
+1. **Supabase:** нов проект (напр. `eu-central-1`); паролата на базата в мениджър на пароли; от **Connect** — хостът на
+   pooler-а (session 5432 и transaction 6543).
+2. **VPS с Docker** (за worker-а, проксито и търсачката; Vercel няма Docker): Ubuntu 24.04, ≥ 4 vCPU / 8 GB, rootless
+   Docker, ufw само 22. Кодът и `pnpm mandat images build`.
+3. **Тайните** (`openssl rand`): `BETTER_AUTH_SECRET`, `MANDAT_KEK` (един и същ на Vercel и на VPS-а),
+   `MANDAT_WEB_DB_PASSWORD`, `MANDAT_WORKER_DB_PASSWORD`, `MANDAT_RUNNER_JWT_SECRET`, `MANDAT_SEARXNG_SECRET`.
+4. **VPS:** `~/harnova-worker.env` по таблицата в `docs/hosting-vercel.md`, т. 3, после
+   `docker compose -p harnova-worker --env-file ~/harnova-worker.env -f deploy/docker-compose.worker.yml up -d --build`
+   (миграциите отиват в Supabase и ролите `mandat_web`/`mandat_worker` получават вход).
+5. **Vercel:** проект от хранилището, Root Directory `apps/web`, променливите от `docs/hosting-vercel.md`, т. 4
+   (`MANDAT_DB_URL` е `mandat_web` през transaction pooler-а; `ENABLE_EXPERIMENTAL_COREPACK=1`). За GitHub вход —
+   OAuth приложение с Callback към адреса на Vercel.
+6. **Проверка:** `/login` → 200, профил → API ключ → проект по адрес (worker-ът го клонира) → задача; 11 грешни входа →
+   429. Петте [НП] точки в края на `docs/hosting-vercel.md` се виждат тук.
+7. **Сливане:** прегледай клона `web-online` и го слей в `main`, когато решиш.
+
+### Път с един VPS (D-912; `docs/hosting.md`)
 
 1. **Хостинг акаунт и плащане:** VPS с Ubuntu 24.04, ≥ 4 vCPU / 8 GB / 80 GB (напр. Hetzner CX32; цената провери при наемане).
    Добави своя SSH ключ.

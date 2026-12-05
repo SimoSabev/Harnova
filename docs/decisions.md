@@ -9410,3 +9410,59 @@ disable trigger`, промяна на `private.hidden_tests`) или демо/л
 `service_role` чете и пише всяка публична таблица, дневникът остава само за добавяне, чете ключовете и скритите тестове,
 вика `ledger_append` и `store_api_key`, не чете файлове на сървъра. `scripts/online-compose.test.ts`: адресът на
 worker-а е с `mandat_worker`; паролата на суперпотребителя е само в `postgres` и `migrate`.
+
+## D-921 — „Добави проект“ онлайн е заявка, която worker-ът клонира (5.12.2026)
+
+**Решение.** Уебът вече не клонира и не пише на диск. Проект по адрес → ред в `private.project_adds` (миграция
+`20261205000921_vercel_web.sql`, само `service_role`): адресът след `publicGitUrl`, токенът на частно хранилище (D-918)
+запечатан с KEK (AES-256-GCM, асоциирани данни `project:<id>`, `packages/llm-proxy` `KeyProvider`). Worker-ът
+(`projectAddsLoop`, онлайн само при `MANDAT_ORG_KEYS=1`) взима заявката (`for update skip locked`; заявка, оставена
+„working“ 10 минути, се взима отново), клонира с `addRemoteProject` (D-911), записва отговора и **винаги** трие токена.
+Уебът чака отговора до 50 s; иначе `queued` (нова стойност в `AddProjectReply`, packages/contract) и проектът се
+появява после. `MANDAT_HOME`, общият том и git изчезват от уеба (`docker/web/Dockerfile`, compose).
+**Защо.** На Vercel функцията няма свой постоянен диск и няма git; и в compose е по-чисто: огледалата са само там,
+където се ползват (worker-ът).
+**Проверка.** `apps/worker/src/online/project-adds.test.ts` (7): заявка → клониране → отговор; друг org не чете
+отговора; токенът никога не е в чист вид, стига до клонирането и се трие (и при неуспех); лош адрес — без ред; уебът
+чака; цикълът обслужва всички. `apps/web/src/lib/server/online/keys.test.ts`, `supabase/tests/vercel_web.test.sql`.
+**Намерено по пътя.** Уебът и `docs/hosting.md` дават `MANDAT_KEK` като 64 hex знака, а `loadKek` на worker-а го четеше
+само като base64 → онлайн worker-ът не би отворил ключовете на профилите. `loadKek` вече приема и двете (base64 на 32
+байта е 44 знака с „=“, не се застъпват); тест в `envelope.test.ts`.
+
+## D-922 — лимитът на опитите за вход е в базата (5.12.2026)
+
+**Решение.** Better Auth `rateLimit.storage = "database"` (в `wiring.ts`; тестовете с memory адаптер избират сами),
+таблица `better_auth."rateLimit"` с колоните, които Better Auth 1.7.14 очаква (`@better-auth/core/dist/db/get-tables.mjs`:
+`key` unique, `count`, `lastRequest` bigint в милисекунди), права само за `mandat_web`.
+**Защо.** Vercel пуска много копия на уеба; лимит в паметта би бил по копие (10 опита × N копия).
+**Проверка.** `auth.test.ts`: две копия над една база — 5 + 5 грешни опита от един адрес, 11-ият е отказан и от
+двете; друг адрес минава. pgTAP: таблицата, един ред на адрес и път, никоя потребителска роля не я чете.
+
+## D-923 — адресът на клиента на Vercel; search_path на Better Auth от ролята (5.12.2026)
+
+**Решение.** С `VERCEL=1` (системна променлива на Vercel, https://vercel.com/docs/environment-variables/system-environment-variables,
+5.12.2026) лимитът чете адреса от `x-vercel-forwarded-for`: Vercel го пише сам и не пропуска подаден от клиента
+(https://vercel.com/docs/headers/request-headers, 5.12.2026); иначе `X-Forwarded-For` от Caddy (D-917). Пулът на Better
+Auth вече не подава `-c search_path=better_auth` при свързване: `alter role mandat_web set search_path = better_auth,
+public, extensions`. На Vercel пуловете са по-малки (2 и 3 връзки на копие).
+**Защо.** Pooler-ът на Supabase (Supavisor) е пътят на Vercel до базата; transaction режимът не пази сесийни настройки
+(https://supabase.com/docs/guides/database/connecting-to-postgres, 5.12.2026), а настройката на ролята се прилага при
+всеки вход. Всички други заявки на уеба назовават схемата си и никоя публична таблица не носи име на таблица на Better
+Auth (проверено по миграциите), така че better_auth отпред не променя нищо за тях.
+**Проверка.** `config.test.ts` (заглавката по място), `auth.test.ts` (Vercel заглавката печели над подправен
+`X-Forwarded-For`), pgTAP (настройката на `mandat_web`).
+
+## D-924 — Vercel за уеба, Supabase за базата, VPS за worker-а (5.12.2026)
+
+**Решение.** Симо избра този път пред „всичко на един VPS“ (D-912). `apps/web/vercel.json`: Root Directory `apps/web`,
+инсталация от корена и build на `@mandat/web...`, както `docker/web/Dockerfile`; Node от `engines` (24.x). VPS половина:
+`deploy/docker-compose.worker.yml` — `migrate` (към Supabase през session pooler-а, без shim при `MANDAT_DB_SUPABASE=1`),
+`worker`, `proxy-init`, `llm-proxy`, `research`; без уеб, Postgres и Caddy, нищо публикувано. Нови имена в
+`.env.example` (само имена). Стъпки: `docs/hosting-vercel.md`.
+**Защо.** Агентите искат Docker, а Vercel го няма — worker-ът и проксито остават на машина с Docker; уебът на Vercel
+получава домейн, TLS и CDN без Caddy; Supabase е общата база, до която стигат и двете.
+**Непроверено [НП]** (до първия деплой, който е на Симо): pnpm 12 в build-а на Vercel (Corepack); дали `postgres` в
+Supabase може да даде `service_role` на `mandat_worker`; роли `mandat_web.<ref>` през pooler-а; `SET LOCAL ROLE` в
+transaction режим; 60 s `maxDuration` за `/api/repos`.
+**Проверка.** `scripts/online-compose.test.ts` (уебът без общ том; VPS половината — само тези пет услуги, никакви
+портове, worker като `mandat_worker`, migrate без shim; проксито в режим по org; `vercel.json`).

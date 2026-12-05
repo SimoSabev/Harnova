@@ -56,6 +56,11 @@
 ## Текуща задача
 Обзор „докъде сме“ (3.12.2026): [status.md](status.md).
 
+5.12.2026 (D-921…D-924, клон `web-online`, четвърта част): уебът на Vercel, базата в Supabase, worker-ът на VPS —
+„Добави проект“ е заявка, която worker-ът клонира (уебът без диск и git), лимитът на входа в базата, адресът на
+клиента на Vercel, `deploy/docker-compose.worker.yml`, `apps/web/vercel.json`, `docs/hosting-vercel.md`; поправен
+`MANDAT_KEK` (hex от уеба срещу base64 във worker-а). Деплоят е на Симо.
+
 5.12.2026 (D-919, D-920, клон `web-online`, трета част): проучването и разговорите онлайн също плащат с ключа на
 профила (с изключена резерва на оператора — без 403), worker-ът влиза като `mandat_worker` без superuser (сесиите му
 са `service_role`), e2e тест уеб → worker → прокси → фалшив upstream без истински ключ.
