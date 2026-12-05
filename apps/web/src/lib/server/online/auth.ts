@@ -70,6 +70,12 @@ export async function sessionUser(auth: OnlineAuth, headers: Headers): Promise<s
   return id && UUID.test(id) ? id : null;
 }
 
+/** D-913: the signed-in profile's email (the label of its code app), or null. */
+export async function sessionEmail(auth: OnlineAuth, headers: Headers): Promise<string | null> {
+  const s = await auth.api.getSession({ headers }).catch(() => null);
+  return typeof s?.user.email === "string" && s.user.email !== "" ? s.user.email : null;
+}
+
 const ProfileIn = z.object({ id: z.string().regex(UUID), email: z.string().trim().min(3).max(320), name: z.string().max(200) });
 
 /** Sign-up's second half in the harness database: the auth.users row and the personal org (returns its id). */

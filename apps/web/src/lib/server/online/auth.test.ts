@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { membership } from "../queries";
 import { asService, asUser } from "../sql";
 import { webDb } from "../web-db.test-helper";
-import { createOnlineAuth, ONLINE_AUTH_PATH, provisionProfile, sessionUser } from "./auth";
+import { createOnlineAuth, ONLINE_AUTH_PATH, provisionProfile, sessionEmail, sessionUser } from "./auth";
 
 // D-909: the online web's sign-in — Better Auth, email + password. Sign-up provisions the profile's own org in the
 // harness database (PGlite with every migration), so two profiles never see each other's projects or tasks.
@@ -59,6 +59,9 @@ describe("online sign-in (D-909)", () => {
     expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(await membership(db, id)).toMatchObject({ role: "owner" });
     expect(await sessionUser(s.auth, new Headers({ cookie: cookieOf(r) }))).toBe(id);
+    // D-913: the code app's label is the profile's email, read from its session (the web cannot read auth.users)
+    expect(await sessionEmail(s.auth, new Headers({ cookie: cookieOf(r) }))).toBe("ana@online.test");
+    expect(await sessionEmail(s.auth, new Headers())).toBeNull();
   });
 
   it("two profiles: neither sees the other's org, project or task", async () => {

@@ -25,8 +25,11 @@ describe("settingsGroups", () => {
       ["ai", ["api-keys", "models"]],
       ["agents", ["tools"]],
       ["you", ["look", "voice"]],
-      ["more", ["roles"]],
+      ["more", ["security", "roles"]],
     ]);
+    // D-913: the code app (TOTP) for approvals is set by the person online; elsewhere it is not a settings page
+    expect(settingsGroups({ authLocal: false, account: "hidden" }).flatMap((g) => g.items).map((i) => i.id)).not.toContain("security");
+    expect(settingsGroups({ authLocal: false, account: "hidden", online: true }).flatMap((g) => g.items).find((i) => i.id === "security")?.href).toBe("/settings/security");
   });
   it("every page keeps its address; local access is marked as the desktop app's", () => {
     const all = settingsGroups({ authLocal: false, account: "signed_in" }).flatMap((g) => g.items);
