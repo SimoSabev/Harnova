@@ -562,6 +562,29 @@ Claude Code и Codex вече пазят тайните зад прокси — 
   return count;
 }
 
+// pptxgenjs 4.0.1 leaves two faults PowerPoint may "repair": [Content_Types].xml lists a slideMaster part per
+// slide that does not exist, and the layout's slide-number placeholder reuses the id of a shape on the slide.
+async function fixPackage(file) {
+  const fs = require('fs');
+  const JSZip = require(require.resolve('jszip', { paths: [require.resolve('pptxgenjs')] }));
+  const zip = await JSZip.loadAsync(fs.readFileSync(file));
+  const ct = await zip.file('[Content_Types].xml').async('string');
+  const fixedCt = ct.replace(/<Override PartName="\/([^"]+)"[^>]*\/>/g, (m, part) => (zip.file(part) ? m : ''));
+  zip.file('[Content_Types].xml', fixedCt);
+  for (const name of Object.keys(zip.files).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n))) {
+    let xml = await zip.file(name).async('string');
+    const ids = [...xml.matchAll(/<p:cNvPr id="(\d+)"/g)].map((m) => Number(m[1]));
+    let next = Math.max(0, ...ids) + 1;
+    const seen = new Set();
+    xml = xml.replace(/<p:cNvPr id="(\d+)"/g, (m, id) => {
+      if (!seen.has(id)) { seen.add(id); return m; }
+      const n = String(next++); seen.add(n); return `<p:cNvPr id="${n}"`;
+    });
+    zip.file(name, xml);
+  }
+  fs.writeFileSync(file, await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
+}
+
 (async () => {
   const need = new Map();
   build(new pptxgen(), (n, c) => { need.set(n + '|' + c, [n, c]); return PIXEL; }, true);
@@ -571,5 +594,6 @@ Claude Code и Codex вече пазят тайните зад прокси — 
   const count = build(pres, (n, c) => cache.get(n + '|' + c), false);
   await pres.writeFile({ fileName: OUT });
   await applyTheme(OUT, THEME);
+  await fixPackage(OUT);
   console.log('wrote', OUT, count, 'slides');
 })();
