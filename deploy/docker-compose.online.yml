@@ -2,7 +2,8 @@
 #   caddy     the only open ports (443, and 80 for the certificate); TLS by Let's Encrypt for MANDAT_DOMAIN
 #   web       Next.js in online mode: profiles by Better Auth, one org per profile, keys sealed with MANDAT_KEK
 #   worker    runs the tasks: agents in sandboxes through the host's ROOTLESS Docker (SANDBOX_HARDENING, D-700)
-#   llm-proxy the only service with a real key (AGENTS.md rule 2); internal network only, never routed
+#   llm-proxy the only service with a real key (AGENTS.md rule 2); org mode: each profile pays with its own key (D-914);
+#             meets the worker on `internal` and the agents' gates on mandat-upstream; never published
 #   research  SearXNG for research (its own network with internet access)
 #   postgres  the database (shim + migrations by the one-shot `migrate`); never published
 # web and worker share the volume mandat-home (the project mirrors, D-911) at the same path.
@@ -30,6 +31,8 @@ services:
       PGUSER: postgres
       PGDATABASE: mandat
       PGPASSWORD: ${MANDAT_PG_PASSWORD:?set MANDAT_PG_PASSWORD}
+      # D-915: the web's own login (not a superuser); hex, so it is safe inside the web's database URL
+      MANDAT_WEB_DB_PASSWORD: ${MANDAT_WEB_DB_PASSWORD:?set MANDAT_WEB_DB_PASSWORD (openssl rand -hex 24)}
     volumes:
       - ../supabase:/mandat/supabase:ro
       - ./online/migrate.sh:/mandat/migrate.sh:ro
@@ -46,7 +49,7 @@ services:
       BETTER_AUTH_URL: https://${MANDAT_DOMAIN:?set MANDAT_DOMAIN}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET (≥ 32 random characters)}
       MANDAT_WEB_ORIGIN: https://${MANDAT_DOMAIN}
-      MANDAT_DB_URL: postgresql://postgres:${MANDAT_PG_PASSWORD}@postgres:5432/mandat
+      MANDAT_DB_URL: postgresql://mandat_web:${MANDAT_WEB_DB_PASSWORD}@postgres:5432/mandat
       MANDAT_KEK: ${MANDAT_KEK:?set MANDAT_KEK (64 hex characters)}
       MANDAT_HOME: /home/mandat/.mandat
       MANDAT_AUTH_GITHUB_ID: ${MANDAT_AUTH_GITHUB_ID:-}
@@ -76,6 +79,9 @@ services:
       MANDAT_HOME: /home/mandat/.mandat
       MANDAT_SEARXNG_URL: http://research:8080
       DOCKER_HOST: unix:///run/mandat/docker.sock
+      # D-914: every run pays with its profile's own key (unsealed when the run starts, handed to the proxy's memory)
+      MANDAT_ORG_KEYS: "1"
+      MANDAT_PROXY_ADMIN_HOST: mandat-llm-proxy
     volumes:
       - ${MANDAT_ROOTLESS_DOCKER_SOCK:?set MANDAT_ROOTLESS_DOCKER_SOCK}:/run/mandat/docker.sock
       - mandat-home:/home/mandat/.mandat
@@ -115,12 +121,18 @@ services:
     image: ${MANDAT_LLM_PROXY_IMAGE:?pnpm mandat images build}
     expose: ["8787", "8788"]
     environment:
+      # D-914: the operator's keys are used only with MANDAT_PROXY_OPERATOR_FALLBACK=1; leave them empty otherwise
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       MANDAT_PROXY_SECRET_FILE: /var/lib/mandat-proxy/secret
+      MANDAT_PROXY_ORG_KEYS: "1"
+      MANDAT_PROXY_OPERATOR_FALLBACK: ${MANDAT_PROXY_OPERATOR_FALLBACK:-0}
+      MANDAT_PROXY_OPENAI_PRICES: ${MANDAT_PROXY_OPENAI_PRICES:-}
     volumes:
       - mandat-proxy:/var/lib/mandat-proxy
-    networks: [internal]
+    networks:
+      internal: { aliases: [mandat-llm-proxy] }
+      upstream: { aliases: [mandat-llm-proxy] }
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -148,6 +160,8 @@ networks:
   db: { internal: true }
   internal: { internal: true }
   research: {}
+  # the shared bridge the worker's gates join (packages/sandbox ensureUpstreamNetwork); made here first, with this name
+  upstream: { name: mandat-upstream }
 volumes:
   pgdata: {}
   caddy-data: {}

@@ -1,0 +1,45 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+// D-914: on the online server every profile pays with its own key. The proxy runs in org mode (the operator's key only
+// with an explicit setting); the gates the worker starts meet it on mandat-upstream under the name they expect
+// (mandat-llm-proxy); the worker reaches its admin port by that name. Only the proxy and the gates are on that network.
+const root = path.resolve(import.meta.dirname, "..");
+const { parse } = createRequire(path.join(root, "packages/contract/package.json"))("yaml") as { parse: (s: string) => unknown };
+type Net = string[] | Record<string, { aliases?: string[] } | null>;
+interface Svc { environment?: Record<string, string>; networks?: Net }
+const c = parse(readFileSync(path.join(root, "deploy/docker-compose.online.yml"), "utf8")) as { services: Record<string, Svc>; networks: Record<string, { name?: string; internal?: boolean }> };
+const nets = (s: Svc | undefined): string[] => (Array.isArray(s?.networks) ? s.networks : Object.keys(s?.networks ?? {}));
+const aliases = (s: Svc | undefined, n: string): string[] => (Array.isArray(s?.networks) ? [] : (s?.networks?.[n]?.aliases ?? []));
+
+describe("deploy/docker-compose.online.yml (D-914)", () => {
+  const proxy = c.services["llm-proxy"];
+  const worker = c.services.worker;
+  it("the proxy runs in org mode; the operator fallback is off unless the operator sets it", () => {
+    expect(proxy?.environment?.MANDAT_PROXY_ORG_KEYS).toBe("1");
+    expect(proxy?.environment?.MANDAT_PROXY_OPERATOR_FALLBACK).toBe("${MANDAT_PROXY_OPERATOR_FALLBACK:-0}");
+  });
+  it("the worker reads each org's keys and reaches the proxy's admin port by name", () => {
+    expect(worker?.environment?.MANDAT_ORG_KEYS).toBe("1");
+    expect(worker?.environment?.MANDAT_PROXY_ADMIN_HOST).toBe("mandat-llm-proxy");
+    expect(aliases(proxy, "internal")).toContain("mandat-llm-proxy");
+    expect(nets(worker)).toContain("internal");
+  });
+  it("the gates meet the proxy on mandat-upstream; no other service is there", () => {
+    const up = Object.entries(c.networks).find(([, n]) => n.name === "mandat-upstream")?.[0];
+    expect(up).toBeDefined();
+    expect(c.networks[up as string]?.internal).not.toBe(true); // the proxy's way to the providers
+    expect(aliases(proxy, up as string)).toContain("mandat-llm-proxy");
+    for (const [name, s] of Object.entries(c.services)) if (name !== "llm-proxy") expect(nets(s)).not.toContain(up);
+  });
+  it("D-915: the web signs in to Postgres as mandat_web, never as the superuser; migrate gives it its password", () => {
+    expect(c.services.web?.environment?.MANDAT_DB_URL).toMatch(/^postgresql:\/\/mandat_web:\$\{MANDAT_WEB_DB_PASSWORD\}@postgres:5432\/mandat$/);
+    expect(c.services.migrate?.environment?.MANDAT_WEB_DB_PASSWORD).toMatch(/^\$\{MANDAT_WEB_DB_PASSWORD:\?/);
+    const sh = readFileSync(path.join(root, "deploy/online/migrate.sh"), "utf8");
+    expect(sh).toContain("\\getenv pw MANDAT_WEB_DB_PASSWORD");
+    expect(sh).toContain("alter role mandat_web login password :'pw'");
+    expect(sh).not.toMatch(/-v\s+pw=/); // never on the command line
+  });
+});
