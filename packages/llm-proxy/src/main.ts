@@ -17,7 +17,7 @@ const openaiUpstream = process.env.MANDAT_UPSTREAM_OPENAI ?? "https://api.openai
 const openaiKey = process.env.OPENAI_API_KEY ?? "";
 let prices: Record<string, OpenAiRate> = {};
 try {
-  prices = JSON.parse(process.env.MANDAT_PROXY_OPENAI_PRICES ?? "{}") as Record<string, OpenAiRate>;
+  prices = JSON.parse(process.env.MANDAT_PROXY_OPENAI_PRICES || "{}") as Record<string, OpenAiRate>;
 } catch {
   process.stderr.write("mandat-llm-proxy: MANDAT_PROXY_OPENAI_PRICES is not JSON; OpenAI models are not allowed\n");
 }
