@@ -8,6 +8,7 @@ import { StatusBadge, card } from "../../ui";
 import { listChannels } from "../../../lib/server/channels";
 import { db } from "../../../lib/server/db";
 import { controlKeys } from "../../../lib/server/keys";
+import { requestKeys } from "../../../lib/server/online/request-keys";
 import { pageCtx } from "../../../lib/server/page";
 
 // D-293: where the API keys of the real agents go — the proxy only. The agent gets a one-task token, never the key.
@@ -23,7 +24,7 @@ const hhmm = (iso: string, locale: string) => new Date(iso).toLocaleTimeString(l
 export async function OlderKeySections() {
   const c = await pageCtx();
   const t = await getT();
-  const ctl = controlKeys(process.env);
+  const ctl = controlKeys(process.env) ?? requestKeys(); // D-910: online, the profile's own keys
   const s = (await ctl?.status()) ?? { proxy: "unavailable" as const, providers: [] };
   const accounts = (await ctl?.accounts()) ?? [];
   const channels = await listChannels(db(), c.uid, c.org);

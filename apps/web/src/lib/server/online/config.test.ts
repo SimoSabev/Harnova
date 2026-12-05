@@ -20,7 +20,9 @@ describe("online config (D-909)", () => {
   });
 
   it("GitHub only with both halves of its OAuth app; the KEK only as 64 hex characters", () => {
-    expect(onlineConfig(BASE)).toMatchObject({ github: null, kek: null });
+    expect(onlineConfig(BASE)).toMatchObject({ github: null, kek: null, home: null });
+    expect(onlineConfig({ ...BASE, MANDAT_HOME: "/home/mandat/.mandat" })?.home).toBe("/home/mandat/.mandat");
+    expect(onlineConfig({ ...BASE, MANDAT_HOME: "relative/dir" })?.home).toBeNull();
     const full = onlineConfig({ ...BASE, MANDAT_AUTH_GITHUB_ID: "gh-id", MANDAT_AUTH_GITHUB_SECRET: "gh-test", MANDAT_KEK: KEK });
     expect(full?.github).toEqual({ clientId: "gh-id", clientSecret: "gh-test" });
     expect(full?.kek?.length).toBe(32);

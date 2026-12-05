@@ -12,7 +12,7 @@ import { Shell } from "./shell";
 export async function settingsMap(): Promise<SettingsGroup[]> {
   const local = controlKeys(process.env) !== null;
   const account = local ? await accountMenu() : "hidden";
-  return settingsGroups({ authLocal: authMode() === "local", account });
+  return settingsGroups({ authLocal: authMode() === "local", account, online: authMode() === "online" });
 }
 
 // D-873: one frame for every settings page — the settings' column on the left (from tablet width up), the page on the

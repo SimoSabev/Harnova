@@ -13,6 +13,8 @@ export interface OnlineConfig {
   github: OAuthPair | null;
   /** the key-encryption key for the profiles' API keys (private.api_keys, D-313); null = keys cannot be saved */
   kek: Buffer | null;
+  /** D-911: MANDAT_HOME, the folder the web shares with the worker (project mirrors); null = projects cannot be added */
+  home: string | null;
   trustedOrigins: string[];
 }
 
@@ -44,6 +46,7 @@ export function onlineConfig(env: Env = process.env): OnlineConfig | null {
     dbUrl,
     github: id && gh ? { clientId: id, clientSecret: gh } : null,
     kek: kek.success ? Buffer.from(kek.data, "hex") : null,
+    home: env.MANDAT_HOME?.startsWith("/") ? env.MANDAT_HOME : null,
     trustedOrigins: [baseURL],
   };
 }

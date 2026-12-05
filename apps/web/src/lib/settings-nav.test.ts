@@ -19,6 +19,15 @@ describe("settingsGroups", () => {
     expect(ids(settingsGroups({ authLocal: false, account: "hidden" })).at(-1)).toEqual(["more", ["roles", "system"]]);
     expect(ids(settingsGroups({ authLocal: true, account: "hidden" })).at(-1)).toEqual(["more", ["system"]]);
   });
+
+  it("D-910: the online web shows only what works without the person's computer — no CLI subscriptions, no local access, no system jobs", () => {
+    expect(ids(settingsGroups({ authLocal: false, account: "hidden", online: true }))).toEqual([
+      ["ai", ["api-keys", "models"]],
+      ["agents", ["tools"]],
+      ["you", ["look", "voice"]],
+      ["more", ["roles"]],
+    ]);
+  });
   it("every page keeps its address; local access is marked as the desktop app's", () => {
     const all = settingsGroups({ authLocal: false, account: "signed_in" }).flatMap((g) => g.items);
     expect(Object.fromEntries(all.map((i) => [i.id, i.href]))).toEqual({

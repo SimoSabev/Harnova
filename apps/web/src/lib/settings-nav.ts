@@ -24,8 +24,12 @@ const ITEM: Record<SettingsId, SettingsItem> = {
   system: { id: "system", href: "/system", title: "system.title", hint: "settings.nav.systemHint" },
 };
 
-export function settingsGroups(o: { authLocal: boolean; account: "hidden" | "off" | "signed_in" }): SettingsGroup[] {
+// D-910: the online web (`online`) has no computer of the person's behind it — no CLI subscription sign-in, no local
+// access, no system jobs of `mandat local`; keys, models, tools, look, voice and roles stay.
+const NEEDS_COMPUTER: ReadonlySet<SettingsId> = new Set(["subscriptions", "local", "system"]);
+
+export function settingsGroups(o: { authLocal: boolean; account: "hidden" | "off" | "signed_in"; online?: boolean }): SettingsGroup[] {
   const more: SettingsId[] = [...(o.authLocal && o.account !== "hidden" ? ["account" as const] : []), ...(o.authLocal ? [] : ["roles" as const]), "system"];
   const groups: [SettingsGroupId, SettingsId[]][] = [["ai", ["subscriptions", "api-keys", "models"]], ["agents", ["tools", "local"]], ["you", ["look", "voice"]], ["more", more]];
-  return groups.map(([id, items]) => ({ id, title: `settings.group.${id}` as Key, items: items.map((i) => ITEM[i]) }));
+  return groups.map(([id, items]) => ({ id, title: `settings.group.${id}` as Key, items: items.filter((i) => !(o.online && NEEDS_COMPUTER.has(i))).map((i) => ITEM[i]) }));
 }
