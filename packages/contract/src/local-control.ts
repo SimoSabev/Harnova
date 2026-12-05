@@ -142,7 +142,7 @@ export const AddProjectBody = z.object({ path: LocalPath }).strict();
 export type AddProjectBody = z.infer<typeof AddProjectBody>;
 export const AddProjectReply = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), repo_id: z.string().uuid(), full_name: z.string().min(1).max(200), created: z.boolean() }).strict(),
-  z.object({ ok: z.literal(false), error: z.enum(["not_a_folder", "not_git", "no_commits", "inside_home", "failed", "bad_url", "unreachable"]) }).strict(),
+  z.object({ ok: z.literal(false), error: z.enum(["not_a_folder", "not_git", "no_commits", "inside_home", "failed", "bad_url", "unreachable", "queued"]) }).strict(),
 ]);
 export type AddProjectReply = z.infer<typeof AddProjectReply>;
 

@@ -67,7 +67,7 @@ describe("AddProject (D-388)", () => {
   });
   it("the reply: the project, or one of the known reasons", () => {
     expect(AddProjectReply.safeParse({ ok: true, repo_id: "d0000000-0000-4000-8000-0000000000b1", full_name: "local/shop", created: true }).success).toBe(true);
-    for (const error of ["not_a_folder", "not_git", "no_commits", "inside_home", "failed"]) expect(AddProjectReply.safeParse({ ok: false, error }).success, error).toBe(true);
+    for (const error of ["not_a_folder", "not_git", "no_commits", "inside_home", "failed", "bad_url", "unreachable", "queued"]) expect(AddProjectReply.safeParse({ ok: false, error }).success, error).toBe(true);
     expect(AddProjectReply.safeParse({ ok: false, error: "boom" }).success).toBe(false);
   });
 });

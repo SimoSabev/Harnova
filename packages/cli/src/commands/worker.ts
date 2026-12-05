@@ -6,7 +6,7 @@ import type { LimitWindow } from "@mandat/contract";
 import { fakeGitHub, octokitGitHub } from "@mandat/gate-github";
 import type { BenchRunner, Db, EvolveTick, JobTick, NightTick, SelfFinishTick, TwinTick } from "@mandat/worker";
 import type { GitHubPort } from "@mandat/gate-github";
-import { broadcasterFromEnv, chatModelFor, closeExpiredHeld, recordChatWindows, commitSigningKey, conversationLoop, dbUrl, drainHarnessOutbox, evolveTick, heldDays, hostedFromEnv, jobTick, hostConfig, isDbConnectionError, isProcessing, nightShiftTick, observerRecorder, openDb, orgKeyPusher, orgKeyReader, selfFinishTick, startHostedServer, startWebhookServer, pgKeyStore, pollCi, runBaseline, runDaemonOnce, sweepOverdue, twinTick, vetMcpDocker, workerRole } from "@mandat/worker";
+import { broadcasterFromEnv, chatModelFor, closeExpiredHeld, recordChatWindows, commitSigningKey, conversationLoop, dbUrl, drainHarnessOutbox, evolveTick, heldDays, hostedFromEnv, jobTick, hostConfig, isDbConnectionError, isProcessing, nightShiftTick, observerRecorder, openDb, orgKeyPusher, orgKeyReader, selfFinishTick, startHostedServer, startWebhookServer, pgKeyStore, pollCi, projectAddsLoop, runBaseline, runDaemonOnce, sweepOverdue, twinTick, vetMcpDocker, workerRole } from "@mandat/worker";
 import { loadKek } from "@mandat/llm-proxy";
 import { realDockerRunner } from "@mandat/sandbox";
 import { profilePrintExec, researchDeps, researchLoop } from "./research.js";
@@ -269,6 +269,8 @@ export async function workerCommand(io: Io, o: { home: string; once: boolean; po
   const jobs = jobTicker({ env, now: () => Date.now(), log: (l) => io.stderr(`${l}
 `), tick: () => jobTick({ db, log: (l) => io.stderr(`${l}
 `), modelFor: (r) => chatModelFor({ proxy: existsSync(secretPath) ? chatProxy : null, profileExec: chatExec, ...(pushKeys ? { orgKeys: pushKeys } : {}) }, r) }) });
+  // D-921: online, the web may have no disk of its own (Vercel); it asks for a project by address and this worker clones it
+  const projects = orgKeys ? projectAddsLoop({ db, home: o.home, kek: loadKek({ env, mandatHome: o.home }), log: (l) => io.stderr(`${l}\n`) }, { once: o.once, pollMs: 1000, ...(o.signal ? { signal: o.signal } : {}) }) : Promise.resolve();
   try {
     await workerSlots({
       slots,
@@ -304,6 +306,7 @@ export async function workerCommand(io: Io, o: { home: string; once: boolean; po
     });
     await research;
     await chat;
+    await projects;
     return 0;
   } finally {
     await new Promise<void>((r) => (hooks ? hooks.close(() => r()) : r()));
