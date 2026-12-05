@@ -309,6 +309,32 @@ export function cliDelta(line: string): { kind: "thinking" | "writing"; text: st
   if (d.type === "text_delta" && typeof d.text === "string") return { kind: "writing", text: d.text };
   return null;
 }
+/** real apps 5.12.2026: a model that only repeats one short piece (seen: "\n\n\n<invoke_placeholder>" for minutes) */
+export const MODEL_LOOPED = "the model repeated itself in a loop";
+/** a watch over a stream's appended text: true once its last `window` characters are one piece of at most `maxPeriod`
+ *  characters repeated. Every row of such a stream is a sign of life, so the stall check never stops it. Checked every
+ *  `every` new characters (a stream comes a few characters at a time). Ordinary prose, code or a rule line is not periodic
+ *  over 2000 characters. */
+export function loopWatch(o: { window?: number; maxPeriod?: number; every?: number } = {}): (chunk: string) => boolean {
+  const window = o.window ?? 2000;
+  const maxPeriod = o.maxPeriod ?? 64;
+  const every = o.every ?? 500;
+  let tail = "";
+  let fresh = 0;
+  return (chunk) => {
+    tail = (tail + chunk).slice(-window);
+    fresh += chunk.length;
+    if (tail.length < window || fresh < every) return false;
+    fresh = 0;
+    for (let p = 1; p <= maxPeriod; p++) {
+      let i = p;
+      while (i < tail.length && tail.charCodeAt(i) === tail.charCodeAt(i - p)) i++;
+      if (i === tail.length) return true;
+    }
+    return false;
+  };
+}
+
 /** D-647: onWindows gets the subscription's windows (5 h, week, …) as the stream last reported them, never the answer */
 export function cliModel(o: { channel: RouterChannel; exec: CliExec; onWindows?: (w: LimitWindow[]) => void }): ModelClient {
   return {
@@ -316,15 +342,33 @@ export function cliModel(o: { channel: RouterChannel; exec: CliExec; onWindows?:
     async complete(r, signal) {
       const live = r.onLive;
       const so = { thinking: "", writing: "" };
-      const onLine = live
-        ? (line: string) => {
-            const d = cliDelta(line);
-            if (!d) return;
-            so[d.kind] += d.text;
-            live({ kind: d.kind, text: so[d.kind] });
-          }
-        : undefined;
-      const out = await o.exec(cliArgv(o.channel.model, r.system), r.user, signal, onLine);
+      // real apps 5.12.2026: a looping answer is stopped through its own signal (the CLI's container goes with it)
+      const watch = { thinking: loopWatch(), writing: loopWatch() };
+      const own = new AbortController();
+      let looped = false;
+      const onOuter = () => own.abort();
+      if (signal?.aborted) own.abort();
+      signal?.addEventListener("abort", onOuter, { once: true });
+      const onLine = (line: string) => {
+        const d = cliDelta(line);
+        if (!d) return;
+        so[d.kind] += d.text;
+        live?.({ kind: d.kind, text: so[d.kind] });
+        if (!looped && watch[d.kind](d.text)) {
+          looped = true;
+          own.abort();
+        }
+      };
+      let out: string;
+      try {
+        out = await o.exec(cliArgv(o.channel.model, r.system), r.user, own.signal, onLine);
+      } catch (e) {
+        if (looped) throw new MandatError("E_RESEARCH_MODEL", MODEL_LOOPED);
+        throw e;
+      } finally {
+        signal?.removeEventListener("abort", onOuter);
+      }
+      if (looped) throw new MandatError("E_RESEARCH_MODEL", MODEL_LOOPED);
       const rows = streamRows(out);
       const windows = rows.map((x) => claudeLimitWindows(x)).findLast((w) => w !== null);
       if (windows) o.onWindows?.(windows);

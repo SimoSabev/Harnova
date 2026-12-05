@@ -5,7 +5,7 @@ import type { ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { RoleModels, STALLED, cliArgv, failCause, cliModel, cliStreamRow, fakeModel, localModel, parseJsonLoose, proxyModel } from "./model.js";
+import { MODEL_LOOPED, RoleModels, STALLED, cliArgv, failCause, cliModel, cliStreamRow, fakeModel, localModel, loopWatch, parseJsonLoose, proxyModel } from "./model.js";
 import type { CallRecord, ModelClient } from "./model.js";
 import type { RouterChannel } from "./router.js";
 
@@ -207,6 +207,36 @@ describe("model clients (D-404)", () => {
     expect((await m.complete({ system: "s", user: "u", maxTokens: 10, json: false, onLive: (l) => live.push(l) })).text).toBe("hello");
     expect(live).toContainEqual({ kind: "thinking", text: "Plan it." });
     expect(live.at(-1)).toEqual({ kind: "writing", text: "hello" });
+  });
+  // real apps 5.12.2026: the model wrote "\n\n\n<invoke_placeholder>" again and again — 2.3 MB in 4 minutes, every row a
+  // sign of life, so nothing stopped it before the 15-minute cap (night demo 3.12: 9 min 51 s)
+  it("loopWatch: a stream that only repeats a short piece is a loop; ordinary text, a rule line or code is not", () => {
+    const w = loopWatch();
+    let hit = false;
+    for (let i = 0; i < 400 && !hit; i++) hit = w("\n\n\n<invoke") || w("_placeholder>");
+    expect(hit).toBe(true);
+    const prose = loopWatch();
+    const words = "Проектът е нов: README е планът, а кодът ще се строи на части. The shop sells cups, tea and candles; prices are whole stotinki. ".split(" ");
+    let n = 0;
+    for (let i = 0; i < 2000; i++) n += prose(`${words[(i * 7) % words.length]} `) ? 1 : 0;
+    expect(n).toBe(0);
+    const rule = loopWatch();
+    expect(rule(`${"-".repeat(120)}\n| a | b |\n`)).toBe(false);
+    const code = loopWatch();
+    let c = 0;
+    for (let i = 0; i < 300; i++) c += code(`  expect(f(${i})).toBe(${i * 2});\n`) ? 1 : 0;
+    expect(c).toBe(0);
+  });
+  it("a subscription call that loops is stopped early (its CLI gets the abort) and says so", async () => {
+    const delta = (t: string) => JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: t } } });
+    let aborted = false;
+    const m = cliModel({ channel: ch("max", "cli_profile"), exec: async (_argv, _stdin, signal, onLine) => {
+      for (let i = 0; i < 5000 && !signal?.aborted; i++) onLine?.(delta(i % 2 === 0 ? "\n\n\n<invoke" : "_placeholder>"));
+      aborted = signal?.aborted === true;
+      throw new MandatError("E_INTERRUPTED", "the call was stopped");
+    } });
+    await expect(m.complete({ system: "s", user: "u", maxTokens: 10, json: true })).rejects.toThrow(new RegExp(`^${MODEL_LOOPED}$`));
+    expect(aborted).toBe(true);
   });
   it("live test 27.11 (D-780): a stream row is a sign of life, except the CLI's own api_retry (it waits, the model does not answer)", () => {
     expect(cliStreamRow(JSON.stringify({ type: "system", subtype: "init" }))).toEqual({ kind: "progress" });
