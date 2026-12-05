@@ -81,7 +81,7 @@ function KeyItem({ row, canEdit, onChanged }: { row: KeyRow; canEdit: boolean; o
 
 const FIRST: ProviderId = "anthropic";
 
-function AddKey({ onSaved }: { onSaved: () => void }) {
+function AddKey({ onSaved, online }: { onSaved: () => void; online: boolean }) {
   const t = useT();
   const [provider, setProvider] = useState<ProviderId>(FIRST);
   const info = PROVIDERS[provider];
@@ -125,7 +125,7 @@ function AddKey({ onSaved }: { onSaved: () => void }) {
       <label className="block text-sm">
         <span className="font-medium">{t("apikeys.provider")}</span>
         <Select className="mt-1.5" value={provider} onChange={(v) => pick(v as ProviderId)}
-          options={keyProviderGroups().flatMap((g) => g.ids.map((id) => ({ value: id, label: PROVIDERS[id].label, group: t(GROUP[g.group]) })))} />
+          options={keyProviderGroups(online).flatMap((g) => g.ids.map((id) => ({ value: id, label: PROVIDERS[id].label, group: t(GROUP[g.group]) })))} />
         <span className="mt-1.5 block"><AgentNote agent={info.agent} /></span>
       </label>
       <label className="block text-sm">
@@ -143,7 +143,7 @@ function AddKey({ onSaved }: { onSaved: () => void }) {
         <span className="font-medium">{t("conn.key")}</span>
         <input className={`${input} mt-1.5 font-mono`} type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} required={!ownAddress} minLength={20} maxLength={512} />
         <span className="mt-1 block text-xs text-mute">
-          {t("conn.keyPrivacy")}{" "}
+          {t(online ? "conn.keyPrivacyOnline" : "conn.keyPrivacy")}{" "}
           {info.keyPage && <a href={info.keyPage} target="_blank" rel="noopener noreferrer" className="underline">{t("conn.getKey")}</a>}
         </span>
       </label>
@@ -159,7 +159,7 @@ function AddKey({ onSaved }: { onSaved: () => void }) {
 }
 
 /** The API keys section: the saved keys, then the add form (owners only). */
-export function ApiKeysPanel({ connections, canEdit }: { connections: Connection[]; canEdit: boolean }) {
+export function ApiKeysPanel({ connections, canEdit, online = false }: { connections: Connection[]; canEdit: boolean; online?: boolean }) {
   const t = useT();
   const router = useRouter();
   const rows = keyRows(connections);
@@ -171,7 +171,7 @@ export function ApiKeysPanel({ connections, canEdit }: { connections: Connection
           ? <p className={`${card} p-5 text-sm text-mute`}>{t("apikeys.none")}</p>
           : <ul className={`${card} divide-y divide-line`}>{rows.map((r) => <KeyItem key={`${r.id}:${r.status ?? ""}`} row={r} canEdit={canEdit} onChanged={() => router.refresh()} />)}</ul>}
       </section>
-      {canEdit && <AddKey onSaved={() => router.refresh()} />}
+      {canEdit && <AddKey onSaved={() => router.refresh()} online={online} />}
     </div>
   );
 }

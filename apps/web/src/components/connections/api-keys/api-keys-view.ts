@@ -37,10 +37,13 @@ const STATUS: Record<KeyCheck, { tone: Tone; label: Key }> = {
 };
 export const statusOf = (s: KeyCheck | null): { tone: Tone; label: Key } => (s === null ? { tone: "gray", label: "apikeys.status.unchecked" } : STATUS[s]);
 
-/** The providers the add form offers, by group: key-taking ones that a person can paste a key for. */
-export function keyProviderGroups(): { group: ProviderGroup; ids: ProviderId[] }[] {
+/** D-910: the keys the online web's server can use (online/keys.ts addConnection) */
+const ONLINE_KEYS: ReadonlySet<ProviderId> = new Set(["anthropic", "openai"]);
+
+/** The providers the add form offers, by group: key-taking ones that a person can paste a key for (online: ONLINE_KEYS). */
+export function keyProviderGroups(online = false): { group: ProviderGroup; ids: ProviderId[] }[] {
   return providerGroups()
-    .map((g) => ({ group: g.group, ids: g.ids.filter((id) => PROVIDERS[id].kind === "api_key" && PROVIDERS[id].auth !== "aws" && PROVIDERS[id].auth !== "gcp") }))
+    .map((g) => ({ group: g.group, ids: g.ids.filter((id) => PROVIDERS[id].kind === "api_key" && PROVIDERS[id].auth !== "aws" && PROVIDERS[id].auth !== "gcp" && (!online || ONLINE_KEYS.has(id))) }))
     .filter((g) => g.ids.length > 0);
 }
 

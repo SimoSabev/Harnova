@@ -28,7 +28,9 @@ export const WELCOME_GROUPS: { title: Key; ids: WelcomeId[] }[] = [
   // D-804: llama.cpp's llama-server runs the GGUF models Ollama cannot (Qwen3.6)
   { title: "conn.group.local", ids: ["ollama", "lmstudio", "llamacpp"] },
 ];
-const GROUPS = WELCOME_GROUPS;
+/** D-910: the online web has no computer of the person's and no CLI sign-in — only the API keys its server can use. */
+export const welcomeGroups = (online: boolean): { title: Key; ids: WelcomeId[] }[] =>
+  online ? [{ title: "conn.group.key", ids: ["anthropic", "openai"] }] : WELCOME_GROUPS;
 
 /** The key field of a connection: none (Ollama), optional (llama.cpp with --api-key, a custom address) or required. */
 export const keyFieldOf = (p: ProviderId): "none" | "required" | "optional" => (PROVIDERS[p].auth === "none" ? "none" : p === "custom" || keyIsOptional(p) ? "optional" : "required");
@@ -101,7 +103,7 @@ export const initialModels = (p: ProviderId, available: string[]): { models: str
 };
 
 /** Connect one key-taking or local provider: address (custom), key, models → checked and saved by `mandat local`. */
-function KeyConnect({ provider, available, onSaved }: { provider: ProviderId; available: string[]; onSaved: () => void }) {
+function KeyConnect({ provider, available, onSaved, online = false }: { provider: ProviderId; available: string[]; onSaved: () => void; online?: boolean }) {
   const t = useT();
   const info = PROVIDERS[provider];
   const [m, setM] = useState(initialModels(provider, available));
@@ -151,7 +153,7 @@ function KeyConnect({ provider, available, onSaved }: { provider: ProviderId; av
           <input className={`${input} mt-1.5 font-mono`} type="password" aria-label={t("conn.key")} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} required={needsKey} minLength={20} maxLength={512} />
           <span className="mt-1 block text-xs text-mute">
             {keyIsOptional(provider) && <>{t("conn.keyOptional")}{" "}</>}
-            {t("conn.keyPrivacy")}{" "}
+            {t(online ? "conn.keyPrivacyOnline" : "conn.keyPrivacy")}{" "}
             {info.keyPage && <a href={info.keyPage} target="_blank" rel="noopener noreferrer" className="underline">{t("conn.getKey")}</a>}
           </span>
         </label>
@@ -182,12 +184,14 @@ function ProviderCard({ id, on, onToggle, detected, saved }: { id: WelcomeId; on
 }
 
 /** The first-run flow: pick → connect → default. `agents` and `connections` come fresh from the server after each save. */
-export function ConnectWizard({ connections, detect, agents, accountName, startAt = "pick" }: { connections: Connection[]; detect: DetectReply | null; agents: TaskAgent[]; accountName: string; startAt?: "pick" | "default" }) {
+export function ConnectWizard({ connections, detect, agents, accountName, startAt = "pick", online = false }: { connections: Connection[]; detect: DetectReply | null; agents: TaskAgent[]; accountName: string; startAt?: "pick" | "default"; online?: boolean }) {
+  const GROUPS = welcomeGroups(online);
   const t = useT();
   const router = useRouter();
   const [step, setStep] = useState<"pick" | "connect" | "default">(startAt);
   const found = (id: WelcomeId) => detect?.local.find((l) => l.provider === id)?.models ?? null;
-  const preselect = new Set<WelcomeId>(connections.length === 0 && agents.length === 0 ? ["claude-sub", ...(["ollama", "lmstudio", "llamacpp"] as const).filter((p) => found(p) !== null)] : []);
+  const first: WelcomeId[] = online ? ["anthropic"] : ["claude-sub", ...(["ollama", "lmstudio", "llamacpp"] as const).filter((p) => found(p) !== null)];
+  const preselect = new Set<WelcomeId>(connections.length === 0 && agents.length === 0 ? first : []);
   const [picked, setPicked] = useState<Set<WelcomeId>>(preselect);
   const [choice, setChoice] = useState<{ agent: string; model: string | null }>({ agent: agents[0]?.id ?? "", model: agents[0]?.defaultModel ?? null });
   const [err, setErr] = useState<string | null>(null);
@@ -231,14 +235,14 @@ export function ConnectWizard({ connections, detect, agents, accountName, startA
       {step === "connect" && (
         <section aria-labelledby="w-connect" className="space-y-4">
           <h2 id="w-connect" className="font-display text-xl font-semibold">{t("welcome.connect.title")}</h2>
-          <p className="text-sm text-mute">{t("welcome.connect.hint")}</p>
+          <p className="text-sm text-mute">{t(online ? "welcome.connect.hintOnline" : "welcome.connect.hint")}</p>
           {[...picked].map((id) => (
             <div key={id} className={`${card} p-5`}>
               <h3 className="font-display text-base font-semibold">{t(`conn.p.${id}.title`)}</h3>
               <p className="mt-1 mb-4 text-sm text-mute">{t(`conn.p.${id}.hint`)}</p>
               {id === "claude-sub" || id === "chatgpt-sub"
                 ? <AccountLogin suggested={id === "chatgpt-sub" ? `${accountName}-chatgpt` : accountName} cli={id === "chatgpt-sub" ? "codex" : "claude"} onDone={() => router.refresh()} />
-                : <KeyConnect provider={id} available={found(id) ?? []} onSaved={() => router.refresh()} />}
+                : <KeyConnect provider={id} available={found(id) ?? []} onSaved={() => router.refresh()} online={online} />}
             </div>
           ))}
           <div className="flex flex-wrap gap-3">
