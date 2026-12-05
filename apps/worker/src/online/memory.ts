@@ -1,6 +1,6 @@
 import { sha256Tag } from "@mandat/contract";
-import type { Sha256 } from "@mandat/contract";
-import { NOTES_HINT, TRIALS_MAX, addMemory, applyConsolidation, applyUtility, consolidationPlan, estimateTokens, fromAgent, fromPair, fromVerdict, learnLessons, loadMemory, medianAttempts, memoryBlock, memoryFromNotes, namedInText, recordCitations, recordOutcome, recordUsage, rememberLines, renderCore, searchMemory, staleAgainstRepo, trialShown, usedFromNotes, utilityOfItems, writeEpisode } from "@mandat/memory";
+import type { ReflectorInput, Sha256 } from "@mandat/contract";
+import { NOTES_HINT, REFLECTOR_SCENARIO, TRIALS_MAX, addMemory, applyConsolidation, applyReflection, applyUtility, consolidationPlan, estimateTokens, fromAgent, fromPair, fromVerdict, latestAblation, learnLessons, loadMemory, medianAttempts, memoryBlock, memoryFromNotes, namedInText, parseReflection, recordCitations, recordOutcome, recordUsage, reflectionCandidates, reflectorEnabled, reflectorInput, rememberLines, renderCore, searchMemory, staleAgainstRepo, trialShown, usedFromNotes, utilityOfItems, writeEpisode } from "@mandat/memory";
 import type { AttemptFacts, LearnOutcome, MemoryBlock, MemoryItem, MemorySql, UtilityChange } from "@mandat/memory";
 import { enqueueOutbox } from "./pg-outbox.js";
 import { repoFacts } from "./repo-facts.js";
@@ -110,6 +110,44 @@ export async function learnFromVerdict(db: MemorySql, t: {
     : { learned: [], supported: [], refused: [] };
   const episode = await writeEpisode(db, { org: t.org, user, repo: t.repo, facts, createdBy: t.user });
   return { learned: r.learned, supported: r.supported, refused: [...agent.refused, ...r.refused], episode };
+}
+
+/** ML5: the model call of the reflector (through the org's LLM proxy); it gets only the input built by reflectorInput. */
+export type Reflect = (input: ReflectorInput) => Promise<unknown>;
+
+export type ReflectionRun =
+  | { ran: false; reason: "no_model" | "gate_closed" }
+  | { ran: true; refused: "schema" | "unknown_id" | "unknown_evidence" | "model_error" | null; learned: MemoryItem[]; supported: string[]; downvoted: string[]; screened: LearnOutcome[] };
+
+/**
+ * ML5 (3.2 Д): after the templates, a model reflector may add lessons — only for an org whose recorded bench report of
+ * the reflector shows it better (AC-5.4), from the harness's own data only (AC-5.1), as deltas code checks (AC-5.2)
+ * and then screens like any lesson into trials (AC-5.3). Off without a model function. Never throws into the task.
+ */
+export async function reflectAfterVerdict(db: MemorySql, t: {
+  org: string; user: string | null; repo: string; remote: string; taskType: string; verdict: VerdictFacts; verdictHash: string;
+  notes: string | null; diff: { files: number; added: number; removed: number }; reflect?: Reflect;
+}): Promise<ReflectionRun> {
+  if (!t.reflect) return { ran: false, reason: "no_model" };
+  if (!reflectorEnabled(await latestAblation(db, { org: t.org, scenario: REFLECTOR_SCENARIO }))) return { ran: false, reason: "gate_closed" };
+  const v = t.verdict;
+  const facts: AttemptFacts = { task_id: v.task_id, attempt: v.attempt, task_type: t.taskType, result: v.result, evidence: v.evidence, verdict_hash: t.verdictHash, usd: v.usage.usd };
+  const user = t.user ?? NOBODY;
+  const memories = (await loadMemory(db, { org: t.org, user, repo: t.repo, statuses: ["active", "trial"] })).filter((m) => m.scope === "project");
+  const input = reflectorInput({ facts, agentLines: t.notes ? memoryFromNotes(t.notes) : [], diff: t.diff, memories });
+  const none = { learned: [], supported: [], downvoted: [], screened: [] };
+  let raw: unknown;
+  try {
+    raw = await t.reflect(input);
+  } catch {
+    return { ran: true, refused: "model_error", ...none };
+  }
+  const p = parseReflection(raw, input);
+  if (!p.ok) return { ran: true, refused: p.reason, ...none };
+  const reflection = reflectionCandidates(p.deltas, input);
+  const facts0 = reflection.candidates.length > 0 ? await repoFacts(t.remote, v.base_sha).catch(() => null) : null;
+  const r = await applyReflection(db, { org: t.org, user, repo: t.repo, facts, base: v.base_sha, repoFacts: facts0, createdBy: t.user, reflection });
+  return { ran: true, refused: null, learned: r.learned, supported: r.supported, downvoted: r.downvoted, screened: r.refused };
 }
 
 /**

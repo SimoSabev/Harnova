@@ -30,7 +30,8 @@ import { enqueueOutbox } from "./pg-outbox.js";
 import { claimNext, findConflicts, liveTouches, recordConflicts } from "./coordination.js";
 import { mainHead, rebaseOnto } from "./rebase.js";
 import { ciNote } from "./ci.js";
-import { citeFromNotes, learnFromVerdict, memoryForTask, memoryOutcome, tidyAfterTask, utilityAfterVerdict } from "./memory.js";
+import { citeFromNotes, learnFromVerdict, memoryForTask, memoryOutcome, reflectAfterVerdict, tidyAfterTask, utilityAfterVerdict } from "./memory.js";
+import type { Reflect } from "./memory.js";
 import { deliverLocal, mergeLocal } from "./deliver-local.js";
 import { commitSigningKey } from "./signing.js";
 import { finishOracle, oracleTestsFor } from "./oracle.js";
@@ -55,6 +56,8 @@ export interface DaemonDeps extends GhDeps {
   docker?: RunTaskInput["docker"];
   now?: () => Date;
   log?: (line: string) => void;
+  /** ML5: the model reflector of memory (off when absent; on for an org only behind its bench report, D-918) */
+  reflect?: Reflect;
   /** E3в: the wait of the limit chain (tests replace it) */
   sleep?: (ms: number) => Promise<void>;
   /** E8g (D-353): steer a live Claude Code (stream-json stdin); off until spike S2 is green live (MANDAT_STEER=1) */
@@ -805,6 +808,16 @@ async function learnAfterVerdict(d: DaemonDeps, t: TaskRow, v: Verdict, o: { not
     });
   }
   if (r.learned.length + r.supported.length + r.refused.length > 0) d.log?.(`[daemon] ${t.id}: memory learned ${r.learned.length} trial(s), ${r.supported.length} supported, ${r.refused.length} refused`);
+  // ML5: the model reflector, after the templates, only behind the org's bench gate (the Verdict has no diff size yet)
+  const rf = await reflectAfterVerdict(d.db, { org: t.org_id, user: t.created_by, repo: t.repo_id, remote: t.remote_url, taskType: t.type, verdict: v, verdictHash, notes, diff: { files: 0, added: 0, removed: 0 }, ...(d.reflect ? { reflect: d.reflect } : {}) });
+  if (rf.ran) {
+    if (rf.learned.length > 0) {
+      await inTransaction(d.db, async (tx) => {
+        for (const m of rf.learned) await appendLedgerOnline(tx, { org_id: t.org_id, kind: "memory_learned", task_id: t.id, payload: { item_id: m.id, kind: m.kind, learned_from: "reflector", verdict_hash: verdictHash, attempt: t.attempt } });
+      });
+    }
+    d.log?.(`[daemon] ${t.id}: reflector ${rf.refused ? `refused (${rf.refused})` : `${rf.learned.length} trial(s), ${rf.downvoted.length} downvoted, ${rf.screened.length} screened out`}`);
+  }
   // ML3: the measured use moves memories (promote a helpful trial, demote a harmful active one — with a notice)
   const moves = await utilityAfterVerdict(d.db, { org: t.org_id, user: t.created_by, repo: t.repo_id, taskId: t.id, attempt: t.attempt });
   if (moves.length > 0) d.log?.(`[daemon] ${t.id}: memory moved ${moves.map((m) => `${m.from}→${m.to}`).join(", ")}`);

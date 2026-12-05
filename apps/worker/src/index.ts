@@ -85,4 +85,5 @@ export { runMemoryAblation } from "./memory-ablation.js";
 export type { AblationInput } from "./memory-ablation.js";
 export { latestAblation as latestMemoryAblation, saveAblation as saveMemoryAblation } from "@mandat/memory";
 export { memorySleepTick } from "./online/memory-sleep.js";
+export type { Reflect, ReflectionRun } from "./online/memory.js";
 export type { MemorySleepTick } from "./online/memory-sleep.js";
