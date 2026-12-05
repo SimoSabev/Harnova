@@ -72,8 +72,10 @@ export function oracleTaskText(s: Spec, max: number = CHAT_TEXT_MAX): string {
     `Decide the public API of the new code yourself and import it by exact paths and names; never discover names with import.meta.glob, regular expressions or try/catch. Import modules that do not exist yet inside each test with await import("<exact relative path>"), so the file still loads on the current code and each test fails on its own; existing modules may be imported at the top. Write that API into ${HIDDEN_SEGMENT}/API.md next to your tests, one export per line: - \`path\`: \`name(args): result\` — what it does. List every new function your tests call (also new functions in existing modules) and every new field they read: the writers get only this list (never your tests), so a name you leave out keeps the oracle from being ready.`,
     "For each acceptance criterion write at least one test whose name starts with its id, e.g. it(\"AC-1: ...\").",
     "These tests must FAIL on the current code: they describe behavior that does not exist yet.",
-    "For each unchanged behavior write at least one test whose name starts with its id, e.g. it(\"U-1: ...\").",
-    "These tests must PASS on the current code: they pin what must stay as it is.",
+    // real apps 5.12.2026: with no unchanged behavior the oracle still wrote a U-1 test (unknown_tag, not ready)
+    ...(s.unchanged.length > 0
+      ? ["For each unchanged behavior write at least one test whose name starts with its id, e.g. it(\"U-1: ...\").", "These tests must PASS on the current code: they pin what must stay as it is."]
+      : ["There is no unchanged behavior in this spec: write no U- tests."]),
     "Every test name starts with exactly one id; import the code under test by relative paths from your test file.",
     // D-730: the titles are shown to the person under each criterion before they approve the tests
     "After its id, name each test with one plain sentence of the behavior it checks, with no numbers and no quoted strings: a person reads these titles under each criterion before approving your tests.",

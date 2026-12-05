@@ -48,6 +48,12 @@ describe("the oracle contract (D-534)", () => {
     expect(t).not.toContain("rounds a discount that ends");
     expect(t.length).toBeLessThanOrEqual(CHAT_TEXT_MAX);
   });
+  it("a spec with no unchanged behavior asks for no U- tests (real apps 5.12.2026: the oracle wrote U-1 anyway → unknown_tag, not ready)", () => {
+    const t = oracleTaskText({ ...spec, unchanged: [] });
+    expect(t).not.toContain('it("U-1: ...")');
+    expect(t).toContain("There is no unchanged behavior in this spec: write no U- tests.");
+    expect(oracleTaskText(spec)).toContain('it("U-1: ...")');
+  });
   it("a test's tag is the id at the start of its name or of a describe block", () => {
     expect(oracleTag("tests/__hidden__/a.spec.ts > AC-1: rounds .5 up")).toBe("AC-1");
     expect(oracleTag("tests/__hidden__/a.spec.ts > U-2: keeps whole totals > works")).toBe("U-2");
