@@ -65,7 +65,8 @@ docker compose -p harnova-worker --env-file ~/harnova-worker.env -f deploy/docke
 2. Node: от `engines` в `package.json` (`>=24.22.0 <25` → 24.x)
    [https://vercel.com/docs/functions/runtimes/node-js/node-js-versions, 5.12.2026].
 3. pnpm 12.14.0: `packageManager` в `package.json` с `ENABLE_EXPERIMENTAL_COREPACK=1` като променлива на проекта
-   [https://vercel.com/docs/builds/configure-a-build, 5.12.2026] [НП: дали build-ът на Vercel приема pnpm 12].
+   [https://vercel.com/docs/builds/configure-a-build, 5.12.2026]. Проверено при първия деплой (5.12.2026): инсталацията
+   върви с pnpm 12.14.0, build-ът на `@mandat/web...` минава за ~2 min.
 4. Променливи (Production):
 
 | Име | Стойност |
@@ -89,7 +90,7 @@ docker compose -p harnova-worker --env-file ~/harnova-worker.env -f deploy/docke
 
 ## Непроверено [НП] — да се види при първия деплой
 
-1. pnpm 12.14.0 в build-а на Vercel през Corepack.
+1. ~~pnpm 12.14.0 в build-а на Vercel през Corepack~~ — проверено 5.12.2026, работи.
 2. Supabase: дали `postgres` там може `grant service_role to mandat_worker` и `alter role … set role` (миграции 915,
    920) — при отказ: същите роли през SQL Editor-а на таблото.
 3. Pooler-ът с роли `mandat_web.<ref>` и `mandat_worker.<ref>` (документацията показва `postgres.<ref>`).

@@ -9466,3 +9466,18 @@ Supabase може да даде `service_role` на `mandat_worker`; роли `m
 transaction режим; 60 s `maxDuration` за `/api/repos`.
 **Проверка.** `scripts/online-compose.test.ts` (уебът без общ том; VPS половината — само тези пет услуги, никакви
 портове, worker като `mandat_worker`, migrate без shim; проксито в режим по org; `vercel.json`).
+
+## D-925 — ролите за вход махат само правата, които имат (5.12.2026)
+
+**Решение.** `private.drop_login_powers(name)` (миграция 915) чете `pg_roles` и пуска `alter role` само за правата,
+които ролята наистина има (superuser, createdb, createrole, replication, bypassrls, inherit). 915 и 920 я викат вместо
+`alter role … nosuperuser … nobypassrls noinherit`. Изпълнението е отнето от `public`.
+**Защо.** В Supabase собственикът, който пуска миграциите (`postgres`), не е суперпотребител: може да прави роли, но
+Postgres отказва дори `NOSUPERUSER` от него — „Only roles with the SUPERUSER attribute may alter roles with the
+SUPERUSER attribute“ (42501, при първия деплой 5.12.2026). Новата роля и без това няма тези права; резултатът е същият.
+**Проверено при първия деплой (5.12.2026, проект `jlwvizskvibrhbpgjqwc`):** всичките 68 миграции минаха;
+`mandat_web` и `mandat_worker` не са суперпотребители, без вход (дава го `migrate.sh`), членове съответно на
+`authenticated, service_role` и `service_role`, с `search_path` и `role` от 921/920 — т.е. `postgres` в Supabase може да
+даде `service_role` (едно от [НП] на D-924 отпада). pnpm 12.14.0 в build-а на Vercel също работи (второ отпада).
+**Проверка.** `supabase/tests/web_role.test.sql`: функцията я има; собственик с CREATEROLE без SUPERUSER (като в
+Supabase) я пуска; тя наистина маха права, които ролята има.

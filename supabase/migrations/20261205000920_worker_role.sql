@@ -8,6 +8,6 @@ do $$
 begin
   if not exists (select 1 from pg_roles where rolname = 'mandat_worker') then create role mandat_worker nologin noinherit; end if;
 end $$;
-alter role mandat_worker nosuperuser nocreatedb nocreaterole noreplication nobypassrls noinherit;
+select private.drop_login_powers('mandat_worker'); -- D-925, from 915
 grant service_role to mandat_worker;
 alter role mandat_worker set role = 'service_role';
