@@ -582,7 +582,7 @@ export const bg: Record<Key, string> = {
   "system.bar.stranded": "{n} задачи чакат worker на сървъра на своя проект",
   "system.bar.proxy": "worker не стига до проксито на моделите",
   "system.bar.open": "Състояние",
-  "system.title": "Състояние на системата",
+  "system.status_title": "Състояние на системата",
   "system.lead": "Какво изпълнява задачите ти в момента. Обновява се само.",
   "system.health.ok": "Всичко работи",
   "system.health.degraded": "Работи частично",

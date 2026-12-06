@@ -598,7 +598,7 @@ export const en = {
   "system.bar.stranded": "{n} task(s) wait for a worker on their project's server",
   "system.bar.proxy": "a worker cannot reach its model proxy",
   "system.bar.open": "System status",
-  "system.title": "System status",
+  "system.status_title": "System status",
   "system.lead": "What runs your tasks right now. It updates by itself.",
   "system.health.ok": "Everything works",
   "system.health.degraded": "Partly down",

@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
-  return { title: t("system.title") };
+  return { title: t("system.status_title") };
 }
 
 const TONE = { ok: "bg-ok", degraded: "bg-warn", no_worker: "bg-bad" } as const;
@@ -33,7 +33,7 @@ export default async function StatusPage() {
   );
   return (
     <Shell current="settings" waiting={c.waiting}>
-      <h1 className="font-display text-2xl font-semibold">{t("system.title")}</h1>
+      <h1 className="font-display text-2xl font-semibold">{t("system.status_title")}</h1>
       <p className="mt-1 text-sm text-mute">{t("system.lead")}</p>
       {s ? (
         <>
