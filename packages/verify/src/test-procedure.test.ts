@@ -103,6 +103,51 @@ describe("runTestProcedure (фалшив docker)", () => {
     const lint = calls.find((a) => a.join(" ").includes("npm run lint")) ?? [];
     expect(lint.join(" ")).toContain("--network none");
   });
+  it("V2.1 (D-984): the checks run right after the tests, before any mutant; their output comes back, bounded", async () => {
+    const calls: string[][] = [];
+    const tsc = "src/cart.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.\n";
+    const d = docker([{ match: (a) => a.join(" ").includes("head -c"), out: report }, { match: (a) => a.join(" ").includes("/bin/sh -c npx tsc --noEmit"), exit: 2, out: tsc.repeat(400) }], calls);
+    const mutants = [{ path: "src/cart.ts", mutated: Buffer.from("m1"), original: Buffer.from("o1") }];
+    const r = await runTestProcedure({ ...input(d, tree()), startGate: () => Promise.resolve(gate([])), mutants, checks: [{ name: "typecheck", command: "npx tsc --noEmit" }] });
+    expect(r.ok && r.checks?.[0]?.exit).toBe(2);
+    if (!r.ok) return;
+    const out = r.checks?.[0]?.output ?? "";
+    expect(out.startsWith("src/cart.ts(3,7): error TS2322")).toBe(true);
+    expect(out.length).toBeLessThanOrEqual(8192);
+    const j = calls.map((a) => a.join(" "));
+    const check = j.findIndex((a) => a.includes("/bin/sh -c npx tsc --noEmit"));
+    expect(check).toBeGreaterThan(j.findIndex((a) => a.includes("/bin/sh -c npx vitest run")));
+    const firstMutant = j.findIndex((a) => a.includes("rm -f /m/out/report.json; npx vitest run"));
+    expect(firstMutant === -1 || firstMutant > check).toBe(true);
+  });
+  it("V2.1 (D-984, AC-В2): mutantsWhen says no (red tests or red checks) → not one mutant runs; the run says it skipped them", async () => {
+    const calls: string[][] = [];
+    const d = docker([{ match: (a) => a.join(" ").includes("head -c"), out: report }, { match: (a) => a.join(" ").includes("/bin/sh -c npx vitest run"), exit: 1 }], calls);
+    const mutants = [{ path: "src/cart.ts", mutated: Buffer.from("m1"), original: Buffer.from("o1") }];
+    const seen: { exit: number | null; checks: number }[] = [];
+    const r = await runTestProcedure({
+      ...input(d, tree()), startGate: () => Promise.resolve(gate([])), mutants, checks: [{ name: "lint", command: "npm run lint" }],
+      mutantsWhen: (o) => {
+        seen.push({ exit: o.exit, checks: o.checks?.length ?? 0 });
+        return o.exit === 0;
+      },
+    });
+    expect(seen).toEqual([{ exit: 1, checks: 1 }]);
+    expect(r).toMatchObject({ ok: true, mutantsSkipped: true });
+    expect(r.ok && r.mutants).toBeUndefined();
+    expect(calls.some((a) => a.join(" ").includes("rm -f /m/out/report.json"))).toBe(false);
+    // green → the mutants run as before
+    const calls2: string[][] = [];
+    const d2 = docker([{ match: (a) => a.join(" ").includes("head -c"), out: report }], calls2);
+    const r2 = await runTestProcedure({ ...input(d2, tree()), startGate: () => Promise.resolve(gate([])), mutants, mutantsWhen: (o) => o.exit === 0 });
+    expect(r2.ok && r2.mutants?.length).toBe(1);
+    expect(r2.ok && r2.mutantsSkipped).toBeFalsy();
+  });
+  it("V2.0 (D-980): the run says how long each stage took (install, tests, checks, mutants)", async () => {
+    const d = docker([{ match: (a) => a.join(" ").includes("head -c"), out: report }], []);
+    const r = await runTestProcedure({ ...input(d, tree()), startGate: () => Promise.resolve(gate([])), mutants: [{ path: "src/a.ts", mutated: Buffer.from("m"), original: Buffer.from("o") }], checks: [{ name: "lint", command: "x" }] });
+    expect(r.ok && Object.keys(r.stages_ms ?? {}).sort()).toEqual(["checks", "install", "mutants", "tests"]);
+  });
   it("E9б (D12): last, tree B's dev server and a browser on the run's own internal network; the result and screenshots come back; all of it is removed", async () => {
     const calls: string[][] = [];
     const run = "r_01JABCDEFGHJKMNPQRSTVWXYZ0";
