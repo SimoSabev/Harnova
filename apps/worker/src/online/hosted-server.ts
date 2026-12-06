@@ -2,12 +2,14 @@ import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 
 // E10 hosted (v5 т. 6.1, D-700): the hosted worker's one HTTP port (8790, behind Caddy): /healthz, the runner protocol
-// (/api/runner/*) and the GitHub webhooks (/api/webhooks/github/*). Everything else is 404; Caddy routes only these.
+// (/api/runner/*), /readyz (D-946) and the GitHub webhooks (/api/webhooks/github/*). Everything else is 404; Caddy routes only these.
 
 export interface HostedHandlers {
   /** answers /api/runner/* (true) or passes (false) */
   runner?: (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
   webhook?: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+  /** D-946: /readyz — can this worker work now (database, heartbeat, not draining); absent = as /healthz */
+  ready?: () => Promise<{ ok: boolean; why?: string }>;
 }
 
 export function hostedHandler(h: HostedHandlers): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
@@ -16,6 +18,12 @@ export function hostedHandler(h: HostedHandlers): (req: IncomingMessage, res: Se
     if (url === "/healthz" && (req.method === "GET" || req.method === "HEAD")) {
       res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
       res.end("ok");
+      return;
+    }
+    if (url === "/readyz" && (req.method === "GET" || req.method === "HEAD")) {
+      const r = h.ready ? await h.ready().catch(() => ({ ok: false, why: "db" })) : { ok: true };
+      res.writeHead(r.ok ? 200 : 503, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+      res.end(JSON.stringify(r.ok ? { ok: true } : { ok: false, why: r.why ?? "not_ready" }));
       return;
     }
     if (url.startsWith("/api/runner/")) {

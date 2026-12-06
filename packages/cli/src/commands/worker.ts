@@ -202,9 +202,10 @@ export async function workerSlots(o: SlotLoop): Promise<void> {
  * E10 hosted (D-700): with MANDAT_HOSTED=1 the worker opens MANDAT_WEBHOOK_HOST:MANDAT_WEBHOOK_PORT (Caddy in front):
  * /healthz, the runner protocol and the GitHub webhooks. Without it nothing listens (pnpm local, the desktop).
  */
-export async function serveHosted(io: Io, o: { db: Db; env: NodeJS.ProcessEnv }): Promise<Server | null> {
+export async function serveHosted(io: Io, o: { db: Db; env: NodeJS.ProcessEnv; ready?: () => Promise<{ ok: boolean; why?: string }> }): Promise<Server | null> {
   const h = hostedFromEnv(o.env, o.db, (f) => readFileSync(f, "utf8"), (l) => io.stderr(`${l}\n`));
   if (!h) return null;
+  if (o.ready) h.ready = o.ready;
   const host = o.env.MANDAT_WEBHOOK_HOST ?? "127.0.0.1";
   const port = Number(o.env.MANDAT_WEBHOOK_PORT ?? 8790);
   const s = await startHostedServer(h, { host, port });
@@ -224,7 +225,9 @@ export async function workerCommand(io: Io, o: { home: string; once: boolean; po
   const env = io.env;
   const db = openDb(dbUrl(env));
   const role = workerRole(env);
-  const server = await serveHosted(io, { db, env });
+  // D-946: /readyz — the database answers, this worker's heartbeat is current, it is not draining (set once presence starts)
+  let readiness: () => Promise<{ ok: boolean; why?: string }> = async () => ((await db.query("select 1"), { ok: true }));
+  const server = await serveHosted(io, { db, env, ready: () => readiness() });
   const closeServer = (): Promise<void> => new Promise((r) => (server ? server.close(() => r()) : r()));
   if (role === "api") {
     // a hosted front only: the runner protocol and webhooks; tasks and effects run elsewhere (remote runners, another worker)
@@ -328,6 +331,14 @@ export async function workerCommand(io: Io, o: { home: string; once: boolean; po
   const presence = registry
     ? await startPresence({ db, identity: me, running: () => processingIds().length, proxyOk: () => (orgKeys || existsSync(secretPath) ? proxyHealth(proxyUrl) : Promise.resolve(null)), log: (l) => io.stderr(`${l}\n`), onFenced: () => { fenced = true; stop.abort(); } })
     : null;
+  if (presence) {
+    readiness = async () => {
+      if (signal.aborted) return { ok: false, why: fenced ? "fenced" : "draining" };
+      await db.query("select 1");
+      const l = presence.last();
+      return l === "online" ? { ok: true } : { ok: false, why: l === "unknown" ? "db" : l };
+    };
+  }
   if (presence) io.stderr(`mandat worker: ${me.id} on ${me.host} (storage ${me.storage}), ${slots} slot(s)\n`);
   const leader = async (): Promise<boolean> => !registry || (await takeLease(db, "cron", me.id).catch(() => false));
   // D-945: on a stop signal the worker drains — no new claims, MANDAT_DRAIN_SECONDS (300) for what runs, the rest back
