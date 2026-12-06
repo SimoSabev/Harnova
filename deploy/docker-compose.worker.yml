@@ -68,7 +68,9 @@ services:
       # D-939, D-941: the worker's name in System status and the disk of its project mirrors (workers that share a
       # volume share it); D-945: how long a stop waits for running tasks before handing them back
       MANDAT_WORKER_HOST: ${MANDAT_WORKER_HOST:-}
-      MANDAT_STORAGE_ID: ${MANDAT_STORAGE_ID:-}
+      # required: each server's own name, stable across restarts (deploy/worker/deploy.sh sets it to the hostname); two
+      # servers with the same id would each take projects whose clone is only on the other's disk
+      MANDAT_STORAGE_ID: ${MANDAT_STORAGE_ID:?set MANDAT_STORAGE_ID (this server's name; deploy/worker/deploy.sh uses its hostname)}
       MANDAT_DRAIN_SECONDS: ${MANDAT_DRAIN_SECONDS:-300}
     volumes:
       - ${MANDAT_ROOTLESS_DOCKER_SOCK:?set MANDAT_ROOTLESS_DOCKER_SOCK}:/run/mandat/docker.sock

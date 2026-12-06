@@ -36,6 +36,8 @@ for (const file of ["docker-compose.online.yml", "docker-compose.worker.yml"]) {
       expect(w?.environment?.MANDAT_STORAGE_ID).toMatch(/^\$\{MANDAT_STORAGE_ID/);
       expect(w?.environment?.MANDAT_WORKER_HOST).toMatch(/^\$\{MANDAT_WORKER_HOST/);
       expect(w?.depends_on?.["llm-proxy"]?.condition).toBe("service_healthy");
+      // a storage that never changes with the container (a second worker server must name its own)
+      expect(w?.environment?.MANDAT_STORAGE_ID).toMatch(file.includes("worker") ? /^\$\{MANDAT_STORAGE_ID:\?/ : /^\$\{MANDAT_STORAGE_ID:-[a-z]+\}$/);
     });
   });
 }
