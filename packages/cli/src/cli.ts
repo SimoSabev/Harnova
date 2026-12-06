@@ -294,7 +294,22 @@ export async function runCli(argv: string[], io: Io, depsIn?: CliDeps): Promise<
     .description("the online worker (MANDAT_MODE=worker): takes CREATED tasks from Postgres")
     .option("--once", "process at most one task and exit")
     .action(async (o: { once?: boolean }) => {
-      code = await workerCommand(io, { home: home(), once: Boolean(o.once) });
+      // D-945: SIGTERM (docker stop) or Ctrl-C drains the worker; a second signal stops it at once
+      const ac = new AbortController();
+      const onSignal = (): void => {
+        if (ac.signal.aborted) process.exit(130);
+        ac.abort();
+      };
+      process.on("SIGTERM", onSignal);
+      process.on("SIGINT", onSignal);
+      try {
+        code = await workerCommand(io, { home: home(), once: Boolean(o.once), signal: ac.signal });
+      } finally {
+        process.off("SIGTERM", onSignal);
+        process.off("SIGINT", onSignal);
+      }
+      // the drain handed back what was still running; those promises must not keep the process alive
+      if (ac.signal.aborted) process.exit(code);
     });
   // E9г (D-409): research — the live trace in the terminal and a report to download
   const research = program.command("research").description("research with checked sources: a plan, our own search, verbatim quotes, a report");

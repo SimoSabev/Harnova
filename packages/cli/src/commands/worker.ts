@@ -6,7 +6,7 @@ import type { LimitWindow } from "@mandat/contract";
 import { fakeGitHub, octokitGitHub } from "@mandat/gate-github";
 import type { BenchRunner, Db, EvolveTick, JobTick, MemorySleepTick, NightTick, SelfFinishTick, TwinTick } from "@mandat/worker";
 import type { GitHubPort } from "@mandat/gate-github";
-import { broadcasterFromEnv, chatModelFor, closeExpiredHeld, recordChatWindows, commitSigningKey, conversationLoop, dbUrl, drainHarnessOutbox, evolveTick, heldDays, hostedFromEnv, jobTick, hostConfig, memorySleepTick, runMemoryAblation, isDbConnectionError, isProcessing, nightShiftTick, observerRecorder, openDb, orgKeyPusher, orgKeyReader, selfFinishTick, startHostedServer, startWebhookServer, pgKeyStore, pollCi, projectAddsLoop, runBaseline, runDaemonOnce, sweepOverdue, twinTick, vetMcpDocker, workerRole } from "@mandat/worker";
+import { broadcasterFromEnv, chatModelFor, closeExpiredHeld, recordChatWindows, commitSigningKey, conversationLoop, dbUrl, drainHarnessOutbox, evolveTick, heldDays, hostedFromEnv, jobTick, hostConfig, memorySleepTick, runMemoryAblation, isDbConnectionError, isProcessing, nightShiftTick, observerRecorder, openDb, orgKeyPusher, orgKeyReader, processingIds, proxyHealth, reclaimLost, selfFinishTick, startPresence, takeLease, workerIdentity, drainWorker, setWorkerState, startHostedServer, startWebhookServer, pgKeyStore, pollCi, projectAddsLoop, runBaseline, runDaemonOnce, sweepOverdue, twinTick, vetMcpDocker, workerRole } from "@mandat/worker";
 import { loadKek } from "@mandat/llm-proxy";
 import { realDockerRunner } from "@mandat/sandbox";
 import { profilePrintExec, researchDeps, researchLoop } from "./research.js";
@@ -128,6 +128,16 @@ export function memoryTicker(o: { env: NodeJS.ProcessEnv; now: () => number; log
   };
 }
 
+/** D-939: the version a worker reports in the registry (the CLI package's). */
+export const WORKER_VERSION = "0.1.0";
+
+/** D-945: the grace a draining worker gives its tasks (MANDAT_DRAIN_SECONDS, default 300, at most 3600). */
+export function drainMs(env: Record<string, string | undefined>): number {
+  const v = env.MANDAT_DRAIN_SECONDS;
+  const n = v && /^\d{1,5}$/.test(v) ? Number(v) : 300;
+  return Math.min(n, 3600) * 1000;
+}
+
 export function slotsFrom(v: string | undefined, fallback: number): number {
   const n = v && /^\d+$/.test(v) ? Number(v) : 0;
   return n >= 1 ? Math.min(n, 8) : fallback;
@@ -240,6 +250,12 @@ export async function workerCommand(io: Io, o: { home: string; once: boolean; po
   const broadcast = broadcasterFromEnv(env);
   io.stderr(`mandat worker: ${gh === undefined ? "?" : env.GITHUB_WRITER_APP_ID ? "GitHub App" : "fakeGitHub (offline)"} · realtime ${broadcast ? "on" : "off (polling)"}\n`);
   const slots = o.slots ?? slotsFrom(env.MANDAT_WORKER_SLOTS, 1);
+  // D-945: one stop for every loop — the caller's signal, or the fence (another worker declared this one dead)
+  const stop = new AbortController();
+  if (o.signal?.aborted) stop.abort();
+  o.signal?.addEventListener("abort", () => stop.abort(), { once: true });
+  const signal = stop.signal;
+  const me = workerIdentity(env, { capacity: slots, version: WORKER_VERSION });
   // E8e (D-354): an MCP server's secrets are one sealed value (provider mcp:<name>) = a JSON object NAME → value
   const mcpSecrets = async (org: string, name: string): Promise<Record<string, string>> => {
     const raw = await pgKeyStore(db, org, loadKek({ env, mandatHome: o.home })).get(`mcp:${name}`);
@@ -287,7 +303,7 @@ export async function workerCommand(io: Io, o: { home: string; once: boolean; po
   const secretPath = path.join(o.home, "proxy", "secret");
   // D-930: online, research and conversations pay with the org's own key as runs do (D-925); the proxy is the container
   const pushKeys = orgKeys ? orgKeyPusher({ proxyAdminUrl: `http://${host.proxyAdminHost}:${host.proxyAdminPort}`, secretPath, read: orgKeys }) : undefined;
-  const research = env.MANDAT_RESEARCH === "0" ? Promise.resolve() : researchLoop(researchDeps({ db, io, home: o.home, docker: realDockerRunner(), inferencePort: host.proxyInferencePort, adminPort: host.proxyAdminPort, proxyHost: host.proxyAdminHost, ...(pushKeys ? { orgKeys: pushKeys } : {}) }), { once: o.once, pollMs: o.pollMs ?? 2000, ...(o.signal ? { signal: o.signal } : {}) });
+  const research = env.MANDAT_RESEARCH === "0" ? Promise.resolve() : researchLoop(researchDeps({ db, io, home: o.home, docker: realDockerRunner(), inferencePort: host.proxyInferencePort, adminPort: host.proxyAdminPort, proxyHost: host.proxyAdminHost, ...(pushKeys ? { orgKeys: pushKeys } : {}) }), { once: o.once, pollMs: o.pollMs ?? 2000, signal });
   // D-531 (E10а ф. 1): conversations beside research — a key or a connection through the proxy (no container), a Claude
   // subscription in its profile container (D-295); MANDAT_CHAT=0 turns it off
   const chatProxy = { url: `http://${host.proxyAdminHost}:${host.proxyInferencePort}`, secretPath };
@@ -296,23 +312,40 @@ export async function workerCommand(io: Io, o: { home: string; once: boolean; po
   const chatWindows = (r: { id: string; agent: string }, windows: LimitWindow[]) => {
     recordChatWindows(db, { conversation: r.id, agent: r.agent, windows, at: new Date().toISOString() }).catch(() => io.stderr("[chat] could not record the subscription's limit windows\n"));
   };
-  const chat = env.MANDAT_CHAT === "0" ? Promise.resolve() : conversationLoop({ db, visuals: env.MANDAT_VISUALS === "1", log: (l) => io.stderr(`${l}
-`), modelFor: (r) => chatModelFor({ proxy: existsSync(secretPath) ? chatProxy : null, profileExec: chatExec, onWindows: chatWindows, ...(pushKeys ? { orgKeys: pushKeys } : {}) }, r) }, { once: o.once, pollMs: 500, ...(o.signal ? { signal: o.signal } : {}) });
+  const chat = env.MANDAT_CHAT === "0" ? Promise.resolve() : conversationLoop({ db, ...(env.MANDAT_WORKER_REGISTRY !== "0" ? { storage: me.storage } : {}), visuals: env.MANDAT_VISUALS === "1", log: (l) => io.stderr(`${l}
+`), modelFor: (r) => chatModelFor({ proxy: existsSync(secretPath) ? chatProxy : null, profileExec: chatExec, onWindows: chatWindows, ...(pushKeys ? { orgKeys: pushKeys } : {}) }, r) }, { once: o.once, pollMs: 500, signal });
   // D-535: the jobs' planner answers through the conversation's model paths (proxy, connection, subscription, demo)
   const jobs = jobTicker({ env, now: () => Date.now(), log: (l) => io.stderr(`${l}
 `), tick: () => jobTick({ db, log: (l) => io.stderr(`${l}
 `), modelFor: (r) => chatModelFor({ proxy: existsSync(secretPath) ? chatProxy : null, profileExec: chatExec, ...(pushKeys ? { orgKeys: pushKeys } : {}) }, r) }) });
   // D-932: online, the web may have no disk of its own (Vercel); it asks for a project by address and this worker clones it
-  const projects = orgKeys ? projectAddsLoop({ db, home: o.home, kek: loadKek({ env, mandatHome: o.home }), log: (l) => io.stderr(`${l}\n`) }, { once: o.once, pollMs: 1000, ...(o.signal ? { signal: o.signal } : {}) }) : Promise.resolve();
+  const projects = orgKeys ? projectAddsLoop({ db, home: o.home, kek: loadKek({ env, mandatHome: o.home }), ...(env.MANDAT_WORKER_REGISTRY !== "0" ? { storage: me.storage } : {}), log: (l) => io.stderr(`${l}\n`) }, { once: o.once, pollMs: 1000, signal }) : Promise.resolve();
+  // D-939…D-942: this worker in the registry — a beat every 10 s, its id on what it claims, the dead workers' tasks
+  // back in the queue, the periodic jobs on the lease holder only; MANDAT_WORKER_REGISTRY=0 turns it off
+  const registry = env.MANDAT_WORKER_REGISTRY !== "0";
+  const proxyUrl = `http://${host.proxyAdminHost}:${host.proxyAdminPort}/healthz`;
+  let fenced = false;
+  const presence = registry
+    ? await startPresence({ db, identity: me, running: () => processingIds().length, proxyOk: () => (orgKeys || existsSync(secretPath) ? proxyHealth(proxyUrl) : Promise.resolve(null)), log: (l) => io.stderr(`${l}\n`), onFenced: () => { fenced = true; stop.abort(); } })
+    : null;
+  if (presence) io.stderr(`mandat worker: ${me.id} on ${me.host} (storage ${me.storage}), ${slots} slot(s)\n`);
+  const leader = async (): Promise<boolean> => !registry || (await takeLease(db, "cron", me.id).catch(() => false));
+  // D-945: on a stop signal the worker drains — no new claims, MANDAT_DRAIN_SECONDS (300) for what runs, the rest back
+  const drained = new Promise<{ released: string[] } | null>((resolve) => {
+    signal.addEventListener("abort", () => {
+      if (!presence || fenced || o.once) return resolve(null);
+      resolve(drainWorker({ db, id: me.id, inFlight: processingIds, graceMs: drainMs(env), log: (l) => io.stderr(`${l}\n`) }).catch(() => null));
+    }, { once: true });
+  });
   try {
-    await workerSlots({
+    const slotsDone = workerSlots({
       slots,
       once: o.once,
       pollMs: o.pollMs ?? 2000,
-      ...(o.signal ? { signal: o.signal } : {}),
+      signal,
       log: (l) => io.stderr(`${l}\n`),
       // E8g (D-353): steering a live Claude Code waits for spike S2 (live); MANDAT_STEER=1 turns it on
-      tick: () => runDaemonOnce({ db, home: o.home, gh, ghRepo: repo, localGh, ...(broadcast ? { broadcast } : {}), log: (l) => io.stderr(l + "\n"), ...(env.MANDAT_STEER === "1" ? { steer: true } : {}), mcpSecrets, ...(orgKeys ? { orgKeys } : {}) }),
+      tick: () => runDaemonOnce({ db, home: o.home, gh, ghRepo: repo, localGh, ...(presence ? { claimAs: { worker: me.id, storage: me.storage } } : {}), ...(broadcast ? { broadcast } : {}), log: (l) => io.stderr(l + "\n"), ...(env.MANDAT_STEER === "1" ? { steer: true } : {}), mcpSecrets, ...(orgKeys ? { orgKeys } : {}) }),
       drain: async () => {
         // E7г (D-314): the baseline at connect runs in the sandbox; MANDAT_BASELINE=0 turns it off
         const baselineRunner = env.MANDAT_BASELINE === "0" ? undefined : (dir: string, policy: Parameters<typeof runBaseline>[1]) => runBaseline(dir, policy, { mandatHome: o.home, repoRoot, env });
@@ -320,29 +353,43 @@ export async function workerCommand(io: Io, o: { home: string; once: boolean; po
         const expired = await closeExpiredHeld(db, { now: new Date(), days: heldDays(env) });
         if (expired.length > 0) io.stderr(`[held] expired: ${expired.join(", ")}\n`);
         // D-451: a working task nobody works on any more (the worker crashed or was stopped) → BLOCKED, never live forever
+        // D-940: a dead worker's tasks back in the queue (a new attempt) before the sweeper looks at deadlines
+        if (presence) {
+          const back = await reclaimLost(db, { self: me.id });
+          if (back.length > 0) io.stderr(`[reclaim] ${back.map((x) => `${x.task_id} ${x.kind} (from ${x.from})`).join(", ")}\n`);
+        }
         const swept = (await sweepOverdue(db, { now: new Date(), env, alive: isProcessing })).filter((x) => x.kind === "blocked");
         if (swept.length > 0) io.stderr(`[sweep] blocked: ${swept.map((x) => x.task_id).join(", ")}\n`);
-        await night();
-        await self();
-        jobs();
-        await twin();
-        evolve();
-        memory();
-        // E8g (D-356): the project's CI on Mandat's PRs (a red round → HELD ci_failed)
-        const red = await pollCi({ db, gh, ghRepo: repo, localGh }).catch(() => []);
-        if (red.length > 0) io.stderr(`[ci] failed: ${red.join(", ")}\n`);
+        // D-942: the jobs that must run once for the whole system — only on the holder of the 'cron' lease
+        if (await leader()) {
+          await night();
+          await self();
+          jobs();
+          await twin();
+          evolve();
+          memory();
+          // E8g (D-356): the project's CI on Mandat's PRs (a red round → HELD ci_failed)
+          const red = await pollCi({ db, gh, ghRepo: repo, localGh }).catch(() => []);
+          if (red.length > 0) io.stderr(`[ci] failed: ${red.join(", ")}\n`);
+        }
         // E8e (D-354): vetting an approved MCP server runs it once in Docker without network; MANDAT_MCP_VET=0 turns it off
         const mcpVetRunner = env.MANDAT_MCP_VET === "0" ? undefined : (s: Parameters<typeof vetMcpDocker>[0]) => vetMcpDocker(s, { mandatHome: o.home, repoRoot, env });
         const signingKey = await commitSigningKey(o.home, env);
         const fx = await drainHarnessOutbox({ db, gh, ghRepo: repo, localGh, signingKey, ...(baselineRunner ? { baselineRunner } : {}), ...(mcpVetRunner ? { mcpVetRunner } : {}) });
         if (fx.done + fx.failed > 0) io.stderr(`[outbox] harness: ${fx.done} done, ${fx.failed} failed\n`);
       },
-    });
+    }).then(() => "done" as const);
+    // D-945: a drain that ends with tasks still running hands them back and returns without waiting for them
+    const first = await Promise.race([slotsDone, drained.then((d) => (d && d.released.length > 0 ? ("released" as const) : slotsDone))]);
+    if (first === "released") return 0;
     await research;
     await chat;
     await projects;
+    if (fenced) return 75; // EX_TEMPFAIL: declared dead by another worker; Docker starts a fresh one
     return 0;
   } finally {
+    await presence?.stop();
+    if (presence && !signal.aborted) await setWorkerState(db, me.id, "stopped").catch(() => undefined);
     await new Promise<void>((r) => (hooks ? hooks.close(() => r()) : r()));
     await closeServer();
     await db.end();
