@@ -133,4 +133,18 @@ describe("GET /api/events (D-943)", () => {
     expect(ev.map((e) => e.event)).toEqual(["system", "tasks"]);
     expect(ev[1]?.data).toEqual({ changed: true });
   });
+  it("D-952: at most 6 open streams per profile (each one reads the database); the 7th is 429 until one closes", async () => {
+    const acs = Array.from({ length: 7 }, () => new AbortController());
+    const rs: Response[] = [];
+    for (const ac of acs.slice(0, 6)) rs.push(await getOrgEvents(get("/api/events", ac.signal), deps, null, { pollMs: 60_000, systemEveryMs: 60_000 }));
+    expect(rs.map((r) => r.status)).toEqual([200, 200, 200, 200, 200, 200]);
+    const seventh = await getOrgEvents(get("/api/events", acs[6]?.signal), deps, null, { pollMs: 60_000, systemEveryMs: 60_000 });
+    expect(seventh.status).toBe(429);
+    expect(await seventh.json()).toEqual({ error: "too_many_streams" });
+    acs[0]?.abort();
+    await new Promise((r) => setTimeout(r, 20));
+    const again = await getOrgEvents(get("/api/events", acs[6]?.signal), deps, null, { pollMs: 60_000, systemEveryMs: 60_000 });
+    expect(again.status).toBe(200);
+    for (const ac of acs) ac.abort();
+  });
 });

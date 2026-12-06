@@ -112,10 +112,25 @@ export function sharedWaker(env: Record<string, string | undefined> = process.en
   return shared;
 }
 
+// D-952: each open stream reads the database (a poll every 2 s, the system every 15 s); a profile may hold at most
+// MAX_STREAMS at once in one process (a browser opens at most 6 HTTP/1.1 connections per host anyway).
+export const MAX_STREAMS = 6;
+const openStreams = new Map<string, number>();
+
 /** GET /api/events — the org's task changes and the system's state as SSE. */
 export async function getOrgEvents(req: Request, d: ApiDeps, waker: TaskWaker | null, o: { pollMs?: number; systemEveryMs?: number; maxMs?: number } = {}): Promise<Response> {
   const c = await who(req, d);
   if (c instanceof Response) return c;
+  if ((openStreams.get(c.uid) ?? 0) >= MAX_STREAMS) return json(429, { error: "too_many_streams" });
+  openStreams.set(c.uid, (openStreams.get(c.uid) ?? 0) + 1);
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    const n = (openStreams.get(c.uid) ?? 1) - 1;
+    if (n > 0) openStreams.set(c.uid, n);
+    else openStreams.delete(c.uid);
+  };
   const enc = new TextEncoder();
   const pollMs = o.pollMs ?? 2000;
   const systemEveryMs = o.systemEveryMs ?? 15_000;
@@ -133,6 +148,7 @@ export async function getOrgEvents(req: Request, d: ApiDeps, waker: TaskWaker | 
       const close = () => {
         if (closed) return;
         closed = true;
+        release();
         for (const t of timers) clearTimeout(t);
         off?.();
         try {
@@ -185,6 +201,7 @@ export async function getOrgEvents(req: Request, d: ApiDeps, waker: TaskWaker | 
     },
     cancel() {
       closed = true;
+      release();
       for (const t of timers) clearTimeout(t);
       off?.();
     },
