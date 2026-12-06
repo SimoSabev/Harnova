@@ -95,7 +95,7 @@ export function gitTokenEnv(cloneUrl: string, token: string | null | undefined):
   return { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader", GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}` };
 }
 
-export async function addRemoteProject(o: { db: SqlClient; home: string; org: string; url: string; tmpRoot?: string; source?: (url: string) => string; token?: string | null }): Promise<AddProjectReply> {
+export async function addRemoteProject(o: { db: SqlClient; home: string; org: string; url: string; tmpRoot?: string; source?: (url: string) => string; token?: string | null; storage?: string | null }): Promise<AddProjectReply> {
   const g = publicGitUrl(o.url);
   if (!g || !/^[0-9a-f-]{36}$/.test(o.org)) return { ok: false, error: "bad_url" };
   const home = real(o.home) ?? path.resolve(o.home);
@@ -135,7 +135,7 @@ export async function addRemoteProject(o: { db: SqlClient; home: string; org: st
     for (const a of [["update-ref", "refs/heads/main", sha], ["symbolic-ref", "HEAD", "refs/heads/main"], ["config", "mandat.source", g.url], ["remote", "remove", "origin"]]) {
       if ((await git.run(a, { cwd: mirror })).code !== 0 && a[0] !== "remote") throw new Error(`git ${a[0]} failed`);
     }
-    const id = (await o.db.query<{ id: string }>("insert into public.repos (org_id, provider, full_name, remote_url, default_branch) values ($1::uuid, 'local', $2, $3, 'main') returning id::text as id", [o.org, `local/${name}`, `file://${mirror}`])).rows[0]?.id;
+    const id = (await o.db.query<{ id: string }>("insert into public.repos (org_id, provider, full_name, remote_url, default_branch, storage) values ($1::uuid, 'local', $2, $3, 'main', $4) returning id::text as id", [o.org, `local/${name}`, `file://${mirror}`, o.storage ?? null])).rows[0]?.id;
     if (!id) throw new Error("no repo row");
     await enqueueOutbox(o.db, { org_id: o.org, kind: "harness_scan", idempotency_key: `scan:${id}:add`, payload: { repo_id: id } });
     return { ok: true, repo_id: id, full_name: `local/${name}`, created: true };

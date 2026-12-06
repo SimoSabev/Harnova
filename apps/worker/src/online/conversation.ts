@@ -439,6 +439,8 @@ export async function answerTurn(o: {
 export interface ChatDeps {
   db: SqlClient;
   modelFor: (r: ChatRoute) => ChatModelChoice;
+  /** D-941: the storage of this worker's mirrors (a conversation on a project stored elsewhere is left to a worker there) */
+  storage?: string;
   /** D-533: the reader of a project's mirror (default: mirrorReader for a file:// remote, else unavailable) */
   readerFor?: (remoteUrl: string | null) => RepoReader;
   now?: () => number;
@@ -455,12 +457,12 @@ interface ConvRow { id: string; org: string; repo: string | null; remote: string
 export const defaultReader = (remoteUrl: string | null): RepoReader => (remoteUrl ? mirrorReader(remoteUrl) : null) ?? unavailableReader;
 
 /** D-811: `busy` = the agents this worker is answering now; their next conversation waits (one model, one answer) */
-export async function claimConversation(db: SqlClient, busy: readonly string[] = []): Promise<ConvRow | null> {
+export async function claimConversation(db: SqlClient, busy: readonly string[] = [], storage?: string): Promise<ConvRow | null> {
   const r = await db.query<ConvRow>(
     `update public.conversations c set status = 'running', heartbeat_at = now(), error = null
-      where c.id = (select x.id from public.conversations x where x.status = 'queued' and x.phase = 'conversation' and x.agent <> all($1::text[]) order by x.updated_at limit 1 for update skip locked)
+      where c.id = (select x.id from public.conversations x where x.status = 'queued' and x.phase = 'conversation' and x.agent <> all($1::text[]) and ($2::text is null or x.repo_id is null or coalesce((select r.storage from public.repos r where r.id = x.repo_id), $2) = $2) order by x.updated_at limit 1 for update skip locked)
       returning c.id, c.org_id::text as org, c.repo_id::text as repo, (select r.remote_url from public.repos r where r.id = c.repo_id) as remote, c.created_by::text as user, c.agent, c.model, c.budget_usd::float8 as budget, c.usd::float8 as usd, (extract(epoch from c.expires_at) * 1000)::float8 as expires, c.purpose`,
-    [[...busy]],
+    [[...busy], storage ?? null],
   );
   return r.rows[0] ?? null;
 }
@@ -625,7 +627,7 @@ export async function processConversation(d: ChatDeps, c: ConvRow): Promise<Conv
 }
 
 export async function runConversationOnce(d: ChatDeps): Promise<string | null> {
-  const c = await claimConversation(d.db);
+  const c = await claimConversation(d.db, [], d.storage);
   if (!c) return null;
   await processConversation(d, c);
   return c.id;
@@ -652,7 +654,7 @@ export async function conversationLoop(d: ChatDeps, o: { once: boolean; pollMs: 
   for (;;) {
     let started = 0;
     while (busy.size < max) {
-      const c = await claimConversation(d.db, [...busy.keys()]).catch(() => null);
+      const c = await claimConversation(d.db, [...busy.keys()], d.storage).catch(() => null);
       if (!c) break;
       started++;
       const agent = c.agent;

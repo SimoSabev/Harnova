@@ -56,6 +56,14 @@ describe("addRemoteProject (D-922)", () => {
     if (!b.ok || !again.ok) return;
     expect(b.repo_id).not.toBe(again.repo_id);
   });
+  it("D-941: the project names the storage that holds its mirror (only workers there take its tasks); none given → null", async () => {
+    const r = await addRemoteProject({ db, home, org: ORG_A, url: "https://github.com/ana/stored", source, storage: "vps-1" });
+    expect(r).toMatchObject({ ok: true, created: true });
+    if (!r.ok) return;
+    expect((await db.query<{ storage: string | null }>("select storage from public.repos where id = $1::uuid", [r.repo_id])).rows[0]?.storage).toBe("vps-1");
+    const first = (await db.query<{ storage: string | null }>("select storage from public.repos where full_name = 'local/shop' and org_id = $1::uuid", [ORG_A])).rows[0];
+    expect(first?.storage ?? null).toBeNull();
+  });
 
   it("an address outside the rules → bad_url, nothing cloned; a clone that fails → unreachable, no row", async () => {
     expect(await addRemoteProject({ db, home, org: ORG_A, url: "file:///etc", source })).toEqual({ ok: false, error: "bad_url" });

@@ -729,6 +729,13 @@ describe("D-811: several conversations at once, one at a time per agent", () => 
     expect(await claimConversation(db, ["codex"])).toBeNull();
     expect((await claimConversation(db, []))?.id).toBe("c_a");
   });
+  it("D-941: a conversation on a project whose mirror is on another storage is left to a worker there", async () => {
+    await open("c_far", "gemini");
+    await db.query("update public.repos set storage = 'vps-2' where id = (select repo_id from public.conversations where id = 'c_far')");
+    expect(await claimConversation(db, [], "vps-1")).toBeNull();
+    expect((await claimConversation(db, [], "vps-2"))?.id).toBe("c_far");
+    await db.query("update public.repos set storage = null");
+  });
 });
 
 // D-901: with MANDAT_VISUALS=1 the interviewer is told it may draw (a fenced visual block inside "say"); off by default

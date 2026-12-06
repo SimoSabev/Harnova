@@ -27,7 +27,7 @@ export async function requestProjectAdd(db: SqlClient, o: { org: string; url: st
 }
 
 /** The worker's half: one pending request (or one a crashed worker left working for 10 minutes) → its answer. */
-export async function serveProjectAdds(o: { db: SqlClient; home: string; kek: Buffer; source?: (url: string) => string; add?: typeof addRemoteProject }): Promise<string | null> {
+export async function serveProjectAdds(o: { db: SqlClient; home: string; kek: Buffer; source?: (url: string) => string; add?: typeof addRemoteProject; storage?: string }): Promise<string | null> {
   const claimed = (await o.db.query<{ id: string; org_id: string; url: string; ciphertext: string | null; nonce: string | null; kek_id: string | null }>(
     `update private.project_adds set state = 'working'
       where id = (select id from private.project_adds
@@ -42,7 +42,7 @@ export async function serveProjectAdds(o: { db: SqlClient; home: string; kek: Bu
     if (claimed.ciphertext && claimed.nonce && claimed.kek_id) {
       token = openKey({ ciphertext: claimed.ciphertext.replace(/\s/g, ""), nonce: claimed.nonce.replace(/\s/g, ""), kek_id: claimed.kek_id }, o.kek, aad(claimed.id));
     }
-    reply = await (o.add ?? addRemoteProject)({ db: o.db, home: o.home, org: claimed.org_id, url: claimed.url, ...(token ? { token } : {}), ...(o.source ? { source: o.source } : {}) });
+    reply = await (o.add ?? addRemoteProject)({ db: o.db, home: o.home, org: claimed.org_id, url: claimed.url, ...(token ? { token } : {}), ...(o.source ? { source: o.source } : {}), ...(o.storage ? { storage: o.storage } : {}) });
   } catch {
     reply = { ok: false, error: "failed" }; // a token sealed under another KEK, or anything else: never its text
   } finally {
@@ -74,7 +74,7 @@ export async function waitProjectAdd(db: SqlClient, o: { id: string; org: string
 }
 
 /** The worker's loop (online only): requests one after another; with none waiting, a poll. A database error waits too. */
-export async function projectAddsLoop(d: { db: SqlClient; home: string; kek: Buffer; source?: (url: string) => string; log?: (line: string) => void }, o: { once: boolean; pollMs: number; signal?: AbortSignal }): Promise<void> {
+export async function projectAddsLoop(d: { db: SqlClient; home: string; kek: Buffer; source?: (url: string) => string; storage?: string; log?: (line: string) => void }, o: { once: boolean; pollMs: number; signal?: AbortSignal }): Promise<void> {
   for (;;) {
     const id = await serveProjectAdds(d).catch(() => {
       d.log?.("[projects] a request could not be served; retrying");
