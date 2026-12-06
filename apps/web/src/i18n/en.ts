@@ -1476,6 +1476,7 @@ export const en = {
   "mem.source.agent_sandbox": "An agent in a task",
   "mem.source.consolidation": "Tidy-up",
   "mem.source.harness": "From the checks",
+  "mem.source.shared": "Shared from another reach",
   "mem.basis.user_said": "you said it",
   "mem.basis.observed": "it read or saw it",
   "mem.detail.task": "From task {task}",

@@ -1,6 +1,6 @@
 import { MEMORY_BUDGET, hashJcs, sha256Tag } from "@mandat/contract";
 import type { MemoryItem, MemoryKind, Sha256 } from "@mandat/contract";
-import { estimateTokens } from "./text.js";
+import { estimateTokens, similarity } from "./text.js";
 
 // D-400: the frozen core — what is always in the context. Small, hard-capped and in a stable order, so it is the same
 // text for the whole session (prefix cache) and its hash goes to the ledger.
@@ -76,25 +76,63 @@ export interface MemoryBlock {
   recall: string[];
   /** ML2: trials shown in this block (the coin said yes) */
   trials: string[];
+  /** D-961: what the same block would cost without condensation (no dedup, no whole-block budget) */
+  raw_tokens: number;
+  /** D-962: the core part — always first and deterministic, so the same core gives the same prefix (prompt caching) */
+  stable: { text: string; tokens: number; hash: Sha256 };
+  /** D-961: what condensation left out — near duplicates of a line already in, and lines over the budget */
+  dropped: { dup: string[]; budget: string[] };
 }
 
 /** ML2: at most this many trials in a block, under their own header. */
 export const TRIALS_MAX = 3;
+/** D-961: a line this similar (Jaccard of stems) to one already in the block is a duplicate — the consolidation threshold. */
+export const DUP_LINE = 0.8;
+
+const HEADERS = ["About the person:\n", "About this project:\n", "Relevant to this task:\n", "Unconfirmed hints (learned from earlier tasks, may be wrong):\n"] as const;
+type Sections = [MemoryItem[], MemoryItem[], MemoryItem[], MemoryItem[]];
+const render = (sections: Sections, from = 0, to = 4): string =>
+  sections.slice(from, to).map((ms, i) => (ms.length > 0 ? HEADERS[from + i] + ms.map(line).join("") : "")).join("");
 
 /**
  * The block an agent gets: the core, then the recall picked for its task (without what the core already has), then
- * the trials the coin let in, marked as unconfirmed (ML2, 3.5).
+ * the trials the coin let in, marked as unconfirmed (ML2, 3.5). D-961: condensed in code, never by a model — a line
+ * near-identical to one already in is left out, then the block is cut to the whole-block budget from its least trusted
+ * end: trials, then the recall's tail, then the project core's tail, the person's core last. D-962: the core is the
+ * stable prefix.
  */
-export function memoryBlock(core: Core, recall: readonly MemoryItem[], trials: readonly MemoryItem[] = []): MemoryBlock | null {
+export function memoryBlock(core: Core, recall: readonly MemoryItem[], trials: readonly MemoryItem[] = [], budget: number = MEMORY_BUDGET.block): MemoryBlock | null {
   const inCore = new Set([...core.user, ...core.project].map((m) => m.id));
   const extra = recall.filter((m) => !inCore.has(m.id) && m.status === "active" && m.kind !== "episode");
   const tried = trials.filter((m) => m.status === "trial" && !inCore.has(m.id)).slice(0, TRIALS_MAX);
-  const parts: string[] = [];
-  if (core.user.length > 0) parts.push("About the person:\n", ...core.user.map(line));
-  if (core.project.length > 0) parts.push("About this project:\n", ...core.project.map(line));
-  if (extra.length > 0) parts.push("Relevant to this task:\n", ...extra.map(line));
-  if (tried.length > 0) parts.push("Unconfirmed hints (learned from earlier tasks, may be wrong):\n", ...tried.map(line));
-  if (parts.length === 0) return null;
-  const text = parts.join("");
-  return { text, tokens: estimateTokens(text), hash: sha256Tag(text), core: [...inCore], recall: extra.map((m) => m.id), trials: tried.map((m) => m.id) };
+  const raw: Sections = [core.user, core.project, extra, tried];
+  if (raw.every((ms) => ms.length === 0)) return null;
+  // dedup in order: the first of two near-identical lines stays
+  const kept: MemoryItem[] = [];
+  const dup: string[] = [];
+  const sections = raw.map((ms) =>
+    ms.filter((m) => {
+      if (kept.some((k) => k.id === m.id || similarity(k.text, m.text) >= DUP_LINE)) {
+        dup.push(m.id);
+        return false;
+      }
+      kept.push(m);
+      return true;
+    }),
+  ) as Sections;
+  // cut from the least trusted end until the block fits
+  const cut: string[] = [];
+  for (const sec of [...sections].reverse()) {
+    while (sec.length > 0 && estimateTokens(render(sections)) > budget) cut.push((sec.pop() as MemoryItem).id);
+  }
+  if (sections.every((ms) => ms.length === 0)) return null;
+  const stableText = render(sections, 0, 2);
+  const text = stableText + render(sections, 2, 4);
+  return {
+    text, tokens: estimateTokens(text), hash: sha256Tag(text),
+    core: [...sections[0], ...sections[1]].map((m) => m.id), recall: sections[2].map((m) => m.id), trials: sections[3].map((m) => m.id),
+    raw_tokens: estimateTokens(render(raw)),
+    stable: { text: stableText, tokens: estimateTokens(stableText), hash: sha256Tag(stableText) },
+    dropped: { dup, budget: cut },
+  };
 }

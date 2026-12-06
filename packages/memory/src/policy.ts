@@ -49,7 +49,7 @@ export function scanMemory(text: string, exactSecrets: readonly string[] = []): 
 export function initialStatus(source: MemorySource, basis: MemoryBasis | null): Extract<MemoryStatus, "active" | "pending" | "trial"> {
   if (source === "human" || source === "chat" || source === "consolidation") return "active";
   if (source === "agent_session" && basis === "user_said") return "active";
-  if (source === "agent_sandbox" || source === "harness") return "trial";
+  if (source === "agent_sandbox" || source === "harness" || source === "shared") return "trial";
   return "pending";
 }
 

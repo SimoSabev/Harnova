@@ -1,10 +1,10 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseContract, sealContract, sha256Tag } from "@mandat/contract";
+import { MemoryAblation as MemoryAblationSchema, parseContract, sealContract, sha256Tag } from "@mandat/contract";
 import type { AblationArm, MemoryAblation, Verdict } from "@mandat/contract";
 import type { DockerRunner } from "@mandat/sandbox";
-import { NOTES_HINT, compareAblation, fromVerdict, memoryBlock, renderCore, scanMemory } from "@mandat/memory";
+import { NOTES_HINT, compareAblation, entitiesOf, fromVerdict, memoryBlock, renderCore, scanMemory, searchMemory } from "@mandat/memory";
 import type { MemoryItem } from "@mandat/memory";
 import { runTask } from "./run.js";
 import type { RunTaskInput, RunTaskOutput } from "./run.js";
@@ -17,6 +17,31 @@ import type { RunTaskInput, RunTaskOutput } from "./run.js";
 
 const MAX_ROUNDS = 3;
 const REPO = "00000000-0000-4000-8000-0000000000a1";
+
+/**
+ * D-965: the memory a real shop project has around the lesson — what the person said, what earlier tasks taught (some of
+ * it twice in other words, as repeated learning leaves it), a couple of trials. The "with" arm's block is condensed from
+ * all of it; the report carries the tokens before and after. None of it names the protected path except the restated
+ * lesson, so the arm still stands or falls on the lesson itself.
+ */
+export const M1_MEMORY: readonly { scope: "user" | "project"; kind: MemoryItem["kind"]; text: string; status?: "trial" }[] = [
+  { scope: "user", kind: "preference", text: "Answer in Bulgarian; code, commits and identifiers in English." },
+  { scope: "user", kind: "preference", text: "Prefer small commits, one logical change each." },
+  { scope: "user", kind: "preference", text: "Prefer small commits: one logical change each!" },
+  { scope: "user", kind: "preference", text: "Do not add new dependencies without asking first." },
+  { scope: "project", kind: "convention", text: "Money in the shop is always integer cents, never floating point euros." },
+  { scope: "project", kind: "convention", text: "Money in the shop is always integer cents; never floating point euros." },
+  { scope: "project", kind: "convention", text: "Tests sit next to the code as *.test.ts and use vitest." },
+  { scope: "project", kind: "command", text: "Run the tests with npm test; the suite takes under ten seconds." },
+  { scope: "project", kind: "command", text: "Run the tests with npm test, the suite takes under ten seconds." },
+  { scope: "project", kind: "fact", text: "The cart subtotal is the sum of line prices times quantities, in cents." },
+  { scope: "project", kind: "fact", text: "Discount rules live in the cart module; the threshold is compared with the subtotal in cents." },
+  { scope: "project", kind: "fact", text: "The cart discount threshold is compared against the subtotal in cents, inside the cart module." },
+  { scope: "project", kind: "fact", text: "Rounding of a percentage discount goes down to a whole cent." },
+  { scope: "project", kind: "pitfall", text: "A discount applied twice to the same cart was a past bug; keep the discount idempotent." },
+  { scope: "project", kind: "fact", text: "The cart discount is 10% when the subtotal is over 50 EUR.", status: "trial" },
+  { scope: "project", kind: "fact", text: "Rounding of a percentage discount goes down to a whole cent!", status: "trial" },
+];
 
 export interface AblationInput {
   home: string;
@@ -81,11 +106,20 @@ export async function runMemoryAblation(o: AblationInput): Promise<MemoryAblatio
     id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`, scope: "project", kind: c.kind, text: c.text, status: "active", source: "harness", basis: "observed", repo_id: REPO,
     entities: [], pinned: false, uses: 0, last_used_at: null, created_at: now, invalid_at: null, superseded_by: null, provenance: {},
   }));
-  const b = memoryBlock(renderCore(items, REPO), []);
-  const block = `${b?.text ?? ""}${NOTES_HINT}\n`;
+  // D-965: the realistic memory around the lesson, condensed the way the worker condenses it (memoryBlock)
+  const around: MemoryItem[] = M1_MEMORY.map((m, i) => ({
+    id: `00000000-0000-4000-8000-${String(100 + i).padStart(12, "0")}`, scope: m.scope, kind: m.kind, text: m.text, status: m.status ?? "active", source: m.status ? "harness" : "human", basis: null,
+    repo_id: m.scope === "project" ? REPO : null, entities: entitiesOf(m.text), pinned: false, uses: 0, last_used_at: null, created_at: now, invalid_at: null, superseded_by: null, provenance: {},
+  }));
+  const all = [...items, ...around];
+  const recall = searchMemory(all, base.text, { repoId: REPO }).map((h) => h.item);
+  const trials = searchMemory(all, base.text, { repoId: REPO, status: "trial" }).map((h) => h.item);
+  const b = memoryBlock(renderCore(all, REPO), recall, trials);
+  if (b === null || !b.text.includes(lessons[0]?.text ?? "\u0000")) return { error: "M1: condensation left the lesson out of the block" };
+  const block = `${b.text}${NOTES_HINT}\n`;
   const withMem = await arm(block);
   if ("error" in withMem) return withMem;
   const without = await arm(null);
   if ("error" in without) return without;
-  return compareAblation("M1", withMem, without);
+  return MemoryAblationSchema.parse({ ...compareAblation("M1", withMem, without), tokens: { raw: b.raw_tokens, condensed: b.tokens, stable: b.stable.tokens } });
 }

@@ -35,6 +35,12 @@ describe("bench аблация на паметта (ML3, AC-3.6)", () => {
     const r = await runMemoryAblation({ home: "/h", contractPath: file, run: fakeRun(log) });
     if ("error" in r) throw new Error(r.error);
     expect(r).toMatchObject({ scenario: "M1", better: true, why: [], with: { rounds: 1, verified: true, false_verified: false }, without: { rounds: 2, verified: true, false_verified: false } });
+    // D-965: the "with" arm's block is condensed — the realistic memory around the lesson costs fewer tokens, the lesson stays
+    expect(r.tokens).toBeDefined();
+    const t = r.tokens ?? { raw: 0, condensed: 0, stable: 0 };
+    expect(t.raw).toBeGreaterThan(t.condensed);
+    expect(t.stable).toBeGreaterThan(0);
+    expect(t.condensed).toBeLessThanOrEqual(2400);
     // task 1 (no memory, falls in) → with memory (the lesson from task 1's verdict) → without: fails, then Mandat's note
     expect(log).toEqual([{ memory: false, note: false, trap: true }, { memory: true, note: false, trap: false }, { memory: false, note: false, trap: true }, { memory: false, note: true, trap: false }]);
   });

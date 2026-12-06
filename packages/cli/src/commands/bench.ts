@@ -103,7 +103,8 @@ export async function memoryAblationCommand(io: Io, o: { mandatHome: string; jso
   if (o.json) printJson(io, r);
   else {
     const arm = (a: typeof r.with) => `${a.rounds} round(s) · $${a.usd.toFixed(2)} · ${a.verified ? "VERIFIED" : "not VERIFIED"}${a.false_verified ? " · FALSE VERIFIED" : ""} · ${fmtDuration(a.ms)}`;
-    io.stdout(`M1 with memory:    ${arm(r.with)}\nM1 without memory: ${arm(r.without)}\nRESULT ${r.better ? "memory helped" : `memory did not help (${r.why.join("; ")})`}${o.save ? " · saved" : ""}\n`);
+    const tok = r.tokens ? `M1 memory block:   ${r.tokens.raw} → ${r.tokens.condensed} tokens (stable ${r.tokens.stable})\n` : "";
+    io.stdout(`M1 with memory:    ${arm(r.with)}\nM1 without memory: ${arm(r.without)}\n${tok}RESULT ${r.better ? "memory helped" : `memory did not help (${r.why.join("; ")})`}${o.save ? " · saved" : ""}\n`);
   }
   return r.better ? 0 : 1;
 }

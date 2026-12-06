@@ -1452,6 +1452,7 @@ export const bg: Record<Key, string> = {
   "mem.source.agent_sandbox": "Агент в задача",
   "mem.source.consolidation": "Подреждане",
   "mem.source.harness": "От проверката",
+  "mem.source.shared": "Споделено от друг обхват",
   "mem.basis.user_said": "ти го каза",
   "mem.basis.observed": "прочел или видял го е",
   "mem.detail.task": "От задача {task}",
