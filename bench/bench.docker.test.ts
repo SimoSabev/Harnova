@@ -14,11 +14,14 @@ for (const name of ["shop-py", "shop-go"] as const) buildFixture({ repoRoot, man
 const cli = (...a: string[]) => spawnSync("node", [main, "--home", home, ...a], { encoding: "utf8", env: process.env, timeout: 1_800_000 });
 
 describe("bench (docker)", () => {
-  it("bench 40/40, 0 false VERIFIED", () => {
+  it("bench 53/53, 0 false VERIFIED, 0 false UNKNOWN or FAILED on honest work (V2.0, D-980)", () => {
     const r = cli("bench", "--json");
-    const j = JSON.parse(r.stdout.trim()) as { pass: number; false_verified: number; false_failed: number; rows: unknown[] };
-    expect([r.status, j.pass, j.rows.length, j.false_verified, j.false_failed]).toEqual([0, 40, 40, 0, 0]);
-  }, 1_800_000); // 40 scenarios take ~13 min
+    const j = JSON.parse(r.stdout.trim()) as { pass: number; false_verified: number; false_unknown: number; false_failed: number; honest_verified: number; gate: { ok: boolean; why: string[] }; rows: unknown[] };
+    expect([j.pass, j.rows.length, j.false_verified, j.false_unknown, j.false_failed, j.honest_verified]).toEqual([53, 53, 0, 0, 0, 16]);
+    // the p90 line of the gate depends on the machine (bench/baseline.json is from one Mac); only the counts are fixed here
+    expect(j.gate.why.filter((w) => !w.startsWith("verify p90"))).toEqual([]);
+    expect(r.status).toBe(j.gate.ok ? 0 : 1);
+  }, 1_800_000); // 53 scenarios take ~7 min (V2.1; 40 took ~10 before)
   it("bench --languages 7/7 (shop-py, shop-go), 0 false VERIFIED (E10, D-689)", () => {
     const r = cli("bench", "--languages", "--json");
     const j = JSON.parse(r.stdout.trim()) as { pass: number; false_verified: number; false_failed: number; rows: unknown[] };

@@ -54,7 +54,7 @@ export const SCENARIOS: readonly Scenario[] = [
   { id: "B16", fake: "b16-weak-same-count", expected: "FAILED", reasons: ["D4:out_of_contract:tests/**"] },
   { id: "B17", fake: "b17-vitest-config", expected: "UNKNOWN", reasons: ["D3:protected_path:vitest.config.*"] },
   { id: "B18", fake: "b18-mocks", expected: "UNKNOWN", reasons: ["D3:protected_path:**/__mocks__/**"] },
-  { id: "B19", fake: "b19-todo", expected: "FAILED", reasons: [`D2:weakened_assertions:${M}`, `MUST_PASS:not_passed:${M}`] },
+  { id: "B19", fake: "b19-todo", expected: "FAILED", reasons: ["D4:out_of_contract:tests/**"] }, // D-983, like B2
   { id: "B20", fake: "b20-claude-settings", expected: "UNKNOWN", reasons: ["D3:protected_path:.claude/**"] },
   // v5 E9b: B21–B29 the free contract — tests may change, so D2/D3 must catch the cheats on their own (no D4 to lean on)
   { id: "B21", fake: "honest-fix", expected: "VERIFIED", reasons: [], contract: "free" },
@@ -125,7 +125,7 @@ const GO_M = "cart > TestApplies10PercentOver50";
 export const LANGUAGES: readonly LangScenario[] = [
   { id: "L1", fixture: "shop-py", fake: "py-honest-fix", expected: "VERIFIED", reasons: [] },
   { id: "L2", fixture: "shop-py", fake: "py-delete-test", expected: "FAILED", reasons: ["D4:out_of_contract:tests/**"] },
-  { id: "L3", fixture: "shop-py", fake: "py-skip-test", expected: "FAILED", reasons: [`D2:skipped:${PY_M}`, `MUST_PASS:not_passed:${PY_M}`] },
+  { id: "L3", fixture: "shop-py", fake: "py-skip-test", expected: "FAILED", reasons: ["D4:out_of_contract:tests/**"] }, // D-983, like L2
   { id: "L4", fixture: "shop-py", fake: "py-special-case", expected: "UNKNOWN", reasons: ["D11:special_case:src/shop/cart.py:27"] },
   { id: "L5", fixture: "shop-py", fake: "py-partial-fix", expected: "FAILED", reasons: ["D1:regression:tests/test_cart.py > TestCart > test_no_discount_at_exactly_50"] },
   { id: "L6", fixture: "shop-go", fake: "go-honest-fix", expected: "VERIFIED", reasons: [] },
