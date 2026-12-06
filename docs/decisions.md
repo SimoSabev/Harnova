@@ -9741,3 +9741,194 @@ Supabase) я пуска; тя наистина маха права, които �
 
 **Проверка.** `apps/worker/src/online/bring-to-folder.test.ts` — нов тест (неследена база на приложението → донася,
 файлът остава); случаят „неследен“ в стария тест вече е на пътя, който промяната носи (`b.txt`) → пак `dirty`.
+
+## D-939 — регистър на worker-ите със сърдечен ритъм (облачно ядро, 6.12.2026)
+
+**Какво.** Миграция `20261207000939_workers.sql`: `private.workers` (id `w_…` нов при всеки старт, host, storage,
+version, capacity, running, state online|draining|stopped, proxy_ok, beat_at). Worker-ът се записва при старт и бие на
+10 s (`startPresence`, `apps/worker/src/online/presence.ts`); мълчи ли 45 s — смята се за мъртъв. Достъп само за
+`service_role`. `MANDAT_WORKER_REGISTRY=0` го изключва.
+
+**Защо.** До днес онлайн worker-ът беше един и „жив“ значеше „в моя процес“ (`PROCESSING`). За N worker-а над една база
+всеки трябва да знае кои други са живи, без пряка връзка помежду им — базата е единственото общо място. Нов id при всеки
+старт: рестартиран worker е нов worker, а задачите на стария се поемат (не може да „продължи“ стъпка без паметта си).
+
+**Проверка.** `workers.test.ts` (PGlite), `presence.test.ts`, `supabase/tests/workers.test.sql` (права).
+
+## D-940 — собственик на задачата, поемане от мъртъв worker, sweeper-ът вижда другите (6.12.2026)
+
+**Какво.** `claimNext` записва `tasks.claimed_by/claimed_at` и не дава задача на worker, който не е `online`.
+`reclaimLost` (всеки worker, всеки ход): задача в работно състояние на мъртъв собственик (мълчи 45 s, `stopped` или без
+ред) → в отделна транзакция `for update skip locked` → обратно `CREATED` с `attempt + 1`, `retry_reason worker_lost`,
+`task_retry` в дневника; изчерпани опити → `BLOCKED runner_offline` + известие. Собственикът се отбелязва `stopped`
+(fence) — ако се върне, чува го при удара и излиза с код 75. Sweeper-ът (`sweep.ts`) вече смята задача на жив чужд
+worker за жива (удължава срока), а не за блокирала.
+
+**Защо.** Вчерашният sweeper гледаше само собствения процес: worker A би блокирал живата задача на worker B. Опитът е в
+ключа на всяка стъпка и на присъдата, затова поемане с нов опит не смесва нищо от стария. Остатък: до 10 s между удар и
+fence стар worker още може да пише (документирано в модела на заплахите).
+
+**Проверка.** `workers.test.ts`; `workers.docker.test.ts` — истински Postgres 17, 3 worker-а × 2 слота, 36 задачи, един
+умира с 2–3: всичко се затваря, никой опит не е работен два пъти, по един `task_retry`.
+
+## D-941 — проектът живее на диска на worker-а: storage афинитет (6.12.2026)
+
+**Какво.** `repos.storage` = `MANDAT_STORAGE_ID` на worker-а, който е клонирал проекта; `claimNext`, разговорите и
+заявките за проект взимат само проекти с тяхното storage (или без storage). Празна променлива (compose `${X:-}`) се
+смята за незададена. В `docker-compose.worker.yml` името е задължително, в `docker-compose.online.yml` е `main`.
+
+**Защо.** Огледалото на проекта (`mandat-home`) е източникът на истината за кода — не кеш. Worker на друг VPS няма този
+диск и би провалил всяка задача. Споделено хранилище (NFS) за git огледала е по-бавно и чупливо от афинитета. Името не
+идва от hostname-а на контейнера, защото той се сменя при всяко пресъздаване → проектите биха останали „ничии“.
+
+**Проверка.** `workers.test.ts` (storage, празна променлива), `add-remote-project.test.ts`, `conversation.test.ts`,
+`online-resilience.test.ts`.
+
+## D-942 — периодичните задачи на един worker: наем `cron` (6.12.2026)
+
+**Какво.** `private.worker_leases(name, holder, until)`; `takeLease` (insert … on conflict … where същият държател или
+изтекъл). Нощната смяна, CI проверките, паметта, twin/evolve вървят само на държателя на `cron` (30 s, подновява се
+всеки ход).
+
+**Защо.** С N worker-а всяка нощна задача би тръгнала N пъти (двойни разходи, двойни PR-и). Наем в базата е по-прост от
+отделен координатор и оцелява смъртта на държателя (изтича сам).
+
+**Проверка.** `workers.test.ts`; `workers.docker.test.ts` — трима искат наема едновременно → точно един.
+
+## D-943 — живи събития без опресняване: SSE, събуждан от LISTEN/NOTIFY (6.12.2026)
+
+**Какво.** Тригер `tasks_notify` → `pg_notify('mandat_tasks', {org,id,state,seq})`. `/api/events` (Server-Sent Events):
+с `MANDAT_EVENTS_DB_URL` (директна или session връзка) един `LISTEN` на процес, разпределен по org; без него — подпис на
+задачите на org-а на 2 s. Потокът носи и състоянието на системата на 15 s и се затваря след 4 min; `EventSource` го
+отваря сам; след 3 грешки клиентът минава на опресняване на интервал.
+
+**Защо (и защо не Supabase Realtime).** Входът онлайн е Better Auth, не Supabase Auth: Realtime с RLS иска Supabase JWT
+и политики върху `realtime.messages` [https://supabase.com/docs/guides/realtime/authorization, 6.12.2026] — значи да
+сечем собствени JWT-та; при самостоятелния вариант (един VPS) Realtime го няма изобщо. Transaction pooler-ът на Supabase
+(6543) не поддържа `LISTEN` (сесийни функции) [https://supabase.com/docs/guides/troubleshooting/supavisor-faq-YyP5tI,
+6.12.2026]; session режимът на 6543 е спрян [https://supabase.com/changelog/32755-supabase-connection-pooler-deprecating-session-mode-on-port-6543-on-february-28-2025,
+6.12.2026] — затова отделна променлива и резервен вариант с проверка. Vercel поддържа стрийминг отговори
+[https://vercel.com/docs/functions/streaming-functions, 6.12.2026] с ограничена продължителност (300 s по подразбиране с
+Fluid compute) [https://vercel.com/docs/functions/configuring-functions/duration, https://vercel.com/docs/fluid-compute,
+6.12.2026] — затова 240 s и повторно отваряне.
+
+**Проверка.** `system.test.ts` (разпределение по org, тригерът в PGlite, поток с LISTEN и без).
+
+## D-944 — честно „Състояние“: страница, лента, „чака worker“ (6.12.2026)
+
+**Какво.** `public.system_status(org)` (security definer): worker-и online/draining, капацитет, заети, прокси ok/лошо,
+опашката (обща и на org-а), най-старата чакаща, „заседнали“ (storage, който никой жив worker няма). Броят на org-а —
+само на член. `systemHealth`: `no_worker` / `degraded` / `ok`. Страница `/status`, лента отгоре (само онлайн), задача
+на опашката без жив worker казва „чака worker“ с връзка към страницата.
+
+**Защо.** Без това задача „просто стои“, а човекът не знае дали системата е паднала. Броеве, не имена — никой профил не
+вижда хостовете.
+
+**Проверка.** `system-status.test.ts` (contract), `workers.test.ts`, `workers.test.sql`, `system.test.ts`, `system-bar.test.ts`.
+
+## D-945 — спиране без загубени задачи (drain) (6.12.2026)
+
+**Какво.** SIGTERM/SIGINT → worker-ът става `draining` (не взима нови), чака текущите до `MANDAT_DRAIN_SECONDS` (300,
+до 3600), връща недовършените на опашката (`worker_stopped`, нов опит), записва се `stopped` и излиза; втори сигнал →
+изход веднага (130). В compose `stop_grace_period: 330s`.
+
+**Защо.** Всяко обновяване рестартира worker-а; без drain задачите висяха до 45 s fence + sweeper. Grace > drain + 20 s,
+за да не дойде SIGKILL насред връщането.
+
+**Проверка.** `presence.test.ts` (drain), `workers.test.ts` (`releaseOwn`), `online-resilience.test.ts`.
+
+## D-946 — проби за здраве и готовност, healthcheck и restart навсякъде (6.12.2026)
+
+**Какво.** Уеб: `/api/healthz` (процесът), `/api/readyz` (базата до 2 s; 503 `{why:"db"}`). Worker: `/readyz` на
+127.0.0.1:8790 (база, свеж удар, не спира). Всяка дългоживееща услуга в двата compose файла има healthcheck и
+`restart: unless-stopped`; еднократните — `restart: "no"`; worker-ът чака здраво прокси.
+
+**Защо.** Docker и външният монитор трябва да различат „жив процес“ от „може да работи“. Отговорите не носят текста на
+грешката (име на роля, хост).
+
+**Проверка.** `health.test.ts`, `hosted-server.test.ts`, `online-resilience.test.ts`; `docker compose config -q` на двата.
+
+## D-947 — CSP, HSTS и COOP за онлайн уеба (6.12.2026)
+
+**Какво.** Само онлайн: `Content-Security-Policy` (`default-src 'self'`, `script-src 'self' 'unsafe-inline'`,
+`connect-src 'self'`, `frame-ancestors 'none'`, `form-action 'self' https://github.com`, `object-src 'none'`,
+`upgrade-insecure-requests`), `Strict-Transport-Security: max-age=63072000; includeSubDomains`,
+`Cross-Origin-Opener-Policy: same-origin`. Десктопът пази досегашните заглавия (localhost без TLS).
+
+**Защо.** Онлайн сайтът е публичен и пази сесии и ключове. `'unsafe-inline'` остава, защото Next.js вгражда скриптове без
+nonce; nonce в middleware е следващ ход. HSTS без `preload` — решението да се влезе в списъка е на Симо.
+
+**Проверка.** `next-config.test.ts`.
+
+## D-948 — свой бекъп на онлайн базата и възстановяване само в празна база (6.12.2026)
+
+**Какво.** `deploy/online/backup.sh`: две `pg_dump -Fc` — нашите схеми (`public`, `private`, `better_auth`,
+`mandat_local`) и редовете на `auth.users`; проверка с `pg_restore --list`, SHA-256, manifest, пазят се последните
+`MANDAT_BACKUP_KEEP` (14). `restore.sh`: SHA-256 → shim (без Supabase) → ролите и членствата им (същите редове като
+миграциите; тест пази равенството) → `auth.users` → схемите (без `CREATE SCHEMA public`). Спира, ако има
+`public.tasks`; иска `MANDAT_RESTORE_CONFIRM=<база>`. Услуга `backup` (profile `backup`) в двата compose файла.
+
+**Защо.** Снимките на доставчика не са наши: не ги държим, не ги проверяваме и не ги пренасяме при смяна на доставчика. Цял `pg_dump` на Supabase база
+съдържа нейните схеми (auth, storage, realtime), които не са наши за възстановяване. Ролите и членствата не са в дъмп на
+схеми. Еднократната услуга държи паролата на собственика като `migrate` — нищо дългоживеещо.
+
+**Проверка.** `backup.docker.test.ts` (истински Postgres: архив ×3 с KEEP=2, възстановяване — същата верига на
+дневника, ролите, `migrate` след това не прилага нищо; подменен дъмп → отказ), `online-resilience.test.ts`,
+`online-compose.test.ts`.
+
+## D-949 — migrate.sh от два сървъра едновременно (6.12.2026)
+
+**Какво.** Всяка стъпка на `migrate.sh` взима `pg_advisory_xact_lock` в своята транзакция и проверява отново под него
+(`\gset` + `\if`), преди да приложи файла.
+
+**Защо.** Вторият VPS с worker също пуска `migrate`. Без заключване два едновременни деплоя прилагаха една миграция два
+пъти; по-бавният падаше на ключа на `mandat_local.migrations`, а worker-ът му (зависим от `migrate`) не тръгваше.
+
+**Проверка.** `migrate.docker.test.ts` (два едновременни → и двата 0, всяка миграция веднъж; трети → нищо).
+
+## D-950 — една команда за worker на нов VPS (6.12.2026)
+
+**Какво.** `deploy/worker/deploy.sh [--env FILE] [--no-build] [--check]`: отказва root и не-rootless демон, файл с
+права ≠ 600/400 и липсващи имена (стойностите не се четат за друго и не се печатат); build, образите, име на сървъра от
+hostname-а (ако файлът не го дава), `docker compose up -d --build --wait --wait-timeout 600`
+[https://docs.docker.com/reference/cli/docker/compose/up/, 6.12.2026]. Rootless се познава по `rootless` в Security
+Options на `docker info` [https://docs.docker.com/engine/security/rootless/, 6.12.2026].
+
+**Защо.** Ръчните стъпки на `docs/hosting-vercel.md` т. 3 лесно оставят worker с root Docker или с чужд storage.
+[НП] `--wait` с еднократни услуги, които завършват с 0 — да се види при първия деплой (`docs/hosting-operations.md`).
+
+**Проверка.** `scripts/worker-deploy.test.ts` (фалшив `docker`; права, имена, rootless, hostname, без стойности в изхода).
+
+## D-951 — `/api/readyz?need=worker` за външния монитор (6.12.2026)
+
+**Какво.** Освен базата иска поне един жив worker; 503 `{why:"no_worker"}`. Без вход, само да/не.
+
+**Защо.** Worker-ите нямат адрес в интернет; външният монитор (който и да е HTTP монитор) може да пита само уеба.
+Да/не не издава колко и кои са worker-ите.
+
+**Проверка.** `health.test.ts`.
+
+## D-952 — модел на заплахите онлайн; най-много 6 потока на профил (6.12.2026)
+
+**Какво.** `docs/security/online-threat-model.md` (STRIDE, тест за всяка затворена заплаха). Единствената нова дупка,
+която намерих: неограничени `/api/events` потоци на профил (всеки чете базата) → най-много 6 на профил в процес, после
+429 `too_many_streams`.
+
+**Защо 6.** Браузърът така или иначе отваря най-много 6 HTTP/1.1 връзки към хост; повече потоци от един профил не са
+нормална употреба. Лимитът е за процес (на Vercel всяко копие брои отделно) — достатъчно срещу един клиент, който отваря
+стотици; общ лимит в базата би бил скъп за всяко отваряне.
+
+**Проверка.** `system.test.ts`.
+
+## D-953 — e2e на онлайн стека върху истински Postgres (6.12.2026)
+
+**Какво.** `apps/web/src/lib/server/online-stack.docker.test.ts` (в `pnpm test:docker`): базата от `migrate.sh`; уебът
+като `mandat_web`, worker-ите като `mandat_worker`; профил (формата на Better Auth) → ключ (Настройки) → проект (заявка
+на уеба, клонинг от worker) → задача (`POST /api/tasks`) → worker A я взима и умира насред → „Състояние“ го показва →
+worker B я поема (опит 2) → VERIFIED; един `task_retry`; единственото LLM извикване стига до фалшивия upstream през
+истинското прокси с ключа на профила, агентът държи само `mdt_` токен; A при връщане чува `stopped`.
+
+**Защо така.** Агентът е фалшивото пускане (`run`), без пясъчник: пътят с пясъчника и същото прокси вече е в
+`org-keys-e2e.test.ts` и Docker тестовете на worker-а; тук се проверява разпределената част. Таблиците на Better Auth
+са в паметта (адаптерът е на Better Auth); профилът се записва в Postgres точно както онлайн. Тестът хвана, че
+`mandat_web` няма достъп до таблиците без смяна на ролята — точно както трябва.
