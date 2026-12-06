@@ -271,7 +271,7 @@ h1 { font-size: 22px; margin-bottom: 4px; color: var(--foreground, #e0e0e0); }
           <div class="module-header blue">core.js</div>
           <div class="module-body">
             <span class="fn">renderCore</span> — budget-aware pinned subset<br>
-            <span class="fn">memoryBlock</span> — core + recall merged text<br>
+            <span class="fn">memoryBlock</span> — core + recall + trials, condensed: dedup ≥ 0.8, one budget of 2 400 tokens, stable core prefix (D-961, D-962)<br>
             <span class="fn">coreOrder</span> — pinned → kind → uses → date → id<br>
             <span class="type">Core</span>, <span class="type">MemoryBlock</span>
           </div>
@@ -286,6 +286,15 @@ h1 { font-size: 22px; margin-bottom: 4px; color: var(--foreground, #e0e0e0); }
             <span class="fn">entitiesOf</span> — paths, files, code, tools<br>
             <span class="fn">normalizeKey</span> — exact-duplicate detection<br>
             <span class="constant">KNOWN_TOOLS</span>
+          </div>
+        </div>
+
+        <div class="module">
+          <div class="module-header purple">share.js</div>
+          <div class="module-body">
+            <span class="fn">reachOf</span>, <span class="fn">shareCheck</span> — one step up, role, proven (D-963)<br>
+            <span class="fn">shareDigest</span>, <span class="fn">receiveShared</span>, <span class="fn">revocationPlan</span> — digest, copy = trial, revoke (D-964)<br>
+            <span class="type">ShareAsk</span>, <span class="type">ShareRefusal</span>
           </div>
         </div>
 
@@ -374,6 +383,43 @@ h1 { font-size: 22px; margin-bottom: 4px; color: var(--foreground, #e0e0e0); }
       </div>
     </div>
 
+  </div>
+</div>
+
+
+<!-- MS1: condensed and shared memory (D-960…D-966) -->
+<div class="panel" style="margin-top: 24px;">
+  <div class="panel-header green">
+    <span class="status-dot green"></span>
+    Condensed and shared memory — MS1 done (D-960…D-966, docs/prd/memory-shared.md)
+  </div>
+  <div class="panel-body">
+    <div class="section-title">The block an agent gets (D-961, D-962)</div>
+    <div class="flow">
+      <span class="flow-step" style="border-color: #238636; color: #3fb950;">core (person 500 + project 800, by utility)</span>
+      <span class="flow-arrow">+</span>
+      <span class="flow-step" style="border-color: #58a6ff; color: #58a6ff;">recall (≤ 1 500)</span>
+      <span class="flow-arrow">+</span>
+      <span class="flow-step" style="border-color: #d29921; color: #d29921;">trials (≤ 3, coin)</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step" style="border-color: #8957e5; color: #bc8cff;">dedup ≥ 0.8 across shelves</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step" style="border-color: #da3633; color: #f85149;">cut to 2 400: trials → recall → project → person</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step" style="border-color: #1f6feb; color: #39d2c0;">stable prefix (core) + volatile (recall, trials)</span>
+    </div>
+    <p class="subtitle">M1 bench ablation (D-965): 374 → 298 tokens (−20%), stable part 264; with memory 1 round, without 2, 0 false VERIFIED.</p>
+    <div class="section-title">The reach ladder (D-963, D-964)</div>
+    <div class="flow">
+      <span class="flow-step" style="border-color: #8957e5; color: #bc8cff;">personal — the person</span>
+      <span class="flow-arrow">→ owner →</span>
+      <span class="flow-step" style="border-color: #238636; color: #3fb950;">project — the project's members</span>
+      <span class="flow-arrow">→ approver + proven →</span>
+      <span class="flow-step" style="border-color: #58a6ff; color: #58a6ff;">org — the team (MS2)</span>
+      <span class="flow-arrow">→ owner, no paths →</span>
+      <span class="flow-step" style="border-color: #d29921; color: #d29921;">pack — public (MS3)</span>
+    </div>
+    <p class="subtitle">Each step: scanner again, digest sha256(JCS{kind, text}); the copy lands as a <b>trial</b> with source <code>shared</code> and proves itself again; revoking archives every copy with the digest. Online (MS2): RLS by org, deltas only, an advisory lock per project for the sleep.</p>
   </div>
 </div>
 
