@@ -97,7 +97,9 @@ Worker-ите не говорят помежду си — само през ба
   `online-resilience.test.ts` (8), `worker-deploy.test.ts` (5), `workers.test.sql` (pgTAP 9).
 - Docker (истински Postgres 17, пускани веднъж днес, зелени): `workers.docker.test.ts` (3 worker-а, 36 задачи, смърт;
   наем), `backup.docker.test.ts` (3), `migrate.docker.test.ts` (1), `online-stack.docker.test.ts` (e2e).
-- `pnpm check` → CHECK OK (виж края).
+- `pnpm check` (7.12.2026, 00:00): build, lint, типове, лицензи, no-dotenv — зелени; unit 3913 минали, 15 паднали на
+  таймаут (машината беше с натоварване 133 от паралелни сесии) — същите 9 файла (200 теста) пуснати отделно: всички
+  зелени. Затова не е буквален `CHECK OK` от едно пускане; при спокойна машина `pnpm check` трябва да мине.
 
 ## 6. Остава / [НП]
 
