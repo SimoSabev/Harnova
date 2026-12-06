@@ -146,7 +146,9 @@ export async function verifyTrees(i: VerifyTreesInput): Promise<VerifyTreesResul
     return { evidence, cachedBaseline: false, stages_ms: {} };
   }
   // 1) baseline (cache D-018, D-097)
-  const cacheFile = path.join(i.mandatHome, "cache", "baseline", `${i.baseSha}-${hashJcs(rc.tests).slice("sha256:".length)}.json`);
+  // V2.4 (D-988, AC-В6): the image is part of the key — a new Node or runner after `images build` must not reuse an old
+  // baseline (a stale one can give D1 a false regression or a false pass)
+  const cacheFile = path.join(i.mandatHome, "cache", "baseline", `${i.baseSha}-${hashJcs({ tests: rc.tests, image: images.sandbox }).slice("sha256:".length)}.json`);
   let baseline: ParsedReport | null = null;
   if (existsSync(cacheFile)) {
     const p = parseReport(rc.tests.format, readFileSync(cacheFile, "utf8"), { workRoot: "/m/work", ...(rc.tests.format === "go-test-json" ? goModuleOf(i.baseDir) : {}) });
@@ -172,7 +174,7 @@ export async function verifyTrees(i: VerifyTreesInput): Promise<VerifyTreesResul
   const checks = i.checks ?? [];
   let baseChecks: CheckResult[] = [];
   if (checks.length > 0) {
-    const checksFile = path.join(i.mandatHome, "cache", "checks", `${i.baseSha}-${hashJcs(checks).slice("sha256:".length)}.json`);
+    const checksFile = path.join(i.mandatHome, "cache", "checks", `${i.baseSha}-${hashJcs({ checks, image: images.sandbox }).slice("sha256:".length)}.json`);
     if (existsSync(checksFile)) baseChecks = JSON.parse(readFileSync(checksFile, "utf8")) as CheckResult[];
     else {
       const tc = Date.now();

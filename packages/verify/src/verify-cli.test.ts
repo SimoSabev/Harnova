@@ -293,6 +293,22 @@ describe("hidden", () => {
     expect((data("D8.static").output as Record<string, string>).typecheck).toContain("error TS2304");
     expect(data("D1.base_tests").messages).toEqual({ "tests/cart.spec.ts > cart > no discount under 50": "AssertionError: expected 499 to be 0" });
   });
+  it("V2.4 (D-988, AC-В6): a new sandbox image invalidates the cached baseline; the same image reuses it", async () => {
+    const f = demo();
+    edit(f.repo, "src/cart.ts", fixCode);
+    const bases: string[] = [];
+    const sim = simRunTests();
+    const run = async (sandbox: string) => {
+      const io = { stdout: () => undefined, stderr: () => undefined, env: {}, cwd: f.repo };
+      await mandatVerify(["--repo", f.repo, "--remote", `file://${f.remote}`, "--home", f.home, "--json", "--type", "bugfix"], io, {
+        docker: okDocker, images: { ...IMAGES, sandbox }, verify: { runTests: (i) => { if (i.tree === "base") bases.push(i.images.sandbox); return sim(i); }, ipv6Sysctl: true, infraUser: "1000:1000" },
+      });
+    };
+    await run("s:one");
+    await run("s:one");
+    await run("s:two");
+    expect(bases).toEqual(["s:one", "s:two"]);
+  });
   it("V2.1 (D-986): trees A and B run side by side (B starts before A ends); the verdict is the same", async () => {
     const f = demo();
     edit(f.repo, "src/cart.ts", fixCode);
