@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { config } from "../next.config.js";
+import { config, onlineCsp, securityHeaders } from "../next.config.js";
 
 // The security headers of every page (D-284). D-581: Jarvis (D-556) listens through the microphone of this page, so the
 // Permissions-Policy allows the microphone for this origin only; the camera and location stay off.
@@ -12,5 +12,18 @@ describe("the web's security headers", () => {
     expect(h["Referrer-Policy"]).toBe("same-origin");
     expect(h["X-Frame-Options"]).toBe("DENY");
     expect(h["Permissions-Policy"]).toBe("camera=(), microphone=(self), geolocation=()");
+  });
+  it("D-947 online: a CSP that refuses framing, other origins' scripts and connections, plus HSTS; the desktop has neither", () => {
+    const on = Object.fromEntries(securityHeaders({ MANDAT_ONLINE: "1", NODE_ENV: "production" }).map((x) => [x.key, x.value]));
+    const csp = on["Content-Security-Policy"] ?? "";
+    for (const d of ["default-src 'self'", "frame-ancestors 'none'", "connect-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self' https://github.com"]) expect(csp).toContain(d);
+    expect(csp).not.toContain("unsafe-eval");
+    expect(csp).not.toMatch(/script-src[^;]*https?:/);
+    expect(on["Strict-Transport-Security"]).toMatch(/^max-age=63072000; includeSubDomains$/);
+    expect(on["X-Frame-Options"]).toBe("DENY");
+    const desk = Object.fromEntries(securityHeaders({}).map((x) => [x.key, x.value]));
+    expect(desk["Content-Security-Policy"]).toBeUndefined();
+    expect(desk["Strict-Transport-Security"]).toBeUndefined();
+    expect(onlineCsp(true)).toContain("'unsafe-eval'");
   });
 });
