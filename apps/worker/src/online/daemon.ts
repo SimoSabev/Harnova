@@ -56,6 +56,8 @@ export interface DaemonDeps extends GhDeps {
   docker?: RunTaskInput["docker"];
   now?: () => Date;
   log?: (line: string) => void;
+  /** D-940, D-941: the worker this daemon claims as (its id on the task) and the storage of its mirrors; absent = the desktop's one worker */
+  claimAs?: { worker: string; storage: string };
   /** ML5: the model reflector of memory (off when absent; on for an org only behind its bench report, D-918) */
   reflect?: Reflect;
   /** E3в: the wait of the limit chain (tests replace it) */
@@ -891,7 +893,7 @@ export function keyRejected(o: { authFailed: boolean; result: string; emptyChang
 /** The loop: take the oldest CREATED task (row lock, SKIP LOCKED), process it; repeat. */
 export async function runDaemonOnce(d: DaemonDeps): Promise<string | null> {
   // E8f (D-355): the claim honours the repo's WIP limit and a wait for another task
-  const id = await claimNext(d.db);
+  const id = await claimNext(d.db, d.claimAs);
   if (!id) return null;
   PROCESSING.add(id);
   try {
@@ -911,6 +913,8 @@ export async function runDaemonOnce(d: DaemonDeps): Promise<string | null> {
 // D-451: the tasks this process works on now; the sweeper extends their deadline instead of blocking them
 const PROCESSING = new Set<string>();
 export const isProcessing = (taskId: string): boolean => PROCESSING.has(taskId);
+/** D-945: the tasks this process works on now (the drain hands back what is left of them) */
+export const processingIds = (): string[] => [...PROCESSING];
 
 /** D12 screenshot files of a verdict: `ui/route-N.png` / `ui/base-route-N.png` that exist in the run's ui directory, ≤ 5 MB. */
 export function uiShots(evidence: Verdict["evidence"], runDir: string | null | undefined): [string, string][] {
