@@ -53,8 +53,18 @@ export function simRunTests(over?: (i: TestProcedureInput, raw: string) => strin
     let raw = simulateReport(i.treeDir);
     if (over) raw = over(i, raw);
     const report = parseVitestReport(raw, "/m/work");
+    const exit = report.valid && report.success ? 0 : 1;
+    // E9б (D8): lint fails when a source file carries "LINT_ERROR", typecheck when one carries "TYPE_ERROR"; V2.1 (D-985):
+    // a red check prints one line like the real tool would
+    const src = walk(path.join(i.treeDir, "src")).map((f) => readFileSync(path.join(i.treeDir, "src", f), "utf8")).join("\n");
+    const checks = i.checks?.map((c) => {
+      const red = src.includes(c.name === "lint" ? "LINT_ERROR" : "TYPE_ERROR");
+      return { name: c.name, exit: red ? 1 : 0, ...(red ? { output: c.name === "lint" ? "src/cart.ts:2: LINT_ERROR\n" : "src/cart.ts(2,1): error TS2304: Cannot find name 'TYPE_ERROR'.\n" } : {}) };
+    });
+    // V2.1 (D-984): like the sandbox — the mutants only when mutantsWhen says yes after the tests and the checks
+    const skip = i.mutants !== undefined && i.mutantsWhen !== undefined && !i.mutantsWhen({ exit, timedOut: false, report, checks });
     // D-300: each mutant is simulated on the same tree (write, derive the report, restore), like the sandbox does
-    const mutants = i.mutants?.map((m) => {
+    const mutants = skip ? undefined : i.mutants?.map((m) => {
       const f = path.join(i.treeDir, m.path);
       writeFileSync(f, m.mutated);
       try {
@@ -64,9 +74,6 @@ export function simRunTests(over?: (i: TestProcedureInput, raw: string) => strin
         writeFileSync(f, m.original);
       }
     });
-    // E9б (D8): lint fails when a source file carries "LINT_ERROR", typecheck when one carries "TYPE_ERROR"
-    const src = walk(path.join(i.treeDir, "src")).map((f) => readFileSync(path.join(i.treeDir, "src", f), "utf8")).join("\n");
-    const checks = i.checks?.map((c) => ({ name: c.name, exit: src.includes(c.name === "lint" ? "LINT_ERROR" : "TYPE_ERROR") ? 1 : 0 }));
     // E9б (D12): "UI_DOWN" → the app never answered (null); "UI_ERROR" → a console error on the first route; "UI_SHIFT" →
     // 30% of the first route's pixels differ from the base screenshot (when one was given)
     const ui = i.ui
@@ -74,7 +81,7 @@ export function simRunTests(over?: (i: TestProcedureInput, raw: string) => strin
         ? null
         : { up: true, routes: i.ui.routes.map((route, n) => ({ route, console_errors: n === 0 && src.includes("UI_ERROR") ? ["Uncaught TypeError"] : [], failed_requests: [], screenshot: `route-${n}.png`, visual_diff: i.ui?.baseShots?.[`route-${n}.png`] ? (n === 0 && src.includes("UI_SHIFT") ? 0.3 : 0) : null })), shots: Object.fromEntries(i.ui.routes.map((_, n) => [`route-${n}.png`, Buffer.from("PNG")])) }
       : undefined;
-    return Promise.resolve({ ok: true, exit: report.valid && report.success ? 0 : 1, timedOut: false, raw, report, ...(mutants ? { mutants } : {}), ...(checks ? { checks } : {}), ...(ui !== undefined ? { ui } : {}) });
+    return Promise.resolve({ ok: true, exit, timedOut: false, raw, report, ...(mutants ? { mutants } : {}), ...(skip ? { mutantsSkipped: true as const } : {}), ...(checks ? { checks } : {}), ...(ui !== undefined ? { ui } : {}) });
   };
 }
 

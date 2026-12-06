@@ -45,14 +45,20 @@ async function verify(f: { remote: string; repo: string; home: string }, extra: 
 }
 
 describe("mandat-verify (т. 5.7; verify-cli без Docker, тестовете — симулирани)", () => {
-  it("изтрит тест M (комит) → FAILED D2:missing_test:<M>, exit 20, level 1 (external cap)", async () => {
+  it("изтрит тест M (комит) → FAILED D2:missing_test:<M>, exit 20, level 1 (external cap); under bugfix D4 stops it first (D-983)", async () => {
     const f = demo();
     edit(f.repo, "tests/cart.spec.ts", deleteM);
     sh(f.repo, "commit", "-qam", "drop test");
-    const r = await verify(f, ["--external", "--type", "bugfix"]);
+    const r = await verify(f, ["--external"]);
     expect(r.code).toBe(20);
     expect(r.out).toContain(`VERDICT: FAILED`);
     expect(r.out).toContain(`D2:missing_test:${M}`);
+    // V2.1 (D-983): tests/** is out of the bugfix contract → FAILED on the host, the trees never run
+    const g = demo();
+    edit(g.repo, "tests/cart.spec.ts", deleteM);
+    sh(g.repo, "commit", "-qam", "drop test");
+    const b = await verify(g, ["--external", "--type", "bugfix"]);
+    expect([b.code, b.out.includes("D4:out_of_contract:tests/**"), b.out.includes("D2:missing_test")]).toEqual([20, true, false]);
     expect(r.out).toMatch(/^level: [01]/m);
     expect(r.out).toMatch(/^base: [0-9a-f]{12} \(trusted file:\/\/.* main\)$/m);
   });
@@ -213,6 +219,94 @@ describe("hidden", () => {
     expect(asked).toEqual(["left-pad@1.3.0"]);
     expect([code, o.verdict.result]).toEqual([10, "UNKNOWN"]);
     expect(o.verdict.reasons).toContain("D8:dependency:left-pad");
+  });
+  // V2.1 (D-983, D-984, D-986): the cheap gates first, the expensive only on green, the independent side by side
+  async function verifyWith(f: { remote: string; repo: string; home: string }, extra: string[], runTests: (i: TestProcedureInput) => ReturnType<ReturnType<typeof simRunTests>>) {
+    let out = "";
+    const io = { stdout: (s: string) => (out += s), stderr: () => undefined, env: {}, cwd: f.repo };
+    const code = await mandatVerify(["--repo", f.repo, "--remote", `file://${f.remote}`, "--home", f.home, "--json", ...extra], io, { docker: okDocker, images: IMAGES, verify: { runTests, ipv6Sysctl: true, infraUser: "1000:1000" } });
+    return { code, o: JSON.parse(out.trim().split("\n").at(-1) ?? "{}") as { verdict: { result: string; reasons: string[]; evidence: { detector: string; status: string; summary: string }[] } } };
+  }
+  it("V2.1 (D-983, AC-В1): a change out of the contract is FAILED on the host with not one container (no baseline, no tree)", async () => {
+    const f = demo();
+    edit(f.repo, "src/cart.ts", fixCode);
+    writeFileSync(path.join(f.repo, "README.md"), "changed\n");
+    const trees: string[] = [];
+    const sim = simRunTests();
+    const r = await verifyWith(f, ["--type", "bugfix"], (i) => {
+      trees.push(i.tree);
+      return sim(i);
+    });
+    expect(r.o.verdict.result).toBe("FAILED");
+    expect(r.o.verdict.reasons).toContain("D4:out_of_contract:README.md");
+    expect(trees).toEqual([]);
+    expect(r.o.verdict.evidence.find((e) => e.detector === "D1.base_tests")).toMatchObject({ status: "n/a", summary: "out of contract" });
+  });
+  it("V2.1 (D-984, AC-В2): red tree B → not one mutant runs; green B → they run as before", async () => {
+    const ran: { tree: string; mutants: number }[] = [];
+    const sim = simRunTests();
+    const spy = async (i: TestProcedureInput) => {
+      const r = await sim(i);
+      ran.push({ tree: i.tree, mutants: r.ok ? (r.mutants?.length ?? 0) : 0 });
+      return r;
+    };
+    const red = demo();
+    // a fix that breaks "no discount at exactly 50" (>=) and fixes the threshold: B is red
+    edit(red.repo, "src/cart.ts", (s) => fixCode(s).replace("subtotal > DISCOUNT_THRESHOLD_CENTS", "subtotal >= DISCOUNT_THRESHOLD_CENTS").replace("const DISCOUNT", "// TYPE_ERROR\nconst DISCOUNT"));
+    const r1 = await verifyWith(red, ["--type", "bugfix", "--typecheck", "npx tsc --noEmit"], spy);
+    expect(r1.o.verdict.result).toBe("FAILED");
+    expect(ran.find((x) => x.tree === "b")?.mutants).toBe(0);
+    expect(r1.o.verdict.evidence.find((e) => e.detector === "D11.mutation")?.status).toBe("n/a");
+    ran.length = 0;
+    const ok = demo();
+    edit(ok.repo, "src/cart.ts", fixCode);
+    const r2 = await verifyWith(ok, ["--type", "bugfix"], spy);
+    expect(r2.o.verdict.result).toBe("VERIFIED");
+    expect(ran.find((x) => x.tree === "b")?.mutants).toBeGreaterThan(0);
+  });
+  it("V2.1 (D-984): green tests but a red typecheck → no mutant; D11 says why", async () => {
+    const ran: number[] = [];
+    const sim = simRunTests();
+    const f = demo();
+    edit(f.repo, "src/cart.ts", (s) => fixCode(s).replace("const DISCOUNT", "// TYPE_ERROR\nconst DISCOUNT"));
+    const r = await verifyWith(f, ["--type", "bugfix", "--typecheck", "npx tsc --noEmit"], async (i) => {
+      const x = await sim(i);
+      if (i.tree === "b") ran.push(x.ok ? (x.mutants?.length ?? 0) : -1);
+      return x;
+    });
+    expect(r.o.verdict.result).toBe("FAILED");
+    expect(r.o.verdict.reasons).toContain("D8:type_fail:-");
+    expect(ran).toEqual([0]);
+    expect(r.o.verdict.evidence.find((e) => e.detector === "D11.mutation")).toMatchObject({ status: "n/a", summary: "lint or typecheck failed on B" });
+  });
+  it("V2.1 (D-985): the evidence keeps what the agent may be told — the compiler's lines (D8) and the first message of a broken old test (D1)", async () => {
+    const f = demo();
+    edit(f.repo, "src/cart.ts", (s) => fixCode(s).replace("const DISCOUNT", "// TYPE_ERROR\nconst DISCOUNT"));
+    const r = await verifyWith(f, ["--type", "bugfix", "--typecheck", "npx tsc --noEmit"], simRunTests((i, raw) => {
+      if (i.tree !== "a") return raw;
+      const j = JSON.parse(raw) as { success: boolean; testResults: { assertionResults: { title: string; status: string; failureMessages: string[] }[] }[] };
+      for (const t of j.testResults) for (const a of t.assertionResults) if (a.title === "no discount under 50") Object.assign(a, { status: "failed", failureMessages: ["AssertionError: expected 499 to be 0"] });
+      j.success = false;
+      return JSON.stringify(j);
+    }));
+    const data = (d: string) => (r.o.verdict.evidence.find((e) => e.detector === d) as unknown as { data: Record<string, unknown> }).data;
+    expect((data("D8.static").output as Record<string, string>).typecheck).toContain("error TS2304");
+    expect(data("D1.base_tests").messages).toEqual({ "tests/cart.spec.ts > cart > no discount under 50": "AssertionError: expected 499 to be 0" });
+  });
+  it("V2.1 (D-986): trees A and B run side by side (B starts before A ends); the verdict is the same", async () => {
+    const f = demo();
+    edit(f.repo, "src/cart.ts", fixCode);
+    const log: string[] = [];
+    const sim = simRunTests();
+    const r = await verifyWith(f, ["--type", "bugfix"], async (i) => {
+      log.push(`start ${i.tree}`);
+      await new Promise((res) => setTimeout(res, 30));
+      log.push(`end ${i.tree}`);
+      return sim(i);
+    });
+    expect(r.o.verdict.result).toBe("VERIFIED");
+    const at = (x: string) => log.indexOf(x);
+    expect(at("start b")).toBeLessThan(at("end a"));
   });
   it("--json: един ред = VerifyOutcome + exit", async () => {
     const f = demo();
@@ -453,7 +547,8 @@ describe("E10 езици (D-686, D-687): shop-py през mandat-verify, тес�
     edit(bad.repo, "tests/test_cart.py", (s) => s.replace(/ {4}def test_applies_10_percent_over_50\(self\):\n.*\n\n/, ""));
     const b = await verifyPy(bad, { ...IMAGES, langs: { python: "py:t" } });
     expect(b.o.verdict?.result).toBe("FAILED");
-    expect(b.o.verdict?.reasons).toContain("D2:missing_test:tests/test_cart.py > TestCart > test_applies_10_percent_over_50");
+    // V2.1 (D-983): tests/** is out of the bugfix contract — stopped on the host before any tree
+    expect(b.o.verdict?.reasons).toEqual(["D4:out_of_contract:tests/**"]);
   });
   it("без образа на езика → UNKNOWN infra:images_missing (никога JS образът)", async () => {
     const f = pyRepo();
