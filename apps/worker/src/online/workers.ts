@@ -24,8 +24,10 @@ const cleanStorage = (s: string): string => s.replace(/[^A-Za-z0-9._-]+/g, "-").
 
 /** This process's identity: a fresh id per start (a restarted worker is a new worker; its old tasks are reclaimed). */
 export function workerIdentity(env: Record<string, string | undefined>, o: { capacity: number; version: string }): WorkerIdentity {
-  const host = (env.MANDAT_WORKER_HOST ?? os.hostname()).trim().slice(0, 120) || "worker";
-  return { id: `w_${randomBytes(12).toString("base64url")}`, host, storage: cleanStorage(env.MANDAT_STORAGE_ID ?? host), version: o.version.slice(0, 64) || "0", capacity: Math.max(0, Math.min(64, Math.trunc(o.capacity))) };
+  // compose passes an unset ${X:-} as "": empty counts as unset (else every server would share the storage "local")
+  const set = (v: string | undefined) => (v?.trim() ? v.trim() : undefined);
+  const host = (set(env.MANDAT_WORKER_HOST) ?? os.hostname()).slice(0, 120) || "worker";
+  return { id: `w_${randomBytes(12).toString("base64url")}`, host, storage: cleanStorage(set(env.MANDAT_STORAGE_ID) ?? host), version: o.version.slice(0, 64) || "0", capacity: Math.max(0, Math.min(64, Math.trunc(o.capacity))) };
 }
 
 export async function registerWorker(db: Pick<Db, "query">, w: WorkerIdentity): Promise<void> {

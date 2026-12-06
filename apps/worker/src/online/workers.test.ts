@@ -39,6 +39,14 @@ describe("workerIdentity (D-939)", () => {
     expect(b.storage).toBe("vps-1");
     expect(a.capacity).toBe(3);
   });
+  it("an empty variable (compose's ${X:-}) counts as unset: the host and storage fall back, never one shared 'local'", () => {
+    const c = workerIdentity({ MANDAT_WORKER_HOST: "", MANDAT_STORAGE_ID: "  " }, { capacity: 1, version: "0.1.0" });
+    expect(c.host).not.toBe("worker");
+    expect(c.host.length).toBeGreaterThan(0);
+    expect(c.storage).not.toBe("local");
+    const d = workerIdentity({ MANDAT_WORKER_HOST: "vps-7", MANDAT_STORAGE_ID: "" }, { capacity: 1, version: "0.1.0" });
+    expect(d.storage).toBe("vps-7");
+  });
 });
 
 describe("register and beat (D-939)", () => {
