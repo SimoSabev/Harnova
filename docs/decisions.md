@@ -10159,3 +10159,77 @@ VERIFIED и в двете, „memory helped“.
 обновления при едновременно пренаписване на общ блок; делтите с id и условната смяна на статус ги избягват.
 
 **[НП].** Нищо от MS2 не е написано; зависи от клона `web-online`.
+## D-1000 — онлайн топология за НОИТ 2027: Vercel + Supabase + worker-и на VPS (6.12.2026)
+
+**Решение.** Остава разделението на D-924: уебът на Vercel Hobby (`fra1`), базата в Supabase (`eu-central-1`),
+worker-ите (`worker`, `llm-proxy`, SearXNG, пясъчници) на x86 VPS с rootless Docker. Мащаб = още VPS върху същата
+база. Пълното проучване: `docs/research/hosting-2026-12.md`.
+
+**Защо.** Worker-ите взимат задачи с `for update skip locked` (`apps/worker/src/online/coordination.ts`, клон
+`web-online`), значи N worker-а работят без координатор — точно „разпределено приложение“. Worker-ът не слуша навън:
+без домейн, TLS и портове. Fly, Railway, Render и Koyeb не дават Docker на хоста с нашите флагове (правило 7):
+https://community.render.com/t/run-docker-container-in-privileged-mode/1814,
+https://station.railway.com/feedback/docker-in-docker-d07c4730 [НП], 6.12.2026.
+Vercel Hobby е само за лично некомерсиално ползване (https://vercel.com/docs/limits/fair-use-guidelines, 6.12.2026);
+ученически проект без плащания е такъв. Резервата е D-912 (всичко на един VPS зад Caddy).
+
+## D-1001 — worker-ът е OVH VPS-2 (x86), не Hetzner (6.12.2026)
+
+**Решение.** Основен worker: OVH VPS-2 — 4 vCore, 8 GB, 75 GB NVMe, неограничен трафик, дневен бекъп, 7,21 €/мес без
+ДДС (https://www.ovhcloud.com/en-ie/vps/, 6.12.2026). Два броя в два центъра за варианта „препоръчан“.
+
+**Защо.** На 6.12.2026 всички cost-optimized планове на Hetzner (CX/CAX) са „currently unavailable“
+(https://www.hetzner.com/cloud/cost-optimized, 6.12.2026), а поръчваемият CPX32 е 30,49–35,99 €
+(https://www.hetzner.com/cloud/regular-performance/, 6.12.2026). netcup VPS 1000 G12.5 е ~14,50 € при 12 месеца
+(https://www.netcup.com/en/server/vps, 6.12.2026). OVH е най-евтиният поръчваем x86 с 8 GB и включен бекъп.
+x86, а не ARM: образите имат arm64 клонове (`docker/sandbox/Dockerfile`, `TARGETARCH`), но чуждите хранилища и
+скритите тестове трябва да вървят като в x86 CI. [НП: локациите на OVH VPS-2 в ЕС и срокът на договора — виж в
+конфигуратора при поръчка.]
+
+## D-1002 — без nested virtualization засега (6.12.2026)
+
+**Решение.** Не плащаме за `/dev/kvm`. Пясъчникът остава Docker с SANDBOX_HARDENING; gVisor (`runsc`, D-706) не иска
+KVM (платформа systrap, https://gvisor.dev/docs/architecture_guide/platforms/ [НП], 6.12.2026). KVM трябва само за
+Firecracker/`sbx`; тогава dedicated сървър (Hetzner Server Auction, https://docs.hetzner.com/robot/general/server-auction-faqs).
+
+**Защо.** Евтините VPS нямат nested virt: netcup изрично („the SVM flag is therefore disabled“,
+https://www.netcup.com/en/helpcenter/faq, 6.12.2026), Hetzner Cloud по общността
+(https://community.hetzner.com/tutorials/proxmox-on-cloud [НП]).
+
+## D-1003 — базата: Supabase Free до състезанието, Pro за него; свой бекъп винаги (6.12.2026)
+
+**Решение.** Supabase Free, докато има един worker; Supabase Pro ($25/мес, дневен бекъп 7 дни,
+https://supabase.com/pricing, 6.12.2026) поне в месеца на НОИТ и при два worker-а. Винаги нощен `pg_dump` извън
+Supabase. Не Neon.
+
+**Защо.** Free паузира проект след ~седмица ниска активност
+(https://supabase.com/docs/guides/platform/free-project-pausing, 6.12.2026); worker-ът пита базата постоянно, значи
+пауза има само ако той е паднал за дълго — мониторингът го хваща (D-1005). Neon заспива след 5 мин, но нашите
+worker-и не го оставят: ~182 CU-ч/мес > 100 безплатни, ~$19 на Launch
+(https://neon.com/docs/introduction/limits, 6.12.2026).
+
+## D-1004 — домейн `harnova.dev`, резерва `harnova.eu` (6.12.2026)
+
+**Решение.** `.dev` при Porkbun ($8,75 първа година, $12,87 подновяване) или Cloudflare Registrar (на себестойност);
+ако е зает — `.eu` ($5,88). DNS: Cloudflare или регистраторът; TLS: Vercel сам (Caddy при D-912).
+
+**Защо.** Цени: https://porkbun.com/products/domains, 6.12.2026. `.bg` струва ~29,60 €/г и повече
+(https://www.jump.bg/en/blog/how-much-does-a-domain-name-cost-en [НП], 6.12.2026) и не носи нищо. [НП: дали
+`harnova.dev` е свободен.]
+
+## D-1005 — мониторинг и бекъп: UptimeRobot + Healthchecks.io + нощен pg_dump (6.12.2026)
+
+**Решение.** UptimeRobot Free (50 монитора, 5 мин, разрешено комерсиално, https://uptimerobot.com/pricing/,
+6.12.2026) за уеба. Healthchecks.io Hobbyist (20 проверки, https://healthchecks.io/pricing/, 6.12.2026): heartbeat
+от всеки worker и от нощния бекъп. `restart: unless-stopped` вече е в `deploy/docker-compose.worker.yml`.
+
+**Защо.** Worker-ите не слушат навън, затова ги следим по сигнал отвътре навън. Better Stack Free е „за лични
+проекти“ (https://betterstack.com/pricing, 6.12.2026) — резерва.
+
+## D-1006 — пропуск: задача на умрял worker остава взета (6.12.2026)
+
+**Решение.** Отделна задача (код, тестове първо): heartbeat на задачите като на разговорите
+(`apps/worker/src/online/conversation.ts`, 2 мин) и връщане в опашката или `failed`, ако worker-ът замлъкне.
+
+**Защо.** `claimNext` мести задачата в `CONTRACTED` без heartbeat; при два и повече worker-а падналият държи
+задачата завинаги. Без това „мащаб с повече worker-и“ не е надежден.
