@@ -1,8 +1,8 @@
-import { failingCriteria, failingTitles, nextMove } from "@mandat/core";
+import { agentFeedback, failingCriteria, failingTitles, nextMove } from "@mandat/core";
 import type { SelfFinishInput } from "@mandat/core";
 import { appendLedgerOnline } from "@mandat/ledger";
 import type { SqlClient } from "@mandat/ledger";
-import type { VerdictResult } from "@mandat/contract";
+import type { Evidence, VerdictResult } from "@mandat/contract";
 import { unitRetryNote } from "@mandat/contract";
 import { inTransaction } from "./db.js";
 import type { Db } from "./db.js";
@@ -76,15 +76,38 @@ export async function selfFinishTick(db: Db, o: { now: Date }): Promise<SelfFini
       : compare.length > 0
       ? plus(unitRetryNote(t.attempt + 1, compare, failingTitles(d5, compare)))
       : m.why === "failed"
-      ? `${whatStopped({ result: "FAILED", reasons }, t.attempt)}. ${proposalFor(reasons)}`
+      ? await failedNote(db, t, reasons)
       : `Mandat started attempt ${t.attempt + 1} by itself: the last one waited on ${m.why}.`;
-    if (await retry(db, t, m.retry_reason, m.why, note.slice(0, titled ? RETRY_NOTE_MAX : 500))) out.retried.push(t.id);
+    if (await retry(db, t, m.retry_reason, m.why, note.slice(0, titled || m.why === "failed" ? RETRY_NOTE_MAX : 500))) out.retried.push(t.id);
   }
   return out;
 }
 
 /** D-713: Mandat's own note may be this long (task_activities allows it for kind 'self' only) */
 export const RETRY_NOTE_MAX = 1200;
+
+/**
+ * V2.1 (D-985): a plain task's note — what stopped it, the proposal by class, then the real output of what the agent
+ * may see (core's positive list: the compiler's lines, a broken visible test's message, the paths out of the contract;
+ * hidden tests only as a count). Within the note's 1200 characters (D-713).
+ */
+async function failedNote(db: SqlClient, t: Row, reasons: string[]): Promise<string> {
+  const head = `${whatStopped({ result: "FAILED", reasons }, t.attempt).slice(0, 400)}. ${proposalFor(reasons)}`;
+  const room = RETRY_NOTE_MAX - head.length - 1;
+  if (room < 80) return head;
+  const fb = agentFeedback(await lastEvidence(db, t.id, t.attempt), { maxBytes: room });
+  return fb.length > 0 ? `${head}\n${fb}`.slice(0, RETRY_NOTE_MAX) : head;
+}
+/** the failed evidence of a task's last verdict, as core reads it (the DB has no agent_visible: core's list decides) */
+async function lastEvidence(db: SqlClient, task: string, attempt: number): Promise<Evidence[]> {
+  const r = await db.query<{ detector: string; status: Evidence["status"]; summary: string; data: Record<string, unknown> }>(
+    `select e.detector, e.status, e.summary, e.data from public.evidence e
+       where e.verdict_id = (select v.id from public.verdicts v where v.task_id = $1 and v.attempt = $2 order by v.created_at desc limit 1)
+         and e.status in ('fail', 'unknown') order by e.id limit 40`,
+    [task, attempt],
+  );
+  return r.rows.map((x) => ({ detector: x.detector, phase: 1, status: x.status, summary: x.summary, data: x.data, source: "worker", agent_visible: !["D5.hidden", "D11.oracle"].includes(x.detector) }) as Evidence);
+}
 
 /** D-711: the D5 evidence of a task's last verdict (its failed hidden tests' ids), as core reads evidence */
 async function lastD5(db: SqlClient, task: string, attempt: number): Promise<{ detector: string; status: "fail"; data: Record<string, unknown> }[]> {

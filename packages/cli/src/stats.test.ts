@@ -22,6 +22,16 @@ describe("mandat stats", () => {
     expect(s.byAgent).toEqual({ claude: { total: 5, VERIFIED: 2, UNKNOWN: 2, FAILED: 1 } });
     expect(runStats([v("VERIFIED", [], "fake:x")], { includeFakes: true }).total).toBe(1);
   });
+  it("V2.0 (D-980): verify p50/p90 and the UNKNOWNs held back only by surviving mutants (the real apps' main suspect of a false UNKNOWN)", () => {
+    const w = (result: "VERIFIED" | "UNKNOWN" | "FAILED", reasons: string[], verify: number) => ({ ...v(result, reasons), timings_ms: { total: 300_000, verify } });
+    const s = runStats([
+      w("UNKNOWN", ["D11:survived:src/a.ts:3"], 10_000), w("UNKNOWN", ["D11:survived:src/a.ts:3", "D11:survived:src/a.ts:9"], 20_000),
+      w("UNKNOWN", ["D11:survived:src/b.ts:1", "D3:protected_path:.github/**"], 30_000), w("VERIFIED", [], 40_000), w("FAILED", ["D11:survived:x:1", "D1:regression:t"], 100_000),
+    ], { includeFakes: false });
+    expect(s.unknownOnlyMutants).toBe(2);
+    expect([s.verifyP50Ms, s.verifyP90Ms]).toEqual([30_000, 100_000]);
+    expect(formatStats(s)).toContain("UNKNOWN only from surviving mutants 2 of 3 · verify p50 30s p90 100s");
+  });
   it("the advice: UNKNOWN over 40% → the judge is too nervous; any FAILED/UNKNOWN with no reason is flagged; nothing yet → says so", () => {
     expect(formatStats(runStats([v("UNKNOWN", ["D11:survived:a:1"]), v("UNKNOWN", ["D11:survived:b:1"]), v("VERIFIED", [])], { includeFakes: false }))).toContain("over 40%");
     expect(formatStats(runStats([], { includeFakes: false }))).toContain("no real runs yet");

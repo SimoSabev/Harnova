@@ -52,3 +52,4 @@ export { compareArms, hiddenCounts } from "./compare.js";
 export type { ArmResult, Comparison } from "./compare.js";
 export { criteriaMet } from "./unit-done.js";
 export { OWN_API_MARK, criterionModules, laterHome, markOwnApi, orderSharedModules, scopedApi, sharedModuleProblems } from "./plan-modules.js";
+export { FEEDBACK_MAX, agentFeedback } from "./agent-feedback.js";

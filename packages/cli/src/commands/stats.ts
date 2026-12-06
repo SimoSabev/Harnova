@@ -11,7 +11,7 @@ const Row = z.object({
   reasons: z.array(z.string()),
   agent: z.string(),
   usage: z.object({ usd: z.number() }).partial().optional(),
-  timings_ms: z.object({ total: z.number() }).partial().optional(),
+  timings_ms: z.object({ total: z.number(), verify: z.number() }).partial().optional(),
   created_at: z.string(),
 });
 type Row = z.infer<typeof Row>;
@@ -25,7 +25,17 @@ export interface Stats {
   meanUsd: number;
   meanMinutes: number;
   byAgent: Record<string, { total: number } & Record<Result, number>>;
+  /** V2.0 (D-980): UNKNOWN whose every reason is a surviving mutant — the real apps' main suspect of a false UNKNOWN */
+  unknownOnlyMutants: number;
+  verifyP50Ms: number;
+  verifyP90Ms: number;
 }
+/** nearest rank (as the bench) */
+const pctl = (xs: number[], p: number): number => {
+  if (xs.length === 0) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.max(0, Math.ceil(p * s.length) - 1))] as number;
+};
 
 export function readVerdicts(home: string, sinceMs?: number): Row[] {
   const dir = path.join(home, "runs");
@@ -60,6 +70,7 @@ export function runStats(rows: Row[], o: { includeFakes: boolean }): Stats {
     for (const c of new Set(r.reasons.map((x) => x.split(":").slice(0, 2).join(":")))) reasons.set(c, (reasons.get(c) ?? 0) + 1);
   }
   const n = rs.length;
+  const verify = rs.flatMap((r) => (typeof r.timings_ms?.verify === "number" ? [r.timings_ms.verify] : []));
   const mean = (f: (r: Row) => number) => (n === 0 ? 0 : rs.reduce((s, r) => s + f(r), 0) / n);
   return {
     total: n,
@@ -69,6 +80,9 @@ export function runStats(rows: Row[], o: { includeFakes: boolean }): Stats {
     meanUsd: mean((r) => r.usage?.usd ?? 0),
     meanMinutes: mean((r) => (r.timings_ms?.total ?? 0) / 60_000),
     byAgent,
+    unknownOnlyMutants: rs.filter((r) => r.result === "UNKNOWN" && r.reasons.length > 0 && r.reasons.every((x) => x.startsWith("D11:survived:"))).length,
+    verifyP50Ms: pctl(verify, 0.5),
+    verifyP90Ms: pctl(verify, 0.9),
   };
 }
 
@@ -78,6 +92,7 @@ export function formatStats(s: Stats): string {
   const lines = [
     `runs ${s.total} · VERIFIED ${s.byResult.VERIFIED} · UNKNOWN ${s.byResult.UNKNOWN} (${pct(s.unknownShare)}) · FAILED ${s.byResult.FAILED}`,
     `mean $${s.meanUsd.toFixed(2)} · ${s.meanMinutes.toFixed(1)} min per task`,
+    `UNKNOWN only from surviving mutants ${s.unknownOnlyMutants} of ${s.byResult.UNKNOWN} · verify p50 ${Math.round(s.verifyP50Ms / 1000)}s p90 ${Math.round(s.verifyP90Ms / 1000)}s`,
     "top reasons:",
     ...s.topReasons.map((r) => `  ${String(r.n).padStart(3)}  ${r.cls}`),
     "by agent:",

@@ -192,10 +192,10 @@ export async function runCli(argv: string[], io: Io, depsIn?: CliDeps): Promise<
   const list = (v: string | undefined): string[] | undefined => (v === undefined ? undefined : v.split(",").map((s) => s.trim()).filter(Boolean));
   program
     .command("bench", DEV)
-    .description("run the bench scenarios B1–B40 (9.6, E9b)")
+    .description("run the bench scenarios B1–B53 (9.6, E9b; V2.0 B41–B53 honest)")
     .option("--only <ids>", "e.g. B1,B5")
     .option("--fail-gate", "B1 with a broken verifier: must NOT be VERIFIED (exit 1 = caught, T3-3)")
-    .option("--languages", "the language set L1–L7 (shop-py, shop-go; images build --lang python,go) instead of B1–B40 (D-689)")
+    .option("--languages", "the language set L1–L7 (shop-py, shop-go; images build --lang python,go) instead of B1–B53 (D-689)")
     .option("--memory", "the memory ablation M1: a repeated trap with memory and without (ML3, AC-3.6)")
     .option("--save", "with --memory: keep the report for the org's Memory screen (needs --org)")
     .option("--org <id>", "with --memory --save: the org (uuid)")

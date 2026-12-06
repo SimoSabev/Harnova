@@ -80,6 +80,34 @@ export function vitestToTestReport(raw: string, workRoot: string, tool: "vitest"
   return { ok: true, report: { version: 1, tool, success: r.data.success, tests } };
 }
 
+/**
+ * V2.1 (D-985): the first failure message of each asked test that failed, from a vitest/jest/node-test JSON report
+ * (other formats keep none). For the agent's note on its own visible tests; each message at most 1000 characters.
+ */
+export function failureMessagesOf(format: ReportFormat, raw: string | null, workRoot: string, ids: readonly string[]): Record<string, string> {
+  if (raw === null || ids.length === 0 || !(format === "vitest-json" || format === "jest-json" || format === "node-test")) return {};
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    return {};
+  }
+  const r = VitestJsonReport.safeParse(json);
+  if (!r.success) return {};
+  const want = new Set(ids);
+  const out: Record<string, string> = {};
+  for (const file of r.data.testResults) {
+    const rel = path.posix.relative(workRoot, file.name);
+    for (const a of file.assertionResults) {
+      const id = testCaseId({ file: rel, suite: a.ancestorTitles, name: a.title });
+      const m = (a as { failureMessages?: unknown }).failureMessages;
+      const first = Array.isArray(m) ? m.find((x): x is string => typeof x === "string" && x.length > 0) : undefined;
+      if (a.status === "failed" && want.has(id) && first !== undefined) out[id] = first.slice(0, 1000);
+    }
+  }
+  return out;
+}
+
 const RANK: Record<TestStatus, number> = { passed: 0, todo: 1, disabled: 1, pending: 1, skipped: 2, failed: 3 };
 const relTo = (workRoot: string, f: string): string => {
   const p = f.replace(/\\/g, "/");

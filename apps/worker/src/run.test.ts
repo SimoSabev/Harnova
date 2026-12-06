@@ -180,7 +180,9 @@ describe("runTask (fake docker)", () => {
     expect(r.oracle?.ok).toBe(true);
     expect(testsCalls.length).toBeGreaterThan(0);
     for (const c of testsCalls) expect(c.runId).toMatch(/^r_[0-9A-HJKMNP-TV-Z]{26}$/);
-    expect(new Set(testsCalls.map((c) => c.runId)).size).toBeGreaterThan(1);
+    // V2.1 (D-983): this head writes tests/** — out of the bugfix contract, so the task's own trees stop on the host;
+    // the oracle's run on the base still runs, under a run id of its own
+    expect(testsCalls.every((c) => c.runId !== path.basename(r.runDir ?? ""))).toBe(true);
   });
 
   it("preflight без run (D-038)", async () => {

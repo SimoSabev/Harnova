@@ -4,7 +4,9 @@ import { ev } from "./evidence.js";
 // v5 E9б (5.2): D8 static. The project's lint and typecheck count only when they pass on base (a red base is not the
 // agent's); a new dependency with a license outside the allowlist, younger than 3 days (D-036) or with facts the registry
 // did not give → a human decides. Pure: the exits and the registry facts come from the caller.
-export interface D8Check { name: "lint" | "typecheck"; base: number | null; b: number | null }
+/** V2.1 (D-985): `output` = what the check printed on the change (the caller bounds it); kept only when it failed */
+export interface D8Check { name: "lint" | "typecheck"; base: number | null; b: number | null; output?: string }
+const firstLines = (s: string) => s.split("\n").filter((l) => l.trim().length > 0).slice(0, 20).join("\n").slice(0, 4000);
 export interface D8Dependency { name: string; version: string; license: string | null; published_at: string | null }
 
 /** SPDX ids accepted by default (permissive); a project widens it in its profile */
@@ -18,6 +20,11 @@ function licenseOk(expr: string, allowed: ReadonlySet<string>): boolean {
   return e.split(/\s+AND\s+/).every((x) => allowed.has(x.trim()));
 }
 
+function outputs(failed: D8Check[]): { output?: Record<string, string> } {
+  const o = Object.fromEntries(failed.flatMap((c) => (c.output ? [[c.name, firstLines(c.output)]] : [])));
+  return Object.keys(o).length > 0 ? { output: o } : {};
+}
+
 export function d8Static(o: { checks: D8Check[]; deps: D8Dependency[]; now: number; licenses?: readonly string[] }): Detected {
   if (o.checks.length === 0 && o.deps.length === 0) return { evidence: ev("D8.static", "n/a", "no lint/typecheck and no new dependency"), security: [] };
   const timedOut = o.checks.find((c) => c.base !== null && c.base === 0 && c.b === null);
@@ -25,7 +32,7 @@ export function d8Static(o: { checks: D8Check[]; deps: D8Dependency[]; now: numb
   const skipped = o.checks.filter((c) => c.base !== 0).map((c) => c.name);
   if (failed.length > 0) {
     const first = failed[0] as D8Check;
-    return { evidence: ev("D8.static", "fail", `${failed.map((c) => c.name).join(", ")} failed on the change (passed on base)`, { failed: failed.map((c) => c.name), skipped }, { cls: first.name === "lint" ? "lint_fail" : "type_fail", id: "-" }), security: [] };
+    return { evidence: ev("D8.static", "fail", `${failed.map((c) => c.name).join(", ")} failed on the change (passed on base)`, { failed: failed.map((c) => c.name), skipped, ...outputs(failed) }, { cls: first.name === "lint" ? "lint_fail" : "type_fail", id: "-" }), security: [] };
   }
   if (timedOut) return { evidence: ev("D8.static", "unknown", `${timedOut.name} timed out`, { skipped }, { cls: "timeout", id: timedOut.name }), security: [] };
   const allowed = new Set(o.licenses ?? DEFAULT_LICENSES);

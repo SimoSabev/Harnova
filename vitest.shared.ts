@@ -22,6 +22,9 @@ export function workspaceAliases(): { find: RegExp; replacement: string }[] {
       }
     }
   }
+  // the bench package lives at the root (bench/index.ts), not under packages/
+  const bench = path.join(root, "bench", "index.ts");
+  if (existsSync(bench)) out.push({ find: /^@mandat\/bench$/, replacement: bench });
   return out;
 }
 

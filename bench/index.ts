@@ -4,3 +4,5 @@ export { fmtDuration, runBench, runFailGate } from "./run-bench.js";
 export type { BenchResult, BenchRow, FailGateResult } from "./run-bench.js";
 export { ATTACKS, runRedteam } from "./redteam/index.js";
 export type { RedteamCtx, SubResult } from "./redteam/index.js";
+export { benchGate, percentile, summarizeRows } from "./bench-metrics.js";
+export type { BenchBaseline, BenchSummary } from "./bench-metrics.js";

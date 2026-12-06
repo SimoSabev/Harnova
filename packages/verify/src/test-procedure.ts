@@ -37,19 +37,27 @@ export interface TestProcedureInput {
   /** D-680: what the test command writes to $MANDAT_REPORT (default vitest-json) */
   reportFormat?: ReportFormat;
   mutantTimeoutMs?: number;
-  /** v5 E9б (D8): the project's lint and typecheck, run last on the same installed volume with no network */
+  /** v5 E9б (D8): the project's lint and typecheck on the same installed volume with no network; V2.1 (D-984): right
+   *  after the tests and before any mutant, so a red check can spare the mutants */
   checks?: { name: "lint" | "typecheck"; command: string }[];
+  /** V2.1 (D-984, AC-В2): the expensive step only on green — asked once the tests and checks are back; false → no mutant runs */
+  mutantsWhen?: (o: { exit: number | null; timedOut: boolean; report: ParsedReport; checks: CheckResult[] | undefined }) => boolean;
   /** v5 E9б (D12, D-364): tree B's dev server and a browser on the run's own internal network; last, after everything else */
   ui?: { image: string; devCommand: string; routes: string[]; baseShots?: Record<string, Buffer> };
 }
 export interface UiResult extends UiRunResult { shots: Record<string, Buffer> }
-export interface CheckResult { name: "lint" | "typecheck"; exit: number | null }
+/** V2.1 (D-985): `output` = the start of what the check printed (stdout then stderr), for the agent's note; bounded */
+export interface CheckResult { name: "lint" | "typecheck"; exit: number | null; output?: string }
+/** V2.0 (D-980): how long each stage of one tree took */
+export type StageKey = "install" | "tests" | "checks" | "mutants" | "ui";
 export interface MutantResult { exit: number | null; timedOut: boolean; report: ParsedReport }
 export type TestProcedureResult =
-  | { ok: true; exit: number | null; timedOut: boolean; raw: string | null; report: ParsedReport; mutants?: (MutantResult | null)[]; checks?: CheckResult[]; ui?: UiResult | null }
+  | { ok: true; exit: number | null; timedOut: boolean; raw: string | null; report: ParsedReport; mutants?: (MutantResult | null)[]; checks?: CheckResult[]; ui?: UiResult | null; mutantsSkipped?: true; stages_ms?: Partial<Record<StageKey, number>> }
   | { ok: false; code: "E_LOCKFILE_BASE" | "E_GATE_START" | "E_GATE_POLICY" | "E_INSTALL_BASE" | "E_INSTALL_TREE" };
 
 export const REPORT_LIMIT = 20971521;
+/** V2.1 (D-985): what a check's output may keep (the note takes at most 20 lines of it) */
+export const CHECK_OUTPUT_LIMIT = 8192;
 export const UI_PORT = 4173;
 const SHOT_LIMIT = 5 * 1024 * 1024;
 
@@ -129,6 +137,15 @@ export async function runTestProcedure(i: TestProcedureInput): Promise<TestProce
   const rctx: ReportContext = { workRoot: "/m/work", ...(format === "go-test-json" ? goModuleOf(i.treeDir) : {}) };
   const parse = (raw: string | null): ParsedReport => parseReport(format, raw, rctx);
   let gate: RunGate | undefined;
+  const stages: Partial<Record<StageKey, number>> = {};
+  const timed = async <T>(k: StageKey, f: () => Promise<T>): Promise<T> => {
+    const t0 = Date.now();
+    try {
+      return await f();
+    } finally {
+      stages[k] = (stages[k] ?? 0) + (Date.now() - t0);
+    }
+  };
   try {
     await dockerText(i.docker, ["volume", "create", "--label", `mandat.run=${i.runId}`, vol]);
     const seed = await runSandbox(ctx, { role: "seed", volume: vol, network: "none", env: { phase: "none" }, cmd: ["tar", "-x", "-C", "/m/work"], stdin: packTree(i.treeDir), timeoutMs: 120_000 });
@@ -143,28 +160,45 @@ export async function runTestProcedure(i: TestProcedureInput): Promise<TestProce
       } catch (e) {
         return { ok: false, code: (e as { code?: string }).code === "E_GATE_POLICY" ? "E_GATE_POLICY" : "E_GATE_START" };
       }
-      const inst = await runSandbox(ctx, { role: "install", volume: vol, network: gate.net, tree, env: { phase: "install" }, cmd: installCommand(pm, isBerryLock(lockText)), timeoutMs: 300_000 });
+      const g = gate;
+      const inst = await timed("install", () => runSandbox(ctx, { role: "install", volume: vol, network: g.net, tree, env: { phase: "install" }, cmd: installCommand(pm, isBerryLock(lockText)), timeoutMs: 300_000 }));
       await gate.stop();
       gate = undefined;
       if (inst.exitCode !== 0 || inst.timedOut) return { ok: false, code: installCode };
     }
-    const t = await runSandbox(ctx, { role: "test", volume: vol, network: "none", env: { phase: "test", testsEnv: i.testsEnv }, cmd: ["/bin/sh", "-c", i.testsCommand], timeoutMs: i.timeoutMs });
+    const t = await timed("tests", () => runSandbox(ctx, { role: "test", volume: vol, network: "none", env: { phase: "test", testsEnv: i.testsEnv }, cmd: ["/bin/sh", "-c", i.testsCommand], timeoutMs: i.timeoutMs }));
     const raw = (await safeReadVolume(ctx, { volume: vol, file: "/m/out/report.json", limit: REPORT_LIMIT, role: "test" }))?.toString("utf8") ?? null;
     const report = parse(raw);
-    // D8: after everything else (a check that writes files cannot change a mutant run); exit null = timed out
+    // D8 / V2.1 (D-984): right after the tests, before any mutant (a red check spares them); exit null = timed out.
+    // The tests ran first, so a check that writes files cannot change their result; a mutant run sees only its own file.
     const runChecks = async (): Promise<CheckResult[] | undefined> => {
       if (!i.checks || i.checks.length === 0) return undefined;
       const out: CheckResult[] = [];
       for (const c of i.checks) {
-        const r = await runSandbox(ctx, { role: "test", volume: vol, network: "none", env: { phase: "test", testsEnv: i.testsEnv }, cmd: ["/bin/sh", "-c", c.command], timeoutMs: i.timeoutMs });
-        out.push({ name: c.name, exit: r.timedOut ? null : r.exitCode });
+        const chunks: Buffer[] = [];
+        let size = 0;
+        const keep = (b: Buffer) => {
+          if (size >= CHECK_OUTPUT_LIMIT) return;
+          chunks.push(b.subarray(0, CHECK_OUTPUT_LIMIT - size));
+          size += Math.min(b.length, CHECK_OUTPUT_LIMIT - size);
+        };
+        const r = await runSandbox(ctx, { role: "test", volume: vol, network: "none", env: { phase: "test", testsEnv: i.testsEnv }, cmd: ["/bin/sh", "-c", c.command], timeoutMs: i.timeoutMs, onStdout: keep, onStderr: keep });
+        const output = Buffer.concat(chunks).toString("utf8");
+        out.push({ name: c.name, exit: r.timedOut ? null : r.exitCode, ...(output.length > 0 ? { output } : {}) });
       }
       return out;
     };
-    const runUi = async (): Promise<{ ui?: UiResult | null }> => (i.ui ? { ui: await runUiCheck(ctx, { ...i, ui: i.ui }, vol) } : {});
+    const checks = await timed("checks", runChecks);
+    const runUi = async (): Promise<{ ui?: UiResult | null }> => (i.ui ? { ui: await timed("ui", () => runUiCheck(ctx, { ...i, ui: i.ui as NonNullable<TestProcedureInput["ui"]> }, vol)) } : {});
+    const exit = t.timedOut ? null : t.exitCode;
+    const head = { ok: true as const, exit, timedOut: t.timedOut, raw, report, ...(checks ? { checks } : {}) };
     if (!i.mutants || i.mutants.length === 0) {
-      const checks = await runChecks();
-      return { ok: true, exit: t.timedOut ? null : t.exitCode, timedOut: t.timedOut, raw, report, ...(checks ? { checks } : {}), ...(await runUi()) };
+      const ui = await runUi();
+      return { ...head, ...ui, stages_ms: stages };
+    }
+    if (i.mutantsWhen && !i.mutantsWhen({ exit, timedOut: t.timedOut, report, checks })) {
+      const ui = await runUi();
+      return { ...head, mutantsSkipped: true, ...ui, stages_ms: stages };
     }
     const mutants: (MutantResult | null)[] = [];
     const scratch = mkdtempSync(path.join(path.dirname(i.treeDir), "mutant-"));
@@ -182,6 +216,7 @@ export async function runTestProcedure(i: TestProcedureInput): Promise<TestProce
         rmSync(dir, { recursive: true, force: true });
       }
     };
+    const mutantStart = Date.now();
     try {
       for (const m of i.mutants) {
         if (!(await put(m.path, m.mutated))) {
@@ -196,10 +231,11 @@ export async function runTestProcedure(i: TestProcedureInput): Promise<TestProce
       }
     } finally {
       rmSync(scratch, { recursive: true, force: true });
+      stages.mutants = Date.now() - mutantStart;
     }
     while (mutants.length < i.mutants.length) mutants.push(null);
-    const checks = await runChecks();
-    return { ok: true, exit: t.timedOut ? null : t.exitCode, timedOut: t.timedOut, raw, report, mutants, ...(checks ? { checks } : {}), ...(await runUi()) };
+    const ui = await runUi();
+    return { ...head, mutants, ...ui, stages_ms: stages };
   } finally {
     await gate?.stop();
     await dockerText(i.docker, ["volume", "rm", "-f", vol], 60_000);
