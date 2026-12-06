@@ -43,6 +43,23 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
     restart: "no"
+  # D-948: `docker compose ... run --rm backup` (a nightly cron line in docs/hosting.md); never started by `up`
+  backup:
+    image: postgres:17.6-alpine
+    profiles: [backup]
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGDATABASE: mandat
+      PGPASSWORD: ${MANDAT_PG_PASSWORD:?set MANDAT_PG_PASSWORD}
+      MANDAT_BACKUP_KEEP: ${MANDAT_BACKUP_KEEP:-14}
+    volumes:
+      - ../supabase:/mandat/supabase:ro
+      - ./online:/mandat/bin:ro
+      - ${MANDAT_BACKUP_HOST_DIR:-${HOME}/harnova-backup}:/backup
+    entrypoint: ["sh", "/mandat/bin/backup.sh"]
+    networks: [db]
+    restart: "no"
   web:
     build: { context: .., dockerfile: docker/web/Dockerfile }
     expose: ["3000"]

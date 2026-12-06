@@ -29,6 +29,25 @@ services:
     entrypoint: ["sh", "/mandat/migrate.sh"]
     networks: [egress]
     restart: "no"
+  # D-948: our own copy of the hosted database (Supabase): `docker compose ... run --rm backup`; never started by `up`
+  backup:
+    image: postgres:17.6-alpine
+    profiles: [backup]
+    environment:
+      PGHOST: ${MANDAT_DB_HOST:?set MANDAT_DB_HOST (the Supabase session pooler host)}
+      PGPORT: ${MANDAT_DB_PORT:-5432}
+      PGUSER: ${MANDAT_DB_ADMIN_USER:?set MANDAT_DB_ADMIN_USER (postgres.<project ref> on the pooler)}
+      PGPASSWORD: ${MANDAT_DB_ADMIN_PASSWORD:?set MANDAT_DB_ADMIN_PASSWORD}
+      PGDATABASE: ${MANDAT_DB_NAME:-postgres}
+      PGSSLMODE: require
+      MANDAT_BACKUP_KEEP: ${MANDAT_BACKUP_KEEP:-14}
+    volumes:
+      - ../supabase:/mandat/supabase:ro
+      - ./online:/mandat/bin:ro
+      - ${MANDAT_BACKUP_HOST_DIR:-${HOME}/harnova-backup}:/backup
+    entrypoint: ["sh", "/mandat/bin/backup.sh"]
+    networks: [egress]
+    restart: "no"
   worker:
     build: { context: .., dockerfile: docker/worker/Dockerfile }
     environment:
