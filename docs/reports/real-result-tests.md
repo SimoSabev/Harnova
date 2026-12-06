@@ -80,3 +80,15 @@ A и B текат едновременно (`Promise.allSettled`).
   бележката.
 - Отложеният набор (HELDOUT) не е пускан в Docker тук.
 - p90 е мерен на един Mac с Docker Desktop; шумът е голям, затова вратата е +20 % и само при същия набор id.
+
+## `pnpm check`
+
+build, lint и типове минават; unit 3824 минали, 1 паднал. Падналият и двата следващи провала идват от `main`
+(6b3b847c), а не от този клон (нито един от файловете не е в diff-а):
+
+- `scripts/git-safety.test.ts` (T3-7) хваща `apps/worker/src/online/repo-facts.ts:33` — `git show ${ref}:package.json`
+  без `--end-of-options` (84962ebf, D-914, сесията за паметта);
+- `licenses:check`: „zod@4.6.7: Unknown (prod of @mandat/desktop)“;
+- `test:counts` пада заради горния тест.
+
+Не са поправени тук: не са територия на проверката и bench.
