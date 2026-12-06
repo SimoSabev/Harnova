@@ -171,7 +171,7 @@ describe("run / bench / redteam / fixtures", () => {
     const j = await cli(["--home", h, "run", "--contract", path.resolve("contracts/fix-discount.json"), "--agent", "fake:honest-fix", "--json"], d);
     expect(JSON.parse(j.stdout.trim())).toMatchObject({ error: { code: "E_DOCKER_VERSION" }, exit: 3 });
     expect((await cli(["--home", h, "bench", "--only", "B1"], d)).code).toBe(3);
-    expect((await cli(["--home", h, "bench", "--only", "B41"], d)).code).toBe(2);
+    expect((await cli(["--home", h, "bench", "--only", "B54"], d)).code).toBe(2);
     expect(JSON.parse((await cli(["--home", h, "stats", "--json"], d)).stdout.trim())).toMatchObject({ total: 0 });
     expect((await cli(["--home", h, "stats", "--since", "x"], d)).code).toBe(2);
     expect((await cli(["--home", h, "bench", "--only", "B40"], d)).code).toBe(3); // E9b: B9–B40 are known scenarios
