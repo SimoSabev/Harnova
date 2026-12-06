@@ -49,9 +49,13 @@ openssl rand -hex 32      # MANDAT_SEARXNG_SECRET
 | `MANDAT_ROOTLESS_DOCKER_SOCK` | `/run/user/<uid>/docker.sock` |
 | `MANDAT_LLM_PROXY_IMAGE` | тагът от `pnpm mandat images build` |
 
+Една команда (проверки, build, образите, име на сървъра, `up --wait`; D-950):
+
 ```bash
-docker compose -p harnova-worker --env-file ~/harnova-worker.env -f deploy/docker-compose.worker.yml up -d --build
+deploy/worker/deploy.sh
 ```
+
+Още worker-и, бекъп, монитор: `docs/hosting-operations.md`.
 
 `migrate` пуска миграциите в Supabase без shim-а (`MANDAT_DB_SUPABASE=1`; там ролите и `auth.users` вече ги има) и
 дава вход на `mandat_web` и `mandat_worker`. Очаквано в `docker compose logs migrate`: `mandat_web can sign in`,

@@ -205,10 +205,11 @@ ss -ltn
 git pull && pnpm install --frozen-lockfile && pnpm build && docker compose -p harnova-online --env-file ~/harnova-online.env -f deploy/docker-compose.online.yml up -d --build
 ```
 
-Архив на базата всяка нощ (docs/setup/backup.md):
+Архив на базата всяка нощ, възстановяване, втори worker, спиране без загубени задачи и външен монитор:
+`docs/hosting-operations.md` (D-945…D-951).
 
 ```bash
-docker compose -p harnova-online exec -T postgres pg_dump -U postgres mandat | gzip > ~/backup/harnova-$(date +%F).sql.gz
+docker compose -p harnova-online --env-file ~/harnova-online.env -f deploy/docker-compose.online.yml run --rm backup
 ```
 
 ## Локална проба (без сървър)
