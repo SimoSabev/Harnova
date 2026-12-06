@@ -41,6 +41,24 @@ describe("selfFinishTick (D-521)", () => {
     expect((await notes("t_sf_fail"))[0]).toContain("Restore the test `tests/cart.spec.ts > cart > a`");
   });
 
+  it("V2.1 (D-985): a FAILED task's note carries the real output of what the agent can see (the compiler's line), never a hidden test", async () => {
+    const hidden = "tests/__hidden__/cart.spec.ts > hidden > applies 10% at 200 EUR";
+    await task("t_sf_d8", { state: "BLOCKED", result: "FAILED", reasons: ["D8:type_fail:-", "D5:hidden_fail:h1a2b3c4d"] });
+    const v = (await db.query<{ id: string }>("select id::text as id from public.verdicts where task_id = 't_sf_d8'")).rows[0]?.id;
+    const ins = (detector: string, data: object, sig: string) =>
+      db.query("insert into public.evidence (org_id, verdict_id, detector, phase, status, summary, data, source, signature) values ($1, $2::uuid, $3, 1, 'fail', 'x', $4::jsonb, 'worker', $5)", [DEMO_ORG_ID, v, detector, JSON.stringify(data), sig]);
+    await ins("D8.static", { failed: ["typecheck"], skipped: [], output: { typecheck: "src/cart.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'." } }, "D8:type_fail:-");
+    await ins("D5.hidden", { failed: [hidden], files: 1 }, "D5:hidden_fail:h1a2b3c4d");
+    await selfFinishTick(db, { now: new Date() });
+    const note = (await notes("t_sf_d8"))[0] ?? "";
+    expect(note).toContain("typecheck failed on your change:");
+    expect(note).toContain("src/cart.ts(3,7): error TS2322");
+    expect(note).toContain("1 hidden check failed");
+    expect(note).not.toContain("__hidden__");
+    expect(note).not.toContain("applies 10% at 200 EUR");
+    expect(note.length).toBeLessThanOrEqual(1200);
+  });
+
   it("D-770: a FAILED task whose test never ran → the note names the file and where the runner looks", async () => {
     await task("t_sf_notrun", { state: "BLOCKED", result: "FAILED", reasons: ["D2:not_run:src/format.test.ts | runs: tests/**/*.spec.ts", "D11:survived:src/format.ts:3"] });
     await selfFinishTick(db, { now: new Date() });
