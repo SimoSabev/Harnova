@@ -46,6 +46,11 @@ services:
       DOCKER_HOST: unix:///run/mandat/docker.sock
       MANDAT_ORG_KEYS: "1"
       MANDAT_PROXY_ADMIN_HOST: mandat-llm-proxy
+      # D-939, D-941: the worker's name in System status and the disk of its project mirrors (workers that share a
+      # volume share it); D-945: how long a stop waits for running tasks before handing them back
+      MANDAT_WORKER_HOST: ${MANDAT_WORKER_HOST:-}
+      MANDAT_STORAGE_ID: ${MANDAT_STORAGE_ID:-}
+      MANDAT_DRAIN_SECONDS: ${MANDAT_DRAIN_SECONDS:-300}
     volumes:
       - ${MANDAT_ROOTLESS_DOCKER_SOCK:?set MANDAT_ROOTLESS_DOCKER_SOCK}:/run/mandat/docker.sock
       - mandat-home:/home/mandat/.mandat
@@ -58,7 +63,9 @@ services:
     networks: [egress, internal, research]
     depends_on:
       migrate: { condition: service_completed_successfully }
-      llm-proxy: { condition: service_started }
+      llm-proxy: { condition: service_healthy }
+    # D-945: SIGTERM drains (MANDAT_DRAIN_SECONDS); Docker waits this long before SIGKILL
+    stop_grace_period: 330s
     restart: unless-stopped
   # the proxy's token secret, made once (32 random bytes); the proxy reads it, the worker mounts it read-only
   proxy-init:
@@ -90,6 +97,11 @@ services:
     security_opt: ["no-new-privileges:true"]
     depends_on:
       proxy-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8788/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
     restart: unless-stopped
   research:
     image: searxng/searxng:2026.10.19-81371861f@sha256:5ed0323b5f5f8701264ef65e239a2bd83cb57098f2b971fa30bf79c06eeae271
@@ -106,6 +118,11 @@ services:
     mem_limit: 512m
     cpus: 1
     networks: [research]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
     restart: unless-stopped
 networks:
   egress: {}
