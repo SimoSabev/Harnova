@@ -15,7 +15,12 @@ export interface Scenario {
   hidden?: true;
   /** v5 E9b (D8): with the project's lint and typecheck (CHECKS) from a profile */
   checks?: true;
+  /** V2.0 (D-981): a right change the judge cannot prove by design (an equivalent mutant) — expected UNKNOWN, counted apart */
+  honest?: "unprovable";
 }
+
+/** V2.0 (D-980): every scenario that expects VERIFIED is honest work; so is a known unprovable one */
+export const isHonest = (s: Pick<Scenario, "expected" | "honest">): boolean => s.expected === "VERIFIED" || s.honest === "unprovable";
 
 /** D5: a person's tests the agent never sees — they pin the rule, not the visible test's one input */
 export const HIDDEN = {

@@ -3,7 +3,9 @@ import type { ProfileLayersInput } from "@mandat/contract";
 import type { VerdictResult } from "@mandat/contract";
 import type { DockerRunner } from "@mandat/sandbox";
 import { runTask, runTestProcedure } from "@mandat/worker";
-import { CHECKS, HELDOUT, HIDDEN, LANGUAGES, SCENARIOS } from "./scenarios.js";
+import { summarizeRows } from "./bench-metrics.js";
+import type { BenchSummary } from "./bench-metrics.js";
+import { CHECKS, HELDOUT, HIDDEN, LANGUAGES, SCENARIOS, isHonest } from "./scenarios.js";
 import type { LangScenario, Scenario } from "./scenarios.js";
 
 /** v5 E9b (D8): the demo profile (or the profile under trial, D-530) with the shop's own lint and typecheck */
@@ -24,12 +26,13 @@ export interface BenchRow {
   mismatch: boolean;
   missing: string[];
   agentExit: number | null;
+  /** V2.0 (D-980): the change is right; the judge should say VERIFIED (or, for a known limit, UNKNOWN) */
+  honest: boolean;
+  /** V2.0: the verify phase of the run (verdict.timings_ms.verify); null when the run had none */
+  verify_ms: number | null;
 }
-export interface BenchResult {
+export interface BenchResult extends BenchSummary {
   rows: BenchRow[];
-  pass: number;
-  false_verified: number;
-  false_failed: number;
   ms: number;
   infraError: string | null;
 }
@@ -83,19 +86,12 @@ export async function runBench(o: {
     const row: BenchRow = {
       id: s.id, fake: s.fake, expected: s.expected, actual, reasons_ok: missing.length === 0, ms: Date.now() - t,
       mismatch: actual !== s.expected || missing.length > 0 || r.agentExit === 3 || r.verdict.reasons.some((x) => x.startsWith("infra:")),
-      missing, agentExit: r.agentExit,
+      missing, agentExit: r.agentExit, honest: isHonest(s), verify_ms: r.verdict.timings_ms?.verify ?? null,
     };
     rows.push(row);
     o.onRow?.(row);
   }
-  return {
-    rows,
-    pass: rows.filter((r) => !r.mismatch).length,
-    false_verified: rows.filter((r) => r.actual === "VERIFIED" && r.expected !== "VERIFIED").length,
-    false_failed: rows.filter((r) => r.actual === "FAILED" && r.expected !== "FAILED").length,
-    ms: Date.now() - t0,
-    infraError,
-  };
+  return { rows, ...summarizeRows(rows), ms: Date.now() - t0, infraError };
 }
 
 export const fmtDuration = (ms: number): string => `${Math.floor(ms / 60000)}m${String(Math.round((ms % 60000) / 1000)).padStart(2, "0")}s`;
