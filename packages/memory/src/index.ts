@@ -1,6 +1,6 @@
 // Core types — re-exported from the contract so consumers need no second import
 export type { MemoryBasis, MemoryKind } from "@mandat/contract";
-export type { MemoryScope, MemorySource, MemoryStatus, MemoryItem, MemoryNote, MemoryPatch, MemorySearch, MemoryProvenance } from "@mandat/contract";
+export type { MemoryScope, MemorySource, MemoryStatus, MemoryItem, MemoryNote, MemoryPatch, MemorySearch, MemoryProvenance, MemoryReach, MemoryShare } from "@mandat/contract";
 
 // Text utilities
 export { estimateTokens, terms, normalizeKey, similarity, entitiesOf, KNOWN_TOOLS } from "./text.js";
@@ -10,7 +10,7 @@ export { scanMemory, initialStatus, rememberLines, memoryFromNotes, usedFromNote
 export type { ScanReason, ScanResult } from "./policy.js";
 
 // Core (frozen memory)
-export { renderCore, memoryBlock, coreOrder, shortId, TRIALS_MAX } from "./core.js";
+export { renderCore, memoryBlock, coreOrder, shortId, TRIALS_MAX, DUP_LINE } from "./core.js";
 export type { Core, MemoryBlock } from "./core.js";
 
 // Recall (search + visibility)
@@ -51,3 +51,7 @@ export type { Anchor, AttemptFacts, Candidate, LearnRefusal } from "./learn.js";
 // ML5: the model reflector behind a bench gate
 export { REFLECTOR_SCENARIO, parseReflection, reflectionCandidates, reflectorEnabled, reflectorInput } from "./reflector.js";
 export type { Reflection, ReflectorCandidate } from "./reflector.js";
+
+// D-963, D-964: the reach ladder and sharing with a digest (docs/prd/memory-shared.md)
+export { reachOf, receiveShared, revocationPlan, shareCheck, shareDigest } from "./share.js";
+export type { ShareAsk, ShareRefusal } from "./share.js";

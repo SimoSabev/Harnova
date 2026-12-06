@@ -87,3 +87,73 @@ describe("блокът с памет за агента", () => {
     expect(b?.text).not.toContain("Проба 4");
   });
 });
+
+describe("сбиване на блока (D-961, D-962, docs/prd/memory-shared.md 3.1–3.2)", () => {
+  // distinct texts (no two near-duplicates), each long enough for the budget to bite
+  const WORDS = ["ябълка", "кораб", "мост", "фенер", "гора", "камък", "река", "облак", "звезда", "пясък", "вятър", "огън", "лед", "мед", "сол", "хляб", "вълк", "сокол", "дъб", "бор"];
+  let k = 0;
+  const words = (n: number) => Array.from({ length: n }, () => `${WORDS[k % WORDS.length]}${Math.floor(k++ / WORDS.length)}`).join(" ");
+  const many = (n: number, o: Parameters<typeof mem>[1], tag: string) => Array.from({ length: n }, () => mem(`${tag}: ${words(12)}`, o));
+
+  it("AC-S1: блокът никога не минава бюджета; режат се проби → извадка → проект → човек", () => {
+    const user = many(6, { kind: "preference" }, "Предпочитание");
+    const project = many(8, { scope: "project", repo_id: REPO }, "Проектен факт");
+    const recall = many(10, { scope: "project", repo_id: REPO, kind: "command" }, "Команда");
+    const trials = many(3, { scope: "project", repo_id: REPO, status: "trial" }, "Проба");
+    const core = renderCore([...user, ...project], REPO);
+    for (const budget of [60, 150, 300, 600, 900, 2400]) {
+      const b = memoryBlock(core, recall, trials, budget);
+      if (b === null) continue;
+      expect(b.tokens).toBeLessThanOrEqual(budget);
+      expect(b.tokens).toBe(estimateTokens(b.text));
+      expect(b.dropped.dup).toEqual([]);
+      const cut = new Set(b.dropped.budget);
+      const anyCut = (xs: { id: string }[]) => xs.some((m) => cut.has(m.id));
+      const allCut = (xs: { id: string }[]) => xs.every((m) => cut.has(m.id));
+      if (anyCut(recall)) expect(allCut(trials)).toBe(true);
+      if (anyCut(core.project)) expect(allCut([...trials, ...recall])).toBe(true);
+      if (anyCut(core.user)) expect(allCut([...trials, ...recall, ...core.project])).toBe(true);
+    }
+    expect(memoryBlock(core, recall, trials, 300)?.dropped.budget.length).toBeGreaterThan(trials.length)
+    // the default is the whole-block budget of the contract
+    const full = memoryBlock(core, recall, trials);
+    expect(full?.tokens).toBeLessThanOrEqual(2400);
+    expect(full?.raw_tokens).toBeGreaterThanOrEqual(full?.tokens ?? 0);
+  });
+  it("AC-S2: близък текст (≥ 0,8) между рафтове влиза веднъж — остава първият; проба, повтаряща активен спомен, не влиза", () => {
+    const u = mem("Отговаряй винаги на български език", { kind: "preference" });
+    const p = mem("Тестовете се пускат с pnpm vitest", { scope: "project", repo_id: REPO, kind: "command" });
+    const r = mem("Отговаряй винаги на български език!", { scope: "project", repo_id: REPO });
+    const t = mem("Тестовете се пускат с pnpm vitest.", { scope: "project", repo_id: REPO, status: "trial" });
+    const other = mem("Кодът за отстъпка е SAVE10", { scope: "project", repo_id: REPO });
+    const b = memoryBlock(renderCore([u, p], REPO), [r, other], [t]);
+    expect(b?.dropped.dup).toEqual([r.id, t.id]);
+    expect(b?.text.match(/български/g)).toHaveLength(1);
+    expect(b?.recall).toEqual([other.id]);
+    expect(b?.trials).toEqual([]);
+    expect(b?.raw_tokens).toBeGreaterThan(b?.tokens ?? Infinity);
+  });
+  it("без какво да се сбие — текстът е като досега и raw = tokens", () => {
+    const u = mem("Отговаряй на български");
+    const b = memoryBlock(renderCore([u], null), []);
+    expect(b?.text).toBe(`About the person:\n- [m:${shortId(u.id)}] Отговаряй на български\n`);
+    expect(b?.raw_tokens).toBe(b?.tokens);
+    expect(b?.dropped).toEqual({ dup: [], budget: [] });
+  });
+  it("AC-S3: стабилната част (ядрото) е префикс на текста и не зависи от извадката и пробите", () => {
+    const u = mem("Отговаряй на български");
+    const p = mem("Тестовете са с vitest", { scope: "project", repo_id: REPO });
+    const core = renderCore([u, p], REPO);
+    const a = memoryBlock(core, [mem("SAVE10 е кодът", { scope: "project", repo_id: REPO })]);
+    const b = memoryBlock(core, [], [mem("Проба за кеш", { scope: "project", repo_id: REPO, status: "trial" })]);
+    expect(a?.text.startsWith(a.stable.text)).toBe(true);
+    expect(b?.text.startsWith(b.stable.text)).toBe(true);
+    expect(a?.stable).toEqual(b?.stable);
+    expect(a?.stable.text).toBe(`About the person:\n- [m:${shortId(u.id)}] Отговаряй на български\nAbout this project:\n- [m:${shortId(p.id)}] Тестовете са с vitest\n`);
+    expect(a?.stable.tokens).toBe(estimateTokens(a?.stable.text ?? ""));
+    expect(a?.stable.hash).toMatch(/^sha256:[0-9a-f]{64}$/);
+    // no core → an empty stable part, still a prefix
+    const c = memoryBlock(renderCore([], REPO), [mem("SAVE10 е кодът", { scope: "project", repo_id: REPO })]);
+    expect(c?.stable.text).toBe("");
+  });
+});
