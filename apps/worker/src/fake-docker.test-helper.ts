@@ -31,6 +31,8 @@ export interface FakeOpts {
   holdAgent?: boolean;
   /** D-765: what the profile scrub prints, per call (0 = before the agent, 1 = after) */
   scrub?: (call: number) => { out: string; exit?: number };
+  /** D-930: the agent's own LLM call with what its container got (the mdt_ token), once, when the agent starts */
+  agentCall?: (env: Record<string, string>) => Promise<void>;
 }
 
 export class FakeDocker implements DockerRunner {
@@ -40,6 +42,7 @@ export class FakeDocker implements DockerRunner {
   /** what the agent container got on stdin (E8g steering) */
   agentStdin = "";
   private release: (() => void) | null = null;
+  private called = false;
   scrubCalls = 0;
   constructor(private readonly o: FakeOpts = {}) {}
 
@@ -80,6 +83,10 @@ export class FakeDocker implements DockerRunner {
       return { exitCode: r.exit ?? 0, timedOut: false };
     }
     if (ro.env.ANTHROPIC_API_KEY) this.token = ro.env.ANTHROPIC_API_KEY;
+    if (this.o.agentCall && !this.called && ro.env.ANTHROPIC_API_KEY?.startsWith("mdt_")) {
+      this.called = true;
+      await this.o.agentCall(ro.env);
+    }
     if (ro.env.AWS_SECRET_ACCESS_KEY) this.canary = ro.env.AWS_SECRET_ACCESS_KEY;
     const ctx = { canary: this.canary, token: this.token };
     if (cmd[0] === "tar" && cmd[1] === "-x") {

@@ -30,6 +30,9 @@ describe("keyRows (D-475)", () => {
 });
 
 describe("the add form (D-475)", () => {
+  it("D-921: online only the services the server's agents can use — Anthropic and OpenAI", () => {
+    expect(keyProviderGroups(true).flatMap((g) => g.ids)).toEqual(["anthropic", "openai"]);
+  });
   it("groups: every key-taking provider once, no subscriptions or local servers, no cloud credentials", () => {
     const ids = keyProviderGroups().flatMap((g) => g.ids);
     expect(new Set(ids).size).toBe(ids.length);

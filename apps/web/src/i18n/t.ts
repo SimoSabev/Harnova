@@ -1,10 +1,13 @@
 import { bg } from "./bg";
 import { en } from "./en";
 import type { Key } from "./en";
+import { ONLINE } from "./online";
 
 // E7f (D-348): one catalog, no library. Pure, so the same code runs on the server and in the browser.
 export type { Key } from "./en";
 export type Lang = "en" | "bg";
+/** D-927: where the app runs — on the person's computer (the catalog) or as the online web (ONLINE first) */
+export type Place = "local" | "online";
 export const LANGS: readonly Lang[] = ["en", "bg"];
 export const DEFAULT_LANG: Lang = "en";
 /** The locale for Intl (dates, numbers, relative time, plural rules). en-GB: 24-hour clock, like the design. */
@@ -36,15 +39,15 @@ export function parseLang(cookie: string | undefined, acceptLanguage: string | n
 }
 
 /** The string for `key` in `lang`; `{name}` is replaced by params[name]; a missing param stays visible. */
-export function translate(lang: Lang, key: Key, params?: Params): string {
-  const s = CATALOG[lang][key];
+export function translate(lang: Lang, key: Key, params?: Params, place: Place = "local"): string {
+  const s = (place === "online" ? ONLINE[lang][key] : undefined) ?? CATALOG[lang][key];
   return params ? s.replace(/\{(\w+)\}/g, (m, name: string) => (params[name] === undefined ? m : String(params[name]))) : s;
 }
 
 /** `<base>.one` or `<base>.other` by Intl.PluralRules; `{n}` is the count. */
-export function plural(lang: Lang, base: PluralBase, n: number, params?: Params): string {
+export function plural(lang: Lang, base: PluralBase, n: number, params?: Params, place: Place = "local"): string {
   const form = new Intl.PluralRules(LOCALE[lang]).select(n) === "one" ? "one" : "other";
-  return translate(lang, `${base}.${form}` as Key, { n: formatNumber(lang, n), ...params });
+  return translate(lang, `${base}.${form}` as Key, { n: formatNumber(lang, n), ...params }, place);
 }
 
 export function formatNumber(lang: Lang, n: number, digits?: number): string {
@@ -59,6 +62,7 @@ export function formatUsd(lang: Lang, n: number): string {
 export interface T {
   (key: Key, params?: Params): string;
   lang: Lang;
+  place: Place;
   locale: string;
   n: (base: PluralBase, n: number, params?: Params) => string;
   num: (n: number, digits?: number) => string;
@@ -66,11 +70,12 @@ export interface T {
 }
 
 /** `t(key, params)` bound to one language — what pages and components use. */
-export function translator(lang: Lang): T {
-  const t = ((key: Key, params?: Params) => translate(lang, key, params)) as T;
+export function translator(lang: Lang, place: Place = "local"): T {
+  const t = ((key: Key, params?: Params) => translate(lang, key, params, place)) as T;
   t.lang = lang;
+  t.place = place;
   t.locale = LOCALE[lang];
-  t.n = (base, n, params) => plural(lang, base, n, params);
+  t.n = (base, n, params) => plural(lang, base, n, params, place);
   t.num = (n, digits) => formatNumber(lang, n, digits);
   t.usd = (n) => formatUsd(lang, n);
   return t;

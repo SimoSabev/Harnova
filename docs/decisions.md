@@ -9347,3 +9347,362 @@ Beta(1 + Σ помогнал, 1 + Σ навредил) с полуразпад 6
 **[НП].** Истинското извикване на модел (функцията `reflect` през llm-proxy на организацията) и bench прогонът
 `M1-reflector` с истински агент не са направени: без тях вратата стои затворена и рефлекторът не работи никъде.
 Verdict-ът няма размер на diff-а; daemon-ът подава нули, докато не се добави.
+
+## D-919 — Harnova онлайн: какво днес зависи от компютъра на човека и как става онлайн (5.12.2026)
+
+**Защо.** На НЕТИТ (5.12.2026) журито възрази, че Harnova е настолно приложение, а категорията е „разпределени
+приложения“. Симо иска същото онлайн: хостнат уеб с профили. Описът по-долу е от четене на кода (клон `web-online`).
+
+**Какво е локално днес.** Почти всичко, което уебът прави с машината, минава през един мост: контролната точка на
+`pnpm local` (`packages/cli/src/commands/local-control.ts`, 127.0.0.1 + bearer), закована за `DEMO_ORG_ID`. Уебът я
+вика през `KeysClient` (`apps/web/src/lib/server/keys.ts`, `controlKeys`). Останалото: файловете в `MANDAT_HOME`
+(ключове, `connections.json`, KEK, огледала на проектите), един контейнер `mandat-llm-proxy` с един набор ключове,
+томове на абонаментите `mandat-profile-<cli>-<име>` (D-295), терминалът (node-pty в Electron), локалната база
+`mandat-local-db`, системните задачи (`doctor`, `images`…), гласът (ElevenLabs през проксито).
+
+**Решения, по едно за всяко.**
+| Зависимост | Онлайн | Защо |
+| --- | --- | --- |
+| Вход (`MANDAT_LOCAL_OWNER`, без парола) | Better Auth: имейл + парола, GitHub по желание; профил = собствена org (D-920) | org вече е наемателят на всяка таблица с принудителен RLS (teams_rls.test.sql); нов `user_id` на 60 таблици би дублирал тази граница |
+| Ключове в `keys.sealed.json` | `private.api_keys` на org-а на профила, запечатани с `MANDAT_KEK` на сървъра (D-921) | таблицата и печатът (AES-256-GCM, D-313) съществуват; базата никога не вижда KEK |
+| Проект от папка (`local/<име>`, папкопикър) | проект от публичен https git адрес; сървърът прави свое огледало в `MANDAT_HOME/projects/<org>/` (D-922) | целият поток (задачи, правила, локална доставка) работи върху огледалото непроменен |
+| Docker пясъчникът | worker на сървъра с rootless Docker, същите `SANDBOX_HARDENING` флагове (D-700, D-923) | пясъчникът е най-ценното; не се отслабва заради хостинга |
+| Postgres `mandat-local-db` | Postgres контейнер в compose, shim + миграциите с еднократен `migrate` (D-923) | същата таблица за миграциите като `pnpm local`, базите остават съвместими |
+| Вход в CLI абонамент (D-295) | не онлайн: само API ключове | абонаментът е на един човек на неговата машина; сървърът не държи чужд вход |
+| Терминал на хоста, локален достъп, „Донеси в папката ми“, системни задачи, откриване на локални модели | не онлайн; настройките ги крият, страниците казват защо | няма компютър на човека зад уеба |
+| Глас (ElevenLabs) | ключът се пази (слот `voice:elevenlabs`); разговорът на живо остава на десктопа | гласовият път минава през админ порта на локалното прокси |
+| Второ потвърждение (одобрение с присъствие) | TOTP (`private.dev_totp`, проверката `devSecondFactor`) | присъствие на 127.0.0.1 онлайн не значи нищо |
+
+**Остава [НП].** (1) Проксито на worker-а носи днес ключа на оператора (`ANTHROPIC_API_KEY` в compose), не ключа на
+профила: нужен е набор ключове на org в проксито (mdt_ токенът носи org-а). (2) Частни хранилища: GitHub App на
+профила вместо публичен адрес. TOTP от уеба: D-924. Подробно:
+`docs/reports/web-online.md`.
+
+## D-920 — профили с Better Auth и лична org на всеки профил (5.12.2026)
+
+**Решение.** `MANDAT_ONLINE=1` + `BETTER_AUTH_URL` + `BETTER_AUTH_SECRET` (≥ 32) + `MANDAT_DB_URL` включват режима
+`online` на `authMode()`. Локалният собственик винаги печели (`MANDAT_LOCAL_OWNER`), така десктопът никога не става
+онлайн уеб от случайна променлива. Better Auth 1.7.14 (вече зависимост, D-495) с `emailAndPassword` (минимум 12 знака,
+`autoSignIn`) и GitHub при зададено OAuth приложение (`MANDAT_AUTH_GITHUB_ID`/`_SECRET`). Таблиците му са в схемата
+`better_auth` (миграция `20261205000909_online_profiles.sql`), достъпни само през собствения pool на уеба
+(`search_path=better_auth`); anon/authenticated нямат usage. Id на профила е UUID (`advanced.database.generateId`) и
+съвпада с `auth.users.id`, затова RLS (`auth.uid()`) работи без промяна. `databaseHooks.user.create.after` вика
+`private.online_provision(uid, email, name)`: ред в `auth.users`, нова org, членство owner, двата канала по подразбиране;
+повторно извикване връща същата org. Бисквитката е `harnova.session_token`, httpOnly, SameSite=Lax, Secure на https;
+проверката на Origin и CSRF остават включени и под тестов runner; rate limit: 10 входа, 5 регистрации на минута.
+Формите на `/login` са чист HTML (`/api/auth/login`, `/api/auth/signup`, `/api/auth/github`), отговорът е 303;
+кодът на грешката не казва дали имейлът съществува.
+
+**Защо не `user_id` навсякъде.** Опис на всички public таблици: само `orgs` и `user_settings` нямат `org_id`; всяка
+друга е под принудителен RLS по org. Лична org на профил дава изолация с вече тествания механизъм и оставя пътя към
+екипи (покана в org) отворен. Новият pgTAP `online_profiles.test.sql` пада, ако се появи public таблица без `org_id`
+или `user_id`, или без принудителен RLS.
+
+Източници (5.12.2026): https://www.better-auth.com/docs/authentication/email-password,
+https://www.better-auth.com/docs/concepts/database (generateId, schema), https://www.better-auth.com/docs/concepts/hooks,
+https://www.better-auth.com/docs/authentication/github. Опциите са проверени и в типовете на пакета
+(`@better-auth/core/dist/types/init-options.d.mts`: `generateId`, `emailAndPassword`, `databaseHooks`).
+
+**Тестове.** `supabase/tests/online_profiles.test.sql` (14), `online/auth.test.ts` (регистрация → UUID и своя org;
+двама не виждат проект и задача един на друг; грешна/къса парола, чужд Origin; GitHub само при настроен), `routes.test.ts`,
+`config.test.ts`.
+
+## D-921 — ключовете на онлайн профила (5.12.2026)
+
+**Решение.** `onlineKeys` (`apps/web/src/lib/server/online/keys.ts`) изпълнява същия `KeysClient`, който на десктопа
+говори с `mandat local`. Ключовете отиват в `private.api_keys` на org-а на влезлия профил през `pgKeyStore`
+(AES-256-GCM под `MANDAT_KEK`, D-313); org-ът идва от сесията при всяко извикване, никога от тялото на заявката.
+Слотове: `anthropic`, `openai`, `research:exa`, `voice:elevenlabs` (миграция `20261205000910_online_keys.sql` добавя
+`voice:`). Статусът казва само доставчици; връзката носи последните 4 знака. Предпочитанията и моделите на връзките са в
+`user_settings` (RLS: само собственикът). Без `MANDAT_KEK` записът връща null (страницата показва грешка), нищо не се пази.
+Онлайн не се предлагат: вход в абонамент на CLI, папки, локален проект по път, системни задачи, откриване на локални
+модели (`online_unavailable` / null). Настройките крият „Абонаменти“, „Локален достъп“ и „Система“ (`settingsGroups`).
+
+**Защо уебът държи KEK онлайн (D-374 казва обратното за десктопа).** На десктопа уебът и проксито са различни процеси
+на един компютър и KEK-ът стои при проксито. Онлайн уебът е единственото място, където човекът подава ключа; да го
+препраща некриптиран към worker-а е по-лошо. KEK-ът е в env на контейнерите web и worker, никога в базата и в бандъла
+(`pnpm test:sentinel`). По-силен вариант [НП]: публичен ключ на worker-а, уебът само запечатва.
+
+**Тестове.** `online/keys.test.ts`: запечатано в своята org, без стойности в статуса; друг профил не вижда и не трие;
+без KEK нищо; без вход нищо; връзка с модели и предпочитания на профила; какво не е онлайн.
+
+## D-922 — проект от публичен git адрес (5.12.2026)
+
+**Решение.** `publicGitUrl` в contract: само https, хост от `GIT_HOSTS` (github.com, gitlab.com, codeberg.org,
+bitbucket.org), без порт, потребител, query и fragment, път `собственик/хранилище`. `addRemoteProject` (worker) клонира
+`--bare --single-branch` с `protocol.allow=never` + `protocol.https.allow=always`, без подкани (`GIT_TERMINAL_PROMPT=0`),
+до 2 минути, в `MANDAT_HOME/projects/<org>/<име>.git`; main = клона по подразбиране; `mandat.source` = адресът; редът в
+`repos` е `provider='local'`, `file://<огледало>`, сканирането на правилата се нарежда. Същият адрес в същата org връща
+същия проект. `POST /api/repos` с `{url}` (`AddProjectUrlBody`) върви през `KeysClient.addProjectUrl`; формата
+„Добави проект“ онлайн иска адрес вместо папка (`data-online` на body).
+
+**Защо.** Онлайн няма папка на човека, а целият поток стои върху огледалото като „доверен remote“ (D-388); така
+задачи, правила и доставка не се пипат. Списък с хостове вместо произволен адрес: никакъв достъп до вътрешната мрежа на
+сървъра (169.254.169.254, localhost, IP). Флаговете на git: https://git-scm.com/docs/git-config#Documentation/git-config.txt-protocolallow
+(5.12.2026).
+
+**Тестове.** contract `local-control.test.ts` (16 лоши адреса), worker `add-remote-project.test.ts` (огледало под
+своята org, повторно = същият, друга org = свое огледало, лош адрес и недостъпно хранилище без ред).
+
+## D-923 — хостинг: един сървър с Docker, compose с caddy, web, worker, прокси и Postgres (5.12.2026)
+
+**Решение.** `deploy/docker-compose.online.yml`: caddy (443/80, Let's Encrypt), web (`docker/web/Dockerfile`,
+Next.js в режим online, read-only, без capabilities), worker (същият образ като D-700, rootless Docker сокет за
+пясъчниците, `MANDAT_WORKER_ROLE=all`), llm-proxy (единственият с ключ, само вътрешна мрежа), research (SearXNG),
+postgres (непубликуван) и еднократен `migrate` (`deploy/online/migrate.sh`: shim + всяка миграция веднъж, в една
+транзакция, таблицата `mandat_local.migrations` като `pnpm local`). web и worker делят тома `mandat-home`
+(огледалата). `deploy/docker-compose.online-try.yml` вдига postgres + migrate + web на http://127.0.0.1:3100 за проба.
+
+**Защо един сървър, а не Vercel + облачна база.** Пясъчникът иска Docker на хоста и дълго живи процеси; Vercel, Railway,
+Render и Fly не дават Docker сокет (или искат privileged). worker и web делят огледалата на диска. Един VPS (напр.
+Hetzner CX32, 4 vCPU/8 GB) събира всичко с вече описаната защита (docs/setup/vps.md: rootless Docker, ufw 22/80/443).
+Postgres в compose вместо Supabase: shim-ът покрива нужното, а Supabase Auth вече не е нужен (Better Auth).
+
+Цялият compose върви в rootless демона на `mandat` (един демон за образите и пясъчниците); за портовете 80/443 на
+caddy: `setcap cap_net_bind_service=ep $(which rootlesskit)` (https://docs.docker.com/engine/security/rootless/tips/,
+„Exposing privileged ports“, 5.12.2026). Изходният IP на клиента не стига до caddy по подразбиране
+(https://docs.docker.com/engine/security/rootless/troubleshoot/, 5.12.2026) — ограничението на опитите за вход тогава
+брои всички като един адрес [НП: проверка на истинския VPS].
+
+**Проверка.** Локална проба с `docker-compose.online-try.yml`, регистрация и вход в браузъра, двама потребители
+(docs/reports/web-online.md). Истински VPS, домейн и OAuth приложение: Симо (docs/hosting.md).
+
+## D-924 — онлайн профилът сам задава приложението си за кодове (TOTP) (5.12.2026)
+
+**Решение.** Настройки → „Код за одобрения“ (`/settings/security`, само в режим `online`). Всяко отваряне прави нов
+секрет (20 случайни байта, base32, 32 знака) и `otpauth://totp/Harnova:<имейл>?…&algorithm=SHA1&digits=6&period=30`.
+Секретът се пази в `private.dev_totp` само след верен код от приложението (RFC 6238, ±1 стъпка — същата проверка като
+`devSecondFactor`), през новата `private.online_set_totp` (security definer, само за service_role; таблицата остава без
+права). Смяна на вече зададен секрет иска и верен код от стария. Формата `POST /api/auth/totp` е само от същия origin
+(като формата за вход); профилът идва от сесията, никога от формата.
+
+**Защо.** Одобренията на описание на проект, профил, харнес и рискови промени искат втори фактор (`factorAt`). На
+десктопа той е присъствие на 127.0.0.1 (D-368), в демото — секрет от оператора (D-285). Онлайн няма оператор за всеки
+профил, а без втори фактор новият профил не може да одобри дори първото описание на проекта си. Секретът е на човека и
+се показва само на него; сървърът не го праща никъде другаде.
+
+**Проверка.** `apps/web/src/lib/server/online/totp.test.ts` (6): грешен код не пази нищо; верен пази и
+`devSecondFactor` после проверява срещу него; смяна без код от стария — отказ; друг origin или без вход — нищо.
+`settings-nav.test.ts`: страницата е само онлайн.
+
+## D-925 — онлайн всеки профил плаща със своя ключ през llm-proxy (5.12.2026)
+
+**Решение.** Проксито има режим по org (`MANDAT_PROXY_ORG_KEYS=1`, `orgModeFromEnv`): токенът на задачата носи org-а
+(claim `o`, UUID; проверява се с подписа), а ключът идва само от набора на този org в паметта на проксито. worker-ът
+(`MANDAT_ORG_KEYS=1`, `orgKeyReader`) отваря запечатаните ключове на org-а от `private.api_keys` чак при пускане и ги дава
+на проксито през административния порт (`POST /admin/org-keys`, admin bearer; празен набор чисти org-а), после издава
+токена (`apiKeyChannel({ org })`). Агентът пак получава само `mdt_` токен. Токен без org в този режим → 403
+`org_required`; org без ключ → 403 `org_key_missing`, преди нещо да излезе. Ключът на оператора е резерва само с
+`MANDAT_PROXY_OPERATOR_FALLBACK=1`. Ключовете не се връщат никъде (`/healthz`, дневници, отговори).
+`MANDAT_PROXY_ADMIN_HOST` (по подразбиране 127.0.0.1) казва на worker-а къде е проксито — онлайн контейнерът
+`mandat-llm-proxy`. В compose проксито е и в `mandat-upstream` (там го търсят gate-овете на пясъчниците и оттам излиза
+към доставчиците), с alias `mandat-llm-proxy`; в тази мрежа няма друга услуга.
+
+**Защо.** Досега всички онлайн профили плащаха с ключа на оператора — който ползва сайта, харчи чужди пари, а ключът
+на профила стоеше неизползван. Наборът по org е в паметта на проксито, както ключовете от boot (D-345): един процес, едно
+място с истински ключ (правило 2), без нов канал към базата. Пред това: проксито да чете базата — щеше да му трябва KEK
+и достъп до `private`, т.е. повече тайни на мястото, което агентът може да опита да стигне.
+
+**Граници.** Ресърчът онлайн (`research-host.ts`) още издава токени без org — проксито ги отказва (освен с резервата).
+Разговорите (чат) минават през същото прокси със същото правило.
+
+**Проверка.** `proxy-org-keys.test.ts` (6): A плаща с ключа на A, B с ключа на B, никога един с друг и никога с
+оператора; org без ключ и токен без org — отказ, upstream не е викан; резервата само когато е включена; OpenAI като
+bearer; админ без bearer — 401, лош org/ключ — 400. `channels.test.ts`, `run.test.ts`, `daemon.test.ts`, `keys.test.ts`
+(worker), `host.test.ts`, `org-mode.test.ts`, `scripts/online-compose.test.ts`.
+
+## D-926 — уебът влиза в базата като mandat_web, не като суперпотребител (5.12.2026)
+
+**Решение.** Миграция `20261205000915_web_role.sql`: роля `mandat_web` — NOSUPERUSER, NOCREATEDB, NOCREATEROLE,
+NOREPLICATION, NOBYPASSRLS, NOINHERIT; член на `authenticated` и `service_role` (само за `SET ROLE`, както прави
+`sql.ts`), права само върху четирите таблици на Better Auth. Създава се NOLOGIN; `deploy/online/migrate.sh` ѝ дава
+LOGIN и парола от `MANDAT_WEB_DB_PASSWORD` през `\getenv` на psql (паролата не е на командния ред; `:'pw'` я цитира).
+`MANDAT_DB_URL` на уеба в compose е с `mandat_web`. psql `\getenv` е от версия 15
+(https://www.postgresql.org/docs/17/app-psql.html, 5.12.2026); образът е postgres:17.6.
+
+**Защо.** С `postgres` грешка в уеба можеше да чете файлове на сървъра, да сменя роли или да изтрие базата. Сега уебът
+може само каквото вече правеше: RLS като влезлия профил и записите като service_role.
+
+**Граници.** worker-ът още влиза като `postgres` (миграции, публикуване на събития, много таблици) — следваща стъпка.
+
+**Проверка.** `supabase/tests/web_role.test.sql` (13): не е суперпотребител, не наследява, членува само в двете роли,
+чете и пише Better Auth, не чете `public.tasks` и `private.api_keys` сам, не може да стане `postgres` или
+`pg_read_server_files`. `scripts/online-compose.test.ts`: адресът на уеба е с `mandat_web`, паролата не е в argv.
+Локалната проба влиза с новата роля (docs/reports/web-online.md).
+
+## D-927 — онлайн текстовете за „този компютър“ казват вярното (5.12.2026)
+
+**Решение.** `enOnline`/`bgOnline` (в en.ts/bg.ts, обединени в `i18n/online.ts`): за всеки от 62-та текста с „this
+computer“/„този компютър“ — онлайн вариант: ключовете са в профила на сървъра, проектът идва по адрес в GitHub, а каквото
+иска компютър (папки, терминал, абонаменти, локални модели, системни проверки) е „в приложението на твоя компютър“.
+`translate(lang, key, params, place)`; `getT()` и `LangProvider` подават `place` от `authMode()`. Десктопът е без промяна.
+Два текста са верни и онлайн (`conn.onlyLocal`, `device.intro` — за собствения компютър на човека).
+
+**Защо.** Онлайн „запечатан на този компютър“ е невярно (на сървъра е) и обърква кой пази ключа.
+
+**Проверка.** `i18n/online.test.ts`: всеки такъв ключ има онлайн вариант на двата езика, онлайн вариантите нямат „този
+компютър“, пазят `{параметрите}`, и `t()` ги дава само онлайн.
+
+## D-928 — ограничението на опитите за вход вижда истинския адрес зад Caddy (5.12.2026)
+
+**Решение.** Caddy: `trusted_proxies static {$MANDAT_TRUSTED_PROXIES:127.0.0.1/32}` + `trusted_proxies_strict` +
+`client_ip_headers X-Forwarded-For`. По подразбиране не вярва на никого, затова маха X-Forwarded-For на клиента и праща
+адреса, който е видял — една стойност. Уебът (Better Auth 1.7.14, `advanced.ipAddress`) вярва на една стойност; с
+`MANDAT_TRUSTED_PROXIES` (CDN пред Caddy; само IP/CIDR, грешен запис се пропуска) чете веригата отдясно и прескача само
+тези стъпки. Rootless Docker по подразбиране не предава адреса на клиента; docs/hosting.md стъпка 1.5:
+`"userland-proxy": false` (RootlessKit ≥ 3.0) или slirp4netns port driver.
+Източници (5.12.2026): https://caddyserver.com/docs/caddyfile/directives/reverse_proxy (Defaults → Headers),
+https://caddyserver.com/docs/caddyfile/options (trusted_proxies, client_ip_headers),
+https://caddyserver.com/docs/caddyfile/concepts (стойност по подразбиране `{$VAR:default}`),
+https://docs.docker.com/engine/security/rootless/troubleshoot/ (source IP). Better Auth: `getIPFromHeader` в
+`@better-auth/core` 1.7.14 (`dist/utils/ip.mjs`, прочетено в node_modules).
+
+**Защо.** Иначе 10 грешни опита от когото и да е спират входа на всички за минута, а клиент, който сам пише
+X-Forwarded-For, си избира адрес и заобикаля ограничението.
+
+**Проверка.** `auth.test.ts`: двама клиенти през едно прокси — отделни ограничения; клиент, който сам пише адрес отляво,
+пак се брои по видения; без зададено прокси — една стойност. `config.test.ts`: списъкът и грешните записи.
+`caddy validate` с празен и с пълен списък (caddy:2.10.2). [НП: истинският VPS — адресът след стъпка 1.5.]
+
+## D-929 — частно хранилище в GitHub с токен на профила, само за копирането (5.12.2026)
+
+**Решение.** Формата „Добави проект“ онлайн има поле за токен (само за github.com; форма `github_pat_…`/`ghp_…`,
+`GitHubToken` в contract). Токенът отива само в git процеса на клонирането като заглавка
+`Authorization: Basic base64(x-access-token:<токен>)`, ограничена до `https://github.com/` и подадена през
+`GIT_CONFIG_COUNT/KEY/VALUE` (не в argv, не в конфигурационен файл; `cleanGit({ env })`). Огледалото няма remote след
+копирането, така че токенът не се пази никъде. Формата на заглавката е тази на actions/checkout
+(https://github.com/actions/checkout/blob/main/src/git-auth-helper.ts, 5.12.2026); префиксите на токените:
+https://github.blog/engineering/platform-security/behind-githubs-new-authentication-token-formats/ (5.12.2026).
+[НП: проба с истинско частно хранилище — иска токен на Симо; не е искан сега.]
+
+**Защо.** Без GitHub App на профила (което иска регистрация от Симо) това е единственият начин за частно хранилище, и
+токенът не остава на сървъра.
+
+**Проверка.** `add-remote-project.test.ts`: git сам потвърждава, че заглавката важи само за github.com (не за gitlab.com
+и не за github.com.evil.example); клониране с токен минава и огледалото няма следа от него. `keys.test.ts` (уеб):
+токенът стига до клонирането, не се връща; токен за друг хост или с друга форма → 400. `local-control.test.ts`.
+
+## D-930 — проучването и разговорите онлайн плащат с ключа на профила (5.12.2026)
+
+**Решение.** Като пусканията (D-925): преди проучване или отговор в разговор worker-ът дава ключовете на org-а на
+проксито (`pushOrgKeys` в `@mandat/channels`, общ за трите; `orgKeyPusher` в `apps/worker/src/online/keys.ts`), а
+mdt_ токенът носи org-а (`runToken(…, { org })`). `chatModelFor` получава `orgKeys` и `ChatRoute.org` (разговор,
+планиращ, съветник и вторият четец на оракула подават org-а си); клиентът дава ключовете при първото си повикване, а
+неуспешно даване се опитва пак при следващото. `hostResearchEnv` дава ключовете веднъж в началото и броя на моделите
+вижда от отговора (кои доставчици има org-ът), не от `/healthz` на проксито, който онлайн не държи свой ключ. CLI
+`worker` свързва и двете с `MANDAT_ORG_KEYS=1`; адресът на проксито за проучването и разговорите е вече
+`MANDAT_PROXY_ADMIN_HOST` (онлайн контейнерът `mandat-llm-proxy`), не само 127.0.0.1. Десктопът е без промяна.
+
+**Защо.** С изключена резерва на оператора проксито отказваше токените без org (403 `org_required`): онлайн
+проучването и разговорите не работеха, а с резервата щяха да плащат с ключа на оператора.
+
+**Граници.** Exa (търсене за проучването) още е с ключа на оператора от env на проксито; запазени връзки и локални
+модели не са онлайн (D-919).
+
+**Проверка.** `channels.test.ts` (pushOrgKeys: тялото, bearer-а, доставчиците; отказ → `E_PROXY_DOWN`);
+`org-keys-host.test.ts` (истинско прокси в режим по org без резерва и фалшив upstream: разговор на A плаща с ключа на
+A, на B с ключа на B; токен без org → отказ преди нещо да излезе; проучването брои ключовия канал на org-а и отговаря с
+неговия ключ). e2e `org-keys-e2e.test.ts`: ключът на профила запечатан в org-а му (същото `pgKeyStore`, което вика
+онлайн уебът) → задача → `runDaemonOnce` с истинския `runTask` (Docker е фалшив; агентът прави една LLM заявка с
+каквото контейнерът му е получил) → истинското прокси → фалшив Anthropic: upstream вижда само ключа на A, агентът —
+само mdt_ токен, проксито брои заявката към бюджета на пускането. Без истински ключ и без Docker.
+
+## D-931 — worker-ът влиза в базата като mandat_worker, не като суперпотребител (5.12.2026)
+
+**Решение.** Миграция `20261205000920_worker_role.sql`: `mandat_worker` — NOSUPERUSER, NOCREATEDB, NOCREATEROLE,
+NOREPLICATION, NOBYPASSRLS, NOINHERIT; член само на `service_role`, и `alter role mandat_worker set role =
+'service_role'`: всяка негова сесия започва като `service_role` (ролята на сървъра в Supabase: bypassrls за задачите на
+всички org-ове, частните функции, запечатаните ключове). Създава се NOLOGIN; `deploy/online/migrate.sh` ѝ дава LOGIN и
+парола от `MANDAT_WORKER_DB_PASSWORD` (`\getenv`, както D-926). `MANDAT_DB_URL` на worker-а в compose е с
+`mandat_worker`; паролата на `postgres` остава само в `postgres` и `migrate`. Ролева настройка се прилага при вход
+(https://www.postgresql.org/docs/17/sql-alterrole.html, 5.12.2026); проверено на живо в postgres:17.6 на пробата:
+`session_user = mandat_worker`, `current_user = service_role`; чете `public.tasks` и `private.api_keys`;
+`pg_read_file` и `set role postgres` → отказ.
+
+**Защо.** С `postgres` грешка или враждебен вход в worker-а можеше да чете файлове на сървъра, да сменя роли или да
+изтрие базата. Кодът на worker-а е писан за `service_role` (това правят и сървърните пътища на уеба).
+
+**Как е проверено, че стига.** Онлайн тестовете на worker-а бяха пуснати временно с всяка заявка като `service_role`
+(без seed-а на тестовете): 373 минаха; 5-те паднали са само тестове, които нарочно подправят данни (`alter table …
+disable trigger`, промяна на `private.hidden_tests`) или демо/локалния seed (`auth.identities`, `private.dev_totp`) —
+не код на worker-а онлайн. Промяната в помощника на тестовете не е оставена.
+
+**Граници.** Desktop-ът (`pnpm local`) влиза както досега. `service_role` е широка роля (всички org-ове) — по-тясна
+роля за worker-а би искала права по таблица; днес целта е без суперпотребител.
+
+**Проверка.** `supabase/tests/worker_role.test.sql` (15): не е суперпотребител, не наследява, членува само в
+`service_role`, сесията му започва като нея, не може да стане `postgres` или ролите за файлове на сървъра;
+`service_role` чете и пише всяка публична таблица, дневникът остава само за добавяне, чете ключовете и скритите тестове,
+вика `ledger_append` и `store_api_key`, не чете файлове на сървъра. `scripts/online-compose.test.ts`: адресът на
+worker-а е с `mandat_worker`; паролата на суперпотребителя е само в `postgres` и `migrate`.
+
+## D-932 — „Добави проект“ онлайн е заявка, която worker-ът клонира (5.12.2026)
+
+**Решение.** Уебът вече не клонира и не пише на диск. Проект по адрес → ред в `private.project_adds` (миграция
+`20261205000921_vercel_web.sql`, само `service_role`): адресът след `publicGitUrl`, токенът на частно хранилище (D-929)
+запечатан с KEK (AES-256-GCM, асоциирани данни `project:<id>`, `packages/llm-proxy` `KeyProvider`). Worker-ът
+(`projectAddsLoop`, онлайн само при `MANDAT_ORG_KEYS=1`) взима заявката (`for update skip locked`; заявка, оставена
+„working“ 10 минути, се взима отново), клонира с `addRemoteProject` (D-922), записва отговора и **винаги** трие токена.
+Уебът чака отговора до 50 s; иначе `queued` (нова стойност в `AddProjectReply`, packages/contract) и проектът се
+появява после. `MANDAT_HOME`, общият том и git изчезват от уеба (`docker/web/Dockerfile`, compose).
+**Защо.** На Vercel функцията няма свой постоянен диск и няма git; и в compose е по-чисто: огледалата са само там,
+където се ползват (worker-ът).
+**Проверка.** `apps/worker/src/online/project-adds.test.ts` (7): заявка → клониране → отговор; друг org не чете
+отговора; токенът никога не е в чист вид, стига до клонирането и се трие (и при неуспех); лош адрес — без ред; уебът
+чака; цикълът обслужва всички. `apps/web/src/lib/server/online/keys.test.ts`, `supabase/tests/vercel_web.test.sql`.
+**Намерено по пътя.** Уебът и `docs/hosting.md` дават `MANDAT_KEK` като 64 hex знака, а `loadKek` на worker-а го четеше
+само като base64 → онлайн worker-ът не би отворил ключовете на профилите. `loadKek` вече приема и двете (base64 на 32
+байта е 44 знака с „=“, не се застъпват); тест в `envelope.test.ts`.
+
+## D-933 — лимитът на опитите за вход е в базата (5.12.2026)
+
+**Решение.** Better Auth `rateLimit.storage = "database"` (в `wiring.ts`; тестовете с memory адаптер избират сами),
+таблица `better_auth."rateLimit"` с колоните, които Better Auth 1.7.14 очаква (`@better-auth/core/dist/db/get-tables.mjs`:
+`key` unique, `count`, `lastRequest` bigint в милисекунди), права само за `mandat_web`.
+**Защо.** Vercel пуска много копия на уеба; лимит в паметта би бил по копие (10 опита × N копия).
+**Проверка.** `auth.test.ts`: две копия над една база — 5 + 5 грешни опита от един адрес, 11-ият е отказан и от
+двете; друг адрес минава. pgTAP: таблицата, един ред на адрес и път, никоя потребителска роля не я чете.
+
+## D-934 — адресът на клиента на Vercel; search_path на Better Auth от ролята (5.12.2026)
+
+**Решение.** С `VERCEL=1` (системна променлива на Vercel, https://vercel.com/docs/environment-variables/system-environment-variables,
+5.12.2026) лимитът чете адреса от `x-vercel-forwarded-for`: Vercel го пише сам и не пропуска подаден от клиента
+(https://vercel.com/docs/headers/request-headers, 5.12.2026); иначе `X-Forwarded-For` от Caddy (D-928). Пулът на Better
+Auth вече не подава `-c search_path=better_auth` при свързване: `alter role mandat_web set search_path = better_auth,
+public, extensions`. На Vercel пуловете са по-малки (2 и 3 връзки на копие).
+**Защо.** Pooler-ът на Supabase (Supavisor) е пътят на Vercel до базата; transaction режимът не пази сесийни настройки
+(https://supabase.com/docs/guides/database/connecting-to-postgres, 5.12.2026), а настройката на ролята се прилага при
+всеки вход. Всички други заявки на уеба назовават схемата си и никоя публична таблица не носи име на таблица на Better
+Auth (проверено по миграциите), така че better_auth отпред не променя нищо за тях.
+**Проверка.** `config.test.ts` (заглавката по място), `auth.test.ts` (Vercel заглавката печели над подправен
+`X-Forwarded-For`), pgTAP (настройката на `mandat_web`).
+
+## D-935 — Vercel за уеба, Supabase за базата, VPS за worker-а (5.12.2026)
+
+**Решение.** Симо избра този път пред „всичко на един VPS“ (D-923). `apps/web/vercel.json`: Root Directory `apps/web`,
+инсталация от корена и build на `@mandat/web...`, както `docker/web/Dockerfile`; Node от `engines` (24.x). VPS половина:
+`deploy/docker-compose.worker.yml` — `migrate` (към Supabase през session pooler-а, без shim при `MANDAT_DB_SUPABASE=1`),
+`worker`, `proxy-init`, `llm-proxy`, `research`; без уеб, Postgres и Caddy, нищо публикувано. Нови имена в
+`.env.example` (само имена). Стъпки: `docs/hosting-vercel.md`.
+**Защо.** Агентите искат Docker, а Vercel го няма — worker-ът и проксито остават на машина с Docker; уебът на Vercel
+получава домейн, TLS и CDN без Caddy; Supabase е общата база, до която стигат и двете.
+**Непроверено [НП]** (до първия деплой, който е на Симо): pnpm 12 в build-а на Vercel (Corepack); дали `postgres` в
+Supabase може да даде `service_role` на `mandat_worker`; роли `mandat_web.<ref>` през pooler-а; `SET LOCAL ROLE` в
+transaction режим; 60 s `maxDuration` за `/api/repos`.
+**Проверка.** `scripts/online-compose.test.ts` (уебът без общ том; VPS половината — само тези пет услуги, никакви
+портове, worker като `mandat_worker`, migrate без shim; проксито в режим по org; `vercel.json`).
+
+## D-936 — ролите за вход махат само правата, които имат (5.12.2026)
+
+**Решение.** `private.drop_login_powers(name)` (миграция 915) чете `pg_roles` и пуска `alter role` само за правата,
+които ролята наистина има (superuser, createdb, createrole, replication, bypassrls, inherit). 915 и 920 я викат вместо
+`alter role … nosuperuser … nobypassrls noinherit`. Изпълнението е отнето от `public`.
+**Защо.** В Supabase собственикът, който пуска миграциите (`postgres`), не е суперпотребител: може да прави роли, но
+Postgres отказва дори `NOSUPERUSER` от него — „Only roles with the SUPERUSER attribute may alter roles with the
+SUPERUSER attribute“ (42501, при първия деплой 5.12.2026). Новата роля и без това няма тези права; резултатът е същият.
+**Проверено при първия деплой (5.12.2026, проект `jlwvizskvibrhbpgjqwc`):** всичките 68 миграции минаха;
+`mandat_web` и `mandat_worker` не са суперпотребители, без вход (дава го `migrate.sh`), членове съответно на
+`authenticated, service_role` и `service_role`, с `search_path` и `role` от 921/920 — т.е. `postgres` в Supabase може да
+даде `service_role` (едно от [НП] на D-935 отпада). pnpm 12.14.0 в build-а на Vercel също работи (второ отпада).
+**Проверка.** `supabase/tests/web_role.test.sql`: функцията я има; собственик с CREATEROLE без SUPERUSER (като в
+Supabase) я пуска; тя наистина маха права, които ролята има.

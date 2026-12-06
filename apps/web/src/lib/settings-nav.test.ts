@@ -19,6 +19,18 @@ describe("settingsGroups", () => {
     expect(ids(settingsGroups({ authLocal: false, account: "hidden" })).at(-1)).toEqual(["more", ["roles", "system"]]);
     expect(ids(settingsGroups({ authLocal: true, account: "hidden" })).at(-1)).toEqual(["more", ["system"]]);
   });
+
+  it("D-921: the online web shows only what works without the person's computer — no CLI subscriptions, no local access, no system jobs", () => {
+    expect(ids(settingsGroups({ authLocal: false, account: "hidden", online: true }))).toEqual([
+      ["ai", ["api-keys", "models"]],
+      ["agents", ["tools"]],
+      ["you", ["look", "voice"]],
+      ["more", ["security", "roles"]],
+    ]);
+    // D-924: the code app (TOTP) for approvals is set by the person online; elsewhere it is not a settings page
+    expect(settingsGroups({ authLocal: false, account: "hidden" }).flatMap((g) => g.items).map((i) => i.id)).not.toContain("security");
+    expect(settingsGroups({ authLocal: false, account: "hidden", online: true }).flatMap((g) => g.items).find((i) => i.id === "security")?.href).toBe("/settings/security");
+  });
   it("every page keeps its address; local access is marked as the desktop app's", () => {
     const all = settingsGroups({ authLocal: false, account: "signed_in" }).flatMap((g) => g.items);
     expect(Object.fromEntries(all.map((i) => [i.id, i.href]))).toEqual({

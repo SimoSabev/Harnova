@@ -142,9 +142,39 @@ export const AddProjectBody = z.object({ path: LocalPath }).strict();
 export type AddProjectBody = z.infer<typeof AddProjectBody>;
 export const AddProjectReply = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), repo_id: z.string().uuid(), full_name: z.string().min(1).max(200), created: z.boolean() }).strict(),
-  z.object({ ok: z.literal(false), error: z.enum(["not_a_folder", "not_git", "no_commits", "inside_home", "failed"]) }).strict(),
+  z.object({ ok: z.literal(false), error: z.enum(["not_a_folder", "not_git", "no_commits", "inside_home", "failed", "bad_url", "unreachable", "queued"]) }).strict(),
 ]);
 export type AddProjectReply = z.infer<typeof AddProjectReply>;
+
+/**
+ * D-922: the online web has no folder of the person's computer, so a project comes from its public git address:
+ * https only, a known git host (no IP, no port, no user, no query — nothing that reaches the server's own network),
+ * and the path owner/repo with an optional `.git`. The result is the canonical clone address.
+ */
+export const GIT_HOSTS = ["github.com", "gitlab.com", "codeberg.org", "bitbucket.org"] as const;
+export function publicGitUrl(raw: string): { url: string; owner: string; repo: string } | null {
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" || u.port !== "" || u.username !== "" || u.password !== "" || u.search !== "" || u.hash !== "" || raw.includes("?") || raw.includes("#")) return null;
+  if (!(GIT_HOSTS as readonly string[]).includes(u.hostname.toLowerCase())) return null;
+  const m = /^\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})\/([A-Za-z0-9][A-Za-z0-9._-]{0,99}?)(?:\.git)?\/?$/.exec(u.pathname);
+  if (!m?.[1] || !m[2] || m[2].endsWith(".")) return null;
+  return { url: `https://${u.hostname.toLowerCase()}/${m[1]}/${m[2]}.git`, owner: m[1], repo: m[2] };
+}
+/**
+ * D-929: a GitHub token of the person's (classic ghp_/gho_/ghu_/ghs_/ghr_ or fine-grained github_pat_), for a private
+ * repository. The server uses it for the one clone and never keeps it (the mirror has no remote afterwards).
+ */
+export const GitHubToken = z.string().regex(/^(?:gh[pousr]_[A-Za-z0-9]{30,251}|github_pat_[A-Za-z0-9_]{30,244})$/);
+export const AddProjectUrlBody = z
+  .object({ url: z.string().max(300).refine((v) => publicGitUrl(v) !== null, "a public https git address of a known host"), token: GitHubToken.optional() })
+  .strict()
+  .refine((b) => b.token === undefined || publicGitUrl(b.url)?.url.startsWith("https://github.com/") === true, "a token only for a github.com address");
+export type AddProjectUrlBody = z.infer<typeof AddProjectUrlBody>;
 
 /**
  * D-540: "Bring into my folder" — after a job is merged into the mirror's main, a person's click fast-forwards the

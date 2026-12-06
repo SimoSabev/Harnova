@@ -134,14 +134,15 @@ export function researchLocalConnections(list: readonly Connection[]): { id: str
 }
 
 /** the worker's research side: the proxy on loopback when it runs, subscriptions through Docker */
-export function researchDeps(o: { db: Db; io: Io; home: string; docker: DockerRunner; inferencePort: number; adminPort: number }): ResearchDeps {
+export function researchDeps(o: { db: Db; io: Io; home: string; docker: DockerRunner; inferencePort: number; adminPort: number; /** D-930: the proxy's host (loopback here, its container online) */ proxyHost?: string; /** D-930: online, the org's own keys */ orgKeys?: (org: string) => Promise<readonly string[]> }): ResearchDeps {
+  const proxyHost = o.proxyHost ?? "127.0.0.1";
   const secretPath = path.join(o.home, "proxy", "secret");
   return {
     db: o.db,
     log: (l) => o.io.stderr(`${l}\n`),
     envFor: async (org, req, id) => {
       // the proxy's health says which keys it holds (names only): models and, for research, Exa (D-411)
-      const health = existsSync(secretPath) ? await fetch(`http://127.0.0.1:${o.adminPort}/healthz`, { signal: AbortSignal.timeout(1500) }).then(async (r) => (r.ok ? ((await r.json()) as { providers?: unknown }) : null), () => null) : null;
+      const health = existsSync(secretPath) ? await fetch(`http://${proxyHost}:${o.adminPort}/healthz`, { signal: AbortSignal.timeout(1500) }).then(async (r) => (r.ok ? ((await r.json()) as { providers?: unknown }) : null), () => null) : null;
       const search = Array.isArray(health?.providers) ? health.providers.filter((p): p is string => typeof p === "string") : [];
       const renderer = await browserRenderer(o.docker, id).catch(() => null);
       const accounts = researchAccounts(await listAccounts({ docker: o.docker }).catch(() => []));
@@ -152,7 +153,7 @@ export function researchDeps(o: { db: Db; io: Io; home: string; docker: DockerRu
           return [];
         }
       })());
-      return hostResearchEnv({ db: o.db, env: o.io.env, proxy: health ? { url: `http://127.0.0.1:${o.inferencePort}`, secretPath, search } : null, profileExec: profilePrintExec(o.docker), accounts, localConnections, renderer }, org, req, id);
+      return hostResearchEnv({ db: o.db, env: o.io.env, proxy: health ? { url: `http://${proxyHost}:${o.inferencePort}`, secretPath, search } : null, profileExec: profilePrintExec(o.docker), accounts, localConnections, renderer, ...(o.orgKeys ? { orgKeys: o.orgKeys } : {}) }, org, req, id);
     },
   };
 }

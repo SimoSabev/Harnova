@@ -38,6 +38,8 @@ export interface KeysClient {
   runJob(job: SystemJob): Promise<JobState | null>;
   /** D-388: "Add project" — a git folder of this computer becomes a project; null = the control endpoint did not answer */
   addProject(path: string): Promise<AddProjectReply | null>;
+  /** D-922: the online web — a project from its public git address (the server's own mirror); absent on the desktop */
+  addProjectUrl?: (url: string, token?: string) => Promise<AddProjectReply | null>;
   /** D-540: "Bring into my folder" — the safe fast-forward of the project's own folder; null = no answer */
   bring?: (b: BringBody) => Promise<BringReply | null>;
   /** D-388 (folder picker): the sub-folders of a folder of this computer (no path → the home folder); names and paths only */

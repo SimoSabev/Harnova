@@ -3,6 +3,7 @@ import type { OpenAiRate } from "./pricing.js";
 import { createProxyServer } from "./server.js";
 import { BOOT_TTL_MS, bootTokenHash } from "./boot.js";
 import { localUpstreamsFromEnv } from "./local-upstream.js";
+import { orgModeFromEnv } from "./org-mode.js";
 
 // E7в / D-345: with a boot token the proxy starts locked and gets the keys once over the admin port
 const bootToken = process.env.MANDAT_PROXY_BOOT_TOKEN ?? "";
@@ -16,7 +17,7 @@ const openaiUpstream = process.env.MANDAT_UPSTREAM_OPENAI ?? "https://api.openai
 const openaiKey = process.env.OPENAI_API_KEY ?? "";
 let prices: Record<string, OpenAiRate> = {};
 try {
-  prices = JSON.parse(process.env.MANDAT_PROXY_OPENAI_PRICES ?? "{}") as Record<string, OpenAiRate>;
+  prices = JSON.parse(process.env.MANDAT_PROXY_OPENAI_PRICES || "{}") as Record<string, OpenAiRate>;
 } catch {
   process.stderr.write("mandat-llm-proxy: MANDAT_PROXY_OPENAI_PRICES is not JSON; OpenAI models are not allowed\n");
 }
@@ -27,7 +28,9 @@ if ((!upstream.startsWith("https://") || !openaiUpstream.startsWith("https://"))
 // E9в (D-422): local model servers (MANDAT_UPSTREAM_LOCAL_<label>); a bad one is named and skipped, never printed
 const local = localUpstreamsFromEnv(process.env);
 for (const e of local.errors) process.stderr.write(`mandat-llm-proxy: ${e}\n`);
-if (apiKey === "" && bootToken === "" && Object.keys(local.upstreams).length === 0 && process.env.MANDAT_PROXY_ALLOW_INSECURE_UPSTREAM !== "1") {
+// D-925: in org mode the keys come per org over the admin port, so the proxy starts without an operator key
+const orgMode = orgModeFromEnv(process.env);
+if (orgMode === null && apiKey === "" && bootToken === "" && Object.keys(local.upstreams).length === 0 && process.env.MANDAT_PROXY_ALLOW_INSECURE_UPSTREAM !== "1") {
   process.stderr.write("mandat-llm-proxy: ANTHROPIC_API_KEY is missing\n");
   process.exit(2);
 }
@@ -36,10 +39,11 @@ const { inference, admin } = createProxyServer({
   secret,
   apiKey,
   upstream,
-  ...(openaiKey !== "" || bootToken !== "" || process.env.MANDAT_PROXY_ALLOW_INSECURE_UPSTREAM === "1" ? { openai: { apiKey: openaiKey, upstream: openaiUpstream, prices } } : {}),
+  ...(openaiKey !== "" || bootToken !== "" || orgMode !== null || process.env.MANDAT_PROXY_ALLOW_INSECURE_UPSTREAM === "1" ? { openai: { apiKey: openaiKey, upstream: openaiUpstream, prices } } : {}),
   ...(bootToken !== "" ? { boot: { tokenHash: bootTokenHash(bootToken), expiresAtMs: Date.now() + BOOT_TTL_MS, spentFile: "/var/lib/mandat-proxy/boot-spent" } } : {}),
   usageLogPath: process.env.MANDAT_PROXY_USAGE_LOG ?? "/var/lib/mandat-proxy/usage.jsonl",
   localUpstreams: local.upstreams,
+  ...(orgMode !== null ? { orgKeys: orgMode } : {}),
   // D-430: the Docker tests boot an http stub by container name; only with the explicit insecure flag
   ...(process.env.MANDAT_PROXY_ALLOW_INSECURE_UPSTREAM === "1" ? { allowHttpUpstream: true } : {}),
 });

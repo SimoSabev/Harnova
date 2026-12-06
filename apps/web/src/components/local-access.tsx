@@ -11,7 +11,7 @@ import { EDITOR_STORAGE_KEY, WORKING_COPY_STORAGE_KEY, activityFor, joinLocal, m
 import { HostTerminal } from "./host-terminal";
 import { btn, card } from "./ui";
 import { Select } from "./select";
-import { AddProjectForm } from "./add-project-form";
+import { AddProjectForm, isOnlineWeb } from "./add-project-form";
 import type { AddedProject, Interview } from "./add-project-form";
 
 // E9g A3 (AC-12.6, D-373): the web half of local access. Everything here runs only in the desktop window (the bridge);
@@ -174,7 +174,8 @@ export function AddProject({ initialPath, interview = null, onAdded }: { initial
   }, [initialPath, b]);
   if (b === undefined) return null;
   // D-388: in a browser the folder is typed; the desktop picks it, grants it, then adds it the same way
-  if (!b) return <AddProjectForm interview={interview} {...(onAdded ? { onAdded } : {})} />;
+  // D-922: the online web has no folder of the person's — a public git address instead
+  if (!b) return <AddProjectForm interview={interview} byUrl={isOnlineWeb()} {...(onAdded ? { onAdded } : {})} />;
   return (
     <section aria-labelledby="add-h" className={`${card} mt-6 p-5`}>
       <h2 id="add-h" className="sr-only">{t("add.title")}</h2>

@@ -17,6 +17,8 @@ export interface HostChatOptions {
   profileExec: ((profile: string, argv: string[], stdin: string, signal?: AbortSignal, onLine?: (line: string) => void) => Promise<string>) | null;
   /** D-647: what the subscription's stream said is left of it (the worker writes it to the ledger) */
   onWindows?: (r: ChatRoute, w: LimitWindow[]) => void;
+  /** D-930: the online server — the org's own keys go to the proxy before the first answer; the token names the org */
+  orgKeys?: (org: string) => Promise<readonly string[]>;
 }
 export interface ChatRoute {
   id: string;
@@ -25,6 +27,8 @@ export interface ChatRoute {
   budgetUsd: number;
   /** unix seconds */
   expiresAt: number;
+  /** D-930: the org that pays (online: its own key through the proxy's org mode) */
+  org?: string;
 }
 export type ChatModelChoice = { ok: true; client: ModelClient } | { ok: false; why: string };
 
@@ -57,6 +61,22 @@ export function chatModelFor(o: HostChatOptions, r: ChatRoute): ChatModelChoice 
   if (!o.proxy) return { ok: false, why: "the proxy is not running" };
   const provider = ref.cli === "codex" ? "openai" : "anthropic";
   // one run id for the whole conversation: the proxy counts its spend against one budget (n = 0)
-  const token = runToken(readFileSync(o.proxy.secretPath), { id: r.id, n: 0, expiresAt: r.expiresAt, usd: r.budgetUsd, provider, ...(ref.via.kind === "connection" ? { upstream: ref.via.id } : {}) });
-  return { ok: true, client: proxyModel({ channel: channel(r, "api_key", r.model), baseUrl: o.proxy.url, token, provider }) };
+  // D-930: online, a provider key pays with the org's own key: its keys reach the proxy before the first call
+  const org = o.orgKeys && r.org !== undefined && ref.via.kind !== "connection" ? { push: o.orgKeys, id: r.org } : null;
+  const token = runToken(readFileSync(o.proxy.secretPath), { id: r.id, n: 0, expiresAt: r.expiresAt, usd: r.budgetUsd, provider, ...(ref.via.kind === "connection" ? { upstream: ref.via.id } : {}), ...(org ? { org: org.id } : {}) });
+  const client = proxyModel({ channel: channel(r, "api_key", r.model), baseUrl: o.proxy.url, token, provider });
+  if (!org) return { ok: true, client };
+  let pushed: Promise<readonly string[]> | null = null;
+  return {
+    ok: true,
+    client: {
+      channel: client.channel,
+      async complete(req, signal) {
+        pushed ??= org.push(org.id);
+        // a failed hand-over is tried again on the next call, never cached
+        await pushed.catch((e: unknown) => ((pushed = null), Promise.reject(e)));
+        return client.complete(req, signal);
+      },
+    },
+  };
 }

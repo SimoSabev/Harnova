@@ -1,0 +1,9 @@
+# D-923: try the online web on THIS computer before a server (docs/hosting.md, "Локална проба"): Postgres, the
+# migrations and the web only, the web on http://127.0.0.1:3100 (loopback only, no TLS, no worker, no proxy).
+#   docker compose -p harnova-online-try -f deploy/docker-compose.online.yml -f deploy/docker-compose.online-try.yml up -d --build postgres migrate web
+services:
+  web:
+    ports: !override ["127.0.0.1:${MANDAT_TRY_PORT:-3100}:3000"]
+    environment:
+      BETTER_AUTH_URL: http://127.0.0.1:${MANDAT_TRY_PORT:-3100}
+      MANDAT_WEB_ORIGIN: http://127.0.0.1:${MANDAT_TRY_PORT:-3100}

@@ -167,7 +167,7 @@ async function reland(db: Db, j: JobRow, u: UnitRow, why: string): Promise<UnitR
 
 async function adviceFor(d: JobDeps, j: JobRow, spec: Spec, u: UnitRow): Promise<string | null> {
   const now = d.now ?? (() => new Date());
-  const choice = d.modelFor({ id: j.id, ...routeOf(j, "advisor"), budgetUsd: ADVISE_BUDGET_USD, expiresAt: Math.floor(now().getTime() / 1000) + 3600 });
+  const choice = d.modelFor({ id: j.id, org: j.org_id, ...routeOf(j, "advisor"), budgetUsd: ADVISE_BUDGET_USD, expiresAt: Math.floor(now().getTime() / 1000) + 3600 });
   if (!choice.ok) return null;
   const reasons = (await d.db.query<{ reasons: string[] }>("select reasons from public.verdicts where task_id = $1 order by created_at desc limit 1", [u.task_id])).rows[0]?.reasons ?? [];
   const notes = handoffOf(u.handoff).map((h) => `done: ${h.done}; deviations: ${h.deviations.join("; ") || "-"}; risks: ${h.risks.join("; ") || "-"}`).join("\n");
@@ -228,7 +228,7 @@ export async function tunePilot(d: JobDeps, j: JobRow, spec: Spec, units: readon
   let playbook: string | null = null;
   let by: "model" | "notes" = "notes";
   const now = d.now ?? (() => new Date());
-  const choice = d.modelFor({ id: j.id, ...routeOf(j, "planner"), budgetUsd: TUNE_BUDGET_USD, expiresAt: Math.floor(now().getTime() / 1000) + 3600 });
+  const choice = d.modelFor({ id: j.id, org: j.org_id, ...routeOf(j, "planner"), budgetUsd: TUNE_BUDGET_USD, expiresAt: Math.floor(now().getTime() / 1000) + 3600 });
   if (choice.ok) {
     try {
       const t = (await choice.client.complete({ system: PLAYBOOK_SYSTEM, user: playbookUser(spec, handoffs, stats), maxTokens: 800, json: false })).text.trim();

@@ -31,6 +31,9 @@ describe("key envelope (E7в, D-313)", () => {
     const env = randomBytes(32);
     expect(loadKek({ env: { MANDAT_KEK: env.toString("base64") }, mandatHome: home }).equals(env)).toBe(true);
     expect(() => loadKek({ env: { MANDAT_KEK: "short" }, mandatHome: home })).toThrow();
+    // the online web and docs/hosting.md use 64 hex characters (`openssl rand -hex 32`): the same key for the worker
+    expect(loadKek({ env: { MANDAT_KEK: env.toString("hex") }, mandatHome: home }).equals(env)).toBe(true);
+    expect(loadKek({ env: { MANDAT_KEK: env.toString("hex").toUpperCase() }, mandatHome: home }).equals(env)).toBe(true);
     const k1 = loadKek({ env: {}, mandatHome: home });
     const k2 = loadKek({ env: {}, mandatHome: home });
     expect(k1.equals(k2)).toBe(true);

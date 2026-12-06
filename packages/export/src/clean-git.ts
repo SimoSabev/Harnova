@@ -29,8 +29,9 @@ export interface CleanGit {
   run(args: string[], o: { cwd: string; input?: Buffer }): Promise<{ stdout: Buffer; stderr: string; code: number }>;
 }
 
-export function cleanGit(o: { tmpHome: string }): CleanGit {
-  const env = cleanGitEnv(o.tmpHome);
+/** `env`: extra variables for this runner only (D-929: a clone's header via GIT_CONFIG_*), never a replacement of the clean ones. */
+export function cleanGit(o: { tmpHome: string; env?: Record<string, string> }): CleanGit {
+  const env = { ...o.env, ...cleanGitEnv(o.tmpHome) };
   const prefix = CLEAN_GIT_CONFIG.flatMap((f) => ["-c", f]);
   return {
     run(args, ro) {

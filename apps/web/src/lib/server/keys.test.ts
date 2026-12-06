@@ -222,6 +222,25 @@ describe("API POST /api/repos (D-388)", () => {
   });
 });
 
+// D-929: the online web — a private GitHub repository by the person's own token, handed to the clone and nothing else
+describe("API POST /api/repos by address (D-922, D-929)", () => {
+  it("the token goes to the clone; a token for another host or of another shape → 400, nothing cloned", async () => {
+    who = U.owner;
+    const got: { url: string; token: string | undefined }[] = [];
+    const online: KeysClient = { ...fake, addProjectUrl: async (url, token) => (got.push({ url, token }), { ok: true, repo_id: "d0000000-0000-4000-8000-0000000000c2", full_name: "local/secret", created: true }) };
+    const token = ["ghp", "Z".repeat(36)].join("_"); // test value only
+    const r = await postProject(req("POST", { url: "https://github.com/ana/secret", token }), deps(online));
+    expect(r.status).toBe(200);
+    expect(JSON.stringify(await r.json())).not.toContain(token);
+    expect(got).toEqual([{ url: "https://github.com/ana/secret", token }]);
+    expect((await postProject(req("POST", { url: "https://gitlab.com/ana/secret", token }), deps(online))).status).toBe(400);
+    expect((await postProject(req("POST", { url: "https://github.com/ana/secret", token: "hunter2" }), deps(online))).status).toBe(400);
+    expect(got).toHaveLength(1);
+    expect((await postProject(req("POST", { url: "https://github.com/ana/public" }), deps(online))).status).toBe(200);
+    expect(got[1]).toEqual({ url: "https://github.com/ana/public", token: undefined });
+  });
+});
+
 // D-388 (folder picker): the folders of this computer for "Add project" — projects.manage only, the path checked here too.
 describe("API GET /api/folders, /api/folders/found (D-388, folder picker)", () => {
   const get = (q = "") => new Request(`http://localhost:3000/api/folders${q}`, { headers: { host: "localhost:3000" } });

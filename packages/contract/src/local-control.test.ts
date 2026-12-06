@@ -67,7 +67,7 @@ describe("AddProject (D-388)", () => {
   });
   it("the reply: the project, or one of the known reasons", () => {
     expect(AddProjectReply.safeParse({ ok: true, repo_id: "d0000000-0000-4000-8000-0000000000b1", full_name: "local/shop", created: true }).success).toBe(true);
-    for (const error of ["not_a_folder", "not_git", "no_commits", "inside_home", "failed"]) expect(AddProjectReply.safeParse({ ok: false, error }).success, error).toBe(true);
+    for (const error of ["not_a_folder", "not_git", "no_commits", "inside_home", "failed", "bad_url", "unreachable", "queued"]) expect(AddProjectReply.safeParse({ ok: false, error }).success, error).toBe(true);
     expect(AddProjectReply.safeParse({ ok: false, error: "boom" }).success).toBe(false);
   });
 });
@@ -110,3 +110,37 @@ describe("bring into my folder (D-540)", () => {
     expect(BringReply.safeParse({ ok: false, reason: "reset", folder: null, detail: null, command: null }).success).toBe(false);
   });
 });
+
+describe("D-922: a project by its public git address (the online web)", () => {
+  it("takes https addresses of known hosts and gives the canonical clone address", async () => {
+    const { publicGitUrl, AddProjectUrlBody } = await import("./local-control.js");
+    expect(publicGitUrl("https://github.com/SimoSabev/shop")).toEqual({ url: "https://github.com/SimoSabev/shop.git", owner: "SimoSabev", repo: "shop" });
+    expect(publicGitUrl(" https://GitHub.com/a/b.git/ ")?.url).toBe("https://github.com/a/b.git");
+    expect(publicGitUrl("https://gitlab.com/team/app.git")?.repo).toBe("app");
+    expect(AddProjectUrlBody.safeParse({ url: "https://codeberg.org/x/y" }).success).toBe(true);
+  });
+  it("refuses everything that could reach the server's own network or another protocol", async () => {
+    const { publicGitUrl } = await import("./local-control.js");
+    for (const bad of ["http://github.com/a/b", "file:///etc/passwd", "https://169.254.169.254/a/b", "https://localhost/a/b", "https://github.com:8443/a/b",
+      "https://user:pw@github.com/a/b", "https://github.com/a/b?x=1", "https://github.com/a/b#x", "https://github.com/a", "https://github.com/a/b/c",
+      "https://evil.example/a/b", "https://github.com.evil.example/a/b", "ssh://git@github.com/a/b", "https://github.com/../b", "https://github.com/a/..", "not a url"]) {
+      expect(publicGitUrl(bad), bad).toBeNull();
+    }
+  });
+});
+
+describe("D-929: a private GitHub repository by the profile's own token (used for the clone only, never kept)", () => {
+  const classic = ["ghp", "A".repeat(36)].join("_"); // test values only, the shapes of GitHub's tokens
+  const fine = ["github", "pat", "B".repeat(22), "c".repeat(59)].join("_");
+  it("takes GitHub's token shapes, only with a github.com address", async () => {
+    const { AddProjectUrlBody } = await import("./local-control.js");
+    expect(AddProjectUrlBody.safeParse({ url: "https://github.com/a/private", token: classic }).success).toBe(true);
+    expect(AddProjectUrlBody.safeParse({ url: "https://github.com/a/private", token: fine }).success).toBe(true);
+    expect(AddProjectUrlBody.safeParse({ url: "https://gitlab.com/a/private", token: classic }).success).toBe(false);
+    for (const bad of ["", "password123", `${classic}\nx`, `${classic} `, "ghp_short", "Bearer " + classic]) {
+      expect(AddProjectUrlBody.safeParse({ url: "https://github.com/a/private", token: bad }).success, bad).toBe(false);
+    }
+    expect(AddProjectUrlBody.safeParse({ url: "https://github.com/a/public" }).success).toBe(true);
+  });
+});
+

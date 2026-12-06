@@ -5,6 +5,7 @@ import { SettingsFrame } from "../../../components/settings-frame";
 import { card } from "../../../components/ui";
 import { getT } from "../../../i18n/server";
 import { pageName } from "../../../lib/brand";
+import { authMode } from "../../../lib/server/auth";
 import { agentsView } from "../../../lib/server/connections";
 import { pageCtx } from "../../../lib/server/page";
 
@@ -19,11 +20,12 @@ export default async function ApiKeysPage() {
   const c = await pageCtx();
   const t = await getT();
   const v = await agentsView(t.lang);
+  const online = authMode() === "online"; // D-921: keys sealed in the profile's org on the server, Anthropic and OpenAI
   return (
-    <SettingsFrame current="api-keys" title={t("apikeys.title")} intro={t("apikeys.intro")} waiting={c.waiting}>
+    <SettingsFrame current="api-keys" title={t("apikeys.title")} intro={t(online ? "apikeys.introOnline" : "apikeys.intro")} waiting={c.waiting}>
       {!v.local ? <p className={`${card} p-5 text-sm text-mute`}>{t("conn.onlyLocal")}</p>
-        : <ApiKeysPanel connections={v.connections} canEdit={c.role === "owner"} />}
-      <OlderKeySections />
+        : <ApiKeysPanel connections={v.connections} canEdit={c.role === "owner"} online={online} />}
+      <OlderKeySections online={online} />
     </SettingsFrame>
   );
 }

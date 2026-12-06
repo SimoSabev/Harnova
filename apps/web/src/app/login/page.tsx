@@ -6,20 +6,26 @@ import { getT } from "../../i18n/server";
 import type { Key } from "../../i18n/t";
 import { HARNESS, pageName } from "../../lib/brand";
 import { authMode, currentUser } from "../../lib/server/auth";
+import { onlineMethods } from "../../lib/server/online/wiring";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
   return { title: pageName((await getT())("login.title")) };
 }
 
-const ERR: Record<string, Key> = { bad: "login.err.bad", no_org: "login.err.no_org", origin: "login.err.origin", off: "login.err.off" };
+const ERR: Record<string, Key> = { bad: "login.err.bad", no_org: "login.err.no_org", origin: "login.err.origin", off: "login.err.off", short: "login.err.short", signup: "login.err.signup", fields: "login.err.fields", slow: "login.err.slow" };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ e?: string }> }) {
-  const e = (await searchParams).e;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ e?: string; mode?: string }> }) {
+  const sp = await searchParams;
+  const e = sp.e;
   const t = await getT();
   const mode = authMode();
   // D-368: `pnpm local` has no login; from this computer the user is already in, from anywhere else never
   if (mode === "local" && (await currentUser())) redirect("/");
+  // D-920: the online web — sign in, or create a profile (?mode=signup); GitHub when its OAuth app is set
+  if (mode === "online" && (await currentUser())) redirect("/");
+  const signup = mode === "online" && sp.mode === "signup";
+  const github = mode === "online" && onlineMethods().github;
   const local = <code className="font-mono">pnpm local</code>;
   return (
     <main id="main" className="flex min-h-screen items-center justify-center px-4">
@@ -33,6 +39,26 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <p className={`${card} p-5 text-sm`} role="alert">{rich(t("login.localOnly"), { url: <code className="font-mono">http://localhost:3000</code> })}</p>
         ) : mode === "none" ? (
           <p className={`${card} p-5 text-sm`}>{rich(t("login.notSetUp"), { cmd: local })}</p>
+        ) : signup ? (
+          <form className={`${card} space-y-4 p-6`} action="/api/auth/signup" method="post">
+            <h2 className="text-base font-semibold">{t("login.signup.title")}</h2>
+            {e && <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad" role="alert">{t(ERR[e] ?? "login.err.generic")}</p>}
+            <label className="block">
+              <span className="text-sm font-medium">{t("login.name")}</span>
+              <input className={`${input} mt-1.5`} name="name" type="text" autoComplete="name" maxLength={100} required />
+            </label>
+            <label className="block">
+              <span className="text-sm font-medium">{t("login.email")}</span>
+              <input className={`${input} mt-1.5`} name="email" type="email" autoComplete="email" required />
+            </label>
+            <label className="block">
+              <span className="text-sm font-medium">{t("login.password")}</span>
+              <input className={`${input} mt-1.5`} name="password" type="password" autoComplete="new-password" minLength={12} maxLength={200} aria-describedby="pw-hint" required />
+              <span id="pw-hint" className="mt-1 block text-xs text-mute">{t("login.passwordHint")}</span>
+            </label>
+            <button className={`${btn.primary} w-full`} type="submit">{t("login.signup.submit")}</button>
+            <p className="text-center text-sm"><a className="text-accent underline-offset-2 hover:underline" href="/login">{t("login.toSignin")}</a></p>
+          </form>
         ) : (
           <form className={`${card} space-y-4 p-6`} action="/api/auth/login" method="post">
             {e && <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad" role="alert">{t(ERR[e] ?? "login.err.generic")}</p>}
@@ -46,6 +72,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             </label>
             <button className={`${btn.primary} w-full`} type="submit">{t("login.submit")}</button>
             {mode === "dev" && <p className="text-center text-xs text-mute">{rich(t("login.devHint"), { cmd: local })}</p>}
+            {mode === "online" && <p className="text-center text-sm"><a className="text-accent underline-offset-2 hover:underline" href="/login?mode=signup">{t("login.toSignup")}</a></p>}
+          </form>
+        )}
+        {github && (
+          <form className="mt-4" action="/api/auth/github" method="post">
+            <p className="mb-3 text-center text-xs text-mute">{t("login.or")}</p>
+            <button className={`${btn.secondary} w-full`} type="submit">{t("login.github")}</button>
           </form>
         )}
       </div>

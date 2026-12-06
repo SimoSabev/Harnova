@@ -442,6 +442,35 @@ describe("runTask (fake docker)", () => {
     expect(fake.token).toMatch(/^mdt_[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{43}$/);
   });
 
+  it("D-925: an online run pays with its org's key — the keys go to the proxy by its container name, the token names the org", async () => {
+    const ORG = "a0000000-0000-4000-8000-00000000000a";
+    const KEY = ["sk", "ant", "test", randomBytes(16).toString("hex")].join("-");
+    const h = home();
+    mkdirSync(path.join(h, "proxy"), { recursive: true });
+    const secret = randomBytes(32);
+    writeFileSync(path.join(h, "proxy", "secret"), secret);
+    const seen: { url: string; body: string }[] = [];
+    const usage = { usd: 0.01, inputTokens: 10, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, requests: 1, budgetStop: false, limit: null, authFailed: false, noTools: false };
+    vi.stubGlobal("fetch", ((u: URL | string, init?: RequestInit) => {
+      seen.push({ url: String(u), body: typeof init?.body === "string" ? init.body : "" });
+      return Promise.resolve(String(u).includes("/admin/usage") ? new Response(JSON.stringify(usage), { status: 200 }) : new Response(null, { status: 204 }));
+    }) as typeof fetch);
+    try {
+      const docker = new FakeDocker({ head: honest });
+      const hosts: (string | undefined)[] = [];
+      await go({ h, docker, i: { agent: "claude", orgKeys: { id: ORG, keys: () => Promise.resolve({ anthropic: KEY, openai: null }) } }, x: { env: { MANDAT_PROXY_ADMIN_HOST: "mandat-llm-proxy" }, healthz: (_p, host) => (hosts.push(host), Promise.resolve(true)) } });
+      expect(hosts).toEqual(["mandat-llm-proxy"]);
+      expect(seen[0]?.url).toBe("http://mandat-llm-proxy:8788/admin/org-keys");
+      expect(JSON.parse(seen[0]?.body ?? "")).toEqual({ org: ORG, keys: { anthropic: KEY } });
+      const { verifyTaskToken } = await import("@mandat/llm-proxy");
+      const v = verifyTaskToken(secret, docker.token, Math.floor(Date.now() / 1000));
+      expect(v.ok && v.claims.o).toBe(ORG);
+      expect(JSON.stringify(docker.calls)).not.toContain(KEY);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("AC-3.6 (D-422): the proxy says a local model calls no tools → stopped no_tools, agent:no_tools, no export, $0", async () => {
     const h = home();
     mkdirSync(path.join(h, "proxy"), { recursive: true });
