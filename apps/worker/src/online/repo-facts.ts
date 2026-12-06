@@ -30,7 +30,7 @@ export async function repoFacts(remoteUrl: string, ref = "refs/heads/main"): Pro
     const files = new Set(blobs.keys());
     let scripts: Record<string, string> | null = null;
     if (files.has("package.json")) {
-      const pj = await git.run(["show", `${ref}:package.json`], { cwd: mirror }).catch(() => null);
+      const pj = await git.run(["show", "--end-of-options", `${ref}:package.json`], { cwd: mirror }).catch(() => null);
       try {
         const s: unknown = pj && pj.code === 0 ? (JSON.parse(pj.stdout.toString("utf8")) as { scripts?: unknown }).scripts : undefined;
         scripts = s !== null && typeof s === "object" ? Object.fromEntries(Object.entries(s).filter((e): e is [string, string] => typeof e[1] === "string")) : {};
