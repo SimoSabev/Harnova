@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { TestReport, goTestJsonToTestReport, libtestToTestReport, parseReport, parseVitestReport, parsedFromTestReport, pytestJunitToTestReport, vitestToTestReport } from "./index.js";
+import { TestReport, failureMessagesOf, goTestJsonToTestReport, libtestToTestReport, parseReport, parseVitestReport, parsedFromTestReport, pytestJunitToTestReport, vitestToTestReport } from "./index.js";
 import type { ParsedReport } from "./index.js";
 
 // E10 languages (D-680): one report format for every runner; the detectors read only what it becomes (ParsedReport).
@@ -151,5 +151,28 @@ describe("libtest JSON → TestReport (D-680, [НП] реален cargo 1.100.0 
     if (!r.ok) throw new Error(r.detail);
     expect(r.report.tests.map((t) => [t.file, ...t.suite, t.name, t.status])).toEqual([["suite-1", "a", "b", "failed"], ["suite-1", "c", "passed"]]);
     expect(r.report.success).toBe(false);
+  });
+});
+
+describe("failureMessagesOf (V2.1, D-985)", () => {
+  const raw = JSON.stringify({
+    numTotalTests: 2, success: false,
+    testResults: [{ name: "/m/work/tests/cart.spec.ts", status: "failed", assertionResults: [
+      { ancestorTitles: ["cart"], title: "applies 10% over 50", status: "failed", failureMessages: ["AssertionError: expected 0 to be 1000\n    at tests/cart.spec.ts:24:31"] },
+      { ancestorTitles: ["cart"], title: "ok", status: "passed", failureMessages: [] },
+    ] }],
+  });
+  it("the first message of each asked failed test (vitest/jest JSON); other formats and broken input → none", () => {
+    expect(failureMessagesOf("vitest-json", raw, "/m/work", ["tests/cart.spec.ts > cart > applies 10% over 50", "tests/cart.spec.ts > cart > ok", "nope"])).toEqual({
+      "tests/cart.spec.ts > cart > applies 10% over 50": "AssertionError: expected 0 to be 1000\n    at tests/cart.spec.ts:24:31",
+    });
+    expect(failureMessagesOf("pytest-junit", raw, "/m/work", ["x"])).toEqual({});
+    expect(failureMessagesOf("vitest-json", "{", "/m/work", ["x"])).toEqual({});
+    expect(failureMessagesOf("vitest-json", null, "/m/work", ["x"])).toEqual({});
+  });
+  it("bounded: at most 1000 characters per message", () => {
+    const big = raw.replace("AssertionError: expected 0 to be 1000", "E".repeat(5000));
+    const m = failureMessagesOf("vitest-json", big, "/m/work", ["tests/cart.spec.ts > cart > applies 10% over 50"]);
+    expect(m["tests/cart.spec.ts > cart > applies 10% over 50"]?.length).toBe(1000);
   });
 });

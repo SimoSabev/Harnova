@@ -31,4 +31,12 @@ describe("D8 static (E9б)", () => {
   it("a failing check wins over a dependency question (fail before unknown)", () => {
     expect(d8Static({ checks: [{ name: "lint", base: 0, b: 1 }], deps: [{ name: "x", version: "1.0.0", license: "GPL-3.0-only", published_at: null }], now: NOW }).evidence.status).toBe("fail");
   });
+  it("V2.1 (D-985): a failed check keeps the start of its output (at most 20 lines, 4000 characters) for the agent's note; a passing one keeps none", () => {
+    const out = Array.from({ length: 40 }, (_, k) => `src/cart.ts(${k + 1},1): error TS2322: nope`).join("\n");
+    const e = d8Static({ checks: [{ name: "typecheck", base: 0, b: 2, output: out }, { name: "lint", base: 0, b: 0, output: "fine" }], deps: [], now: NOW }).evidence;
+    const kept = (e.data as { output: Record<string, string> }).output;
+    expect(Object.keys(kept)).toEqual(["typecheck"]);
+    expect(kept.typecheck?.split("\n")).toHaveLength(20);
+    expect(kept.typecheck?.startsWith("src/cart.ts(1,1)")).toBe(true);
+  });
 });
