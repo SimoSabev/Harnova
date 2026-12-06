@@ -9,6 +9,7 @@ import type { Health } from "../lib/overview";
 import { accountMenu } from "../lib/server/account/menu";
 import { authMode } from "../lib/server/auth";
 import { Tip } from "./ui";
+import { SystemBar } from "./system-bar";
 
 // D-305, D-384: the frame of every page — a side bar with four sections (tasks, projects, memory, settings; D-403). A new task
 // starts from the box on the tasks page, so the frame has no second "+ New task". On a phone the bar is a row of links.
@@ -85,6 +86,8 @@ export async function Shell({ current, waiting, wide = false, full = false, chil
           </aside>
         )}
         <div className="min-w-0 flex-1">
+          {/* D-944: online, the system's state when something is wrong (no worker, a proxy down) */}
+          {authMode() === "online" && <SystemBar />}
           <main id="main" tabIndex={-1} className={full ? "flex flex-col px-4 py-4 outline-none lg:h-screen lg:px-6" : `mx-auto ${wide ? "max-w-[1400px]" : "max-w-5xl"} px-4 py-8 outline-none lg:px-8`}>
             {children}
           </main>

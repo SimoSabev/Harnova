@@ -1,4 +1,6 @@
 "use client";
+import type { SystemHealth } from "@mandat/contract";
+import { waitsForWorker } from "../lib/system-bar";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../i18n/client";
@@ -123,6 +125,22 @@ export interface TaskView {
   untested?: readonly UntestedLine[];
 }
 
+function useWaitsForWorker(state: string | null): boolean {
+  const [h, setH] = useState<{ health: SystemHealth } | null>(null);
+  useEffect(() => {
+    if (state !== "CREATED") return;
+    let stop = false;
+    const get = () => void fetch("/api/status", { credentials: "same-origin", cache: "no-store" }).then(async (r) => !stop && setH(r.ok ? ((await r.json()) as { health: SystemHealth }) : null)).catch(() => undefined);
+    get();
+    const id = setInterval(get, 15_000);
+    return () => {
+      stop = true;
+      clearInterval(id);
+    };
+  }, [state]);
+  return state !== null && waitsForWorker(state, h);
+}
+
 export function LiveTask({ id, initial, canAct, agentName, view, shots, details, switchTo = [] }: { id: string; initial: Feed | null; canAct: boolean; agentName: string; view: TaskView; shots: React.ReactNode; details: React.ReactNode; /** D-628 */ switchTo?: readonly { id: string; label: string }[] }) {
   const t = useT();
   const { feed, online } = useFeed(id, initial);
@@ -143,6 +161,8 @@ export function LiveTask({ id, initial, canAct, agentName, view, shots, details,
     if (task && lastState.current !== task.state) router.refresh();
     lastState.current = task?.state;
   }, [task?.state, task, router]);
+  // D-944: a queued task says "waiting for a worker" when no worker is online (asked every 15 s while it is queued)
+  const waitWorker = useWaitsForWorker(task?.state ?? null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const h = setInterval(() => setNow(Date.now()), 1000);
@@ -199,6 +219,7 @@ export function LiveTask({ id, initial, canAct, agentName, view, shots, details,
               {s.key === "checking" ? t("ws.checking") : s.key === "running" ? (live.phase ? phaseLine(live.phase, t.lang) : t("ws.typing")) : t("ws.waiting")}
             </p>
             {selfNote && <p role="status" className="text-sm text-mute">{t("ws.self")}</p>}
+            {waitWorker && <p role="status" className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">{t("system.wait_worker")} · <a href="/status" className="underline underline-offset-2">{t("system.bar.open")}</a></p>}
             {s.key === "running" && live.notice && <p role="status" className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">{noticeLine(live.notice, task.agent, t.lang)}</p>}
             <TaskActions taskId={task.id} status={s.key} canAct={canAct} changesetId={task.changeset_id} headSha={task.head_sha} twoFactor={task.requires_second_factor} switchTo={switchTo} />
           </>
