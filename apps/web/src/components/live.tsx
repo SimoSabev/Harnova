@@ -5,7 +5,8 @@ import { createBrowserClient } from "@supabase/ssr";
 import { useT } from "../i18n/client";
 
 // F4 / spec §11: private Broadcast `org:<id>:board` (or `task:<id>`); reconnect → GET /api/board?since=;
-// Realtime unavailable > 30 s (or the dev login without Supabase) → polling every 15 s (3 s while a task runs, D-292). ONE aria-live="polite" region;
+// Realtime unavailable > 30 s → polling every 15 s (3 s while a task runs, D-292). Without Supabase (online, the
+// desktop) the web's own SSE stream /api/events (D-943), polling only when that fails. ONE aria-live="polite" region;
 // "assertive" only for FAILED / BLOCKED (WCAG 4.1.3).
 type Msg = { task_id?: string; state?: string; verdict?: string | null; result?: string | null };
 
@@ -47,9 +48,43 @@ export function Live({ topic, since, realtime, fast = false }: { topic: string; 
       if (!poll && !stopped) poll = setInterval(() => void check(), fast ? 3_000 : 15_000);
     };
     if (!realtime) {
-      startPolling();
+      // D-943: no Supabase Realtime (online with Better Auth, the desktop) → the web's own event stream; three failures
+      // in a row without a message → the old polling
+      if (typeof EventSource === "undefined") {
+        startPolling();
+        return () => {
+          stopped = true;
+          if (poll) clearInterval(poll);
+        };
+      }
+      const es = new EventSource("/api/events");
+      let fails = 0;
+      let soon: ReturnType<typeof setTimeout> | null = null;
+      es.addEventListener("tasks", (e: MessageEvent<string>) => {
+        fails = 0;
+        try {
+          const m = JSON.parse(e.data) as Msg & { id?: string };
+          if (m.id) announce({ task_id: m.id, ...(m.state ? { state: m.state } : {}) });
+        } catch {
+          // a message we cannot read still means "something changed"
+        }
+        if (soon) clearTimeout(soon);
+        soon = setTimeout(() => !stopped && router.refresh(), 250);
+      });
+      es.addEventListener("system", () => {
+        fails = 0;
+      });
+      es.onerror = () => {
+        fails += 1;
+        if (fails >= 3) {
+          es.close();
+          startPolling();
+        }
+      };
       return () => {
         stopped = true;
+        es.close();
+        if (soon) clearTimeout(soon);
         if (poll) clearInterval(poll);
       };
     }
