@@ -10,7 +10,7 @@ const item = {
 
 describe("памет (D-400)", () => {
   it("бюджетите на ядрото и на извадката са в токени", () => {
-    expect(MEMORY_BUDGET).toEqual({ user: 500, project: 800, recall: 1500 });
+    expect(MEMORY_BUDGET).toEqual({ user: 500, project: 800, recall: 1500, block: 2400 });
   });
   it("MemoryItem: валиден запис; непознато поле или празен текст се отказват", () => {
     expect(MemoryItem.parse(item).text).toBe("Тестовете се пускат с pnpm vitest");

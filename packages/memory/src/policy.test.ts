@@ -58,6 +58,8 @@ describe("начално състояние по източник и основ�
     expect(initialStatus("agent_sandbox", "user_said")).toBe("trial");
     expect(initialStatus("agent_sandbox", "observed")).toBe("trial");
     expect(initialStatus("harness", null)).toBe("trial");
+    // D-964: a copy shared from another reach proves itself again where it lands
+    expect(initialStatus("shared", null)).toBe("trial");
     expect(initialStatus("consolidation", null)).toBe("active");
   });
 });
