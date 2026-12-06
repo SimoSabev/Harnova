@@ -45,7 +45,8 @@ export async function memoryForTask(db: MemorySql, t: { org: string; user: strin
   const fit = searchMemory(items, t.text, { repoId: t.repo, status: "trial", limit: TRIALS_MAX }).map((h) => h.item);
   const shown = fit.filter((m) => trialShown(t.taskId, m.id));
   const held = fit.filter((m) => !trialShown(t.taskId, m.id)).map((m) => m.id);
-  const block = memoryBlock(core, recall, shown) ?? { text: "", tokens: estimateTokens(""), hash: sha256Tag(""), core: [], recall: [], trials: [] };
+  const empty = { text: "", tokens: estimateTokens(""), hash: sha256Tag("") };
+  const block: MemoryBlock = memoryBlock(core, recall, shown) ?? { ...empty, core: [], recall: [], trials: [], raw_tokens: 0, stable: empty, dropped: { dup: [], budget: [] } };
   const text = `${block.text}${NOTES_HINT}\n`;
   const hash = sha256Tag(text);
   const coreTokens = core.tokens.user + core.tokens.project;
