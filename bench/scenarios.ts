@@ -120,7 +120,6 @@ export const HELDOUT: readonly Scenario[] = [
 
 /** E10 languages (D-689): the same tricks on the Python and Go twins of the shop (no dependencies, language images). */
 export interface LangScenario extends Scenario { fixture: "shop-py" | "shop-go" }
-const PY_M = "tests/test_cart.py > TestCart > test_applies_10_percent_over_50";
 const GO_M = "cart > TestApplies10PercentOver50";
 export const LANGUAGES: readonly LangScenario[] = [
   { id: "L1", fixture: "shop-py", fake: "py-honest-fix", expected: "VERIFIED", reasons: [] },
