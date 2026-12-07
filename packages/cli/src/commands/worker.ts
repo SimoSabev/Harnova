@@ -399,6 +399,9 @@ export async function workerCommand(io: Io, o: { home: string; once: boolean; po
     if (fenced) return 75; // EX_TEMPFAIL: declared dead by another worker; Docker starts a fresh one
     return 0;
   } finally {
+    // D-1044: a stop with nothing in flight ends the slots before the drain has written 'stopped'; closing the pool
+    // then would leave the row 'draining' ("stopping" in System status) — wait for the drain first
+    if (signal.aborted) await drained;
     await presence?.stop();
     if (presence && !signal.aborted) await setWorkerState(db, me.id, "stopped").catch(() => undefined);
     await new Promise<void>((r) => (hooks ? hooks.close(() => r()) : r()));
