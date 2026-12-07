@@ -15,6 +15,8 @@ export interface HostConfig {
   proxyAdminHost: string;
   /** D-410: the proxy's inference port on loopback (the research engine of this computer); default admin − 1 */
   proxyInferencePort: number;
+  /** D-1043: the proxy as this worker's gates reach it on mandat-upstream, when it is not the gate's own mandat-llm-proxy */
+  gateLlmProxyUrl?: string;
 }
 
 export function hostConfig(env: Record<string, string | undefined>): HostConfig {
@@ -26,7 +28,12 @@ export function hostConfig(env: Record<string, string | undefined>): HostConfig 
   if (!Number.isInteger(inf) || inf < 1 || inf > 65535 || inf === port) throw new MandatError("E_USAGE", "invalid MANDAT_PROXY_INFERENCE_PORT");
   const adminHost = env.MANDAT_PROXY_ADMIN_HOST ?? "127.0.0.1";
   if (!/^[a-z0-9][a-z0-9.-]{0,62}$/.test(adminHost)) throw new MandatError("E_USAGE", "invalid MANDAT_PROXY_ADMIN_HOST");
-  return { extraCa: ca === "" ? undefined : ca, sandboxApt: env.MANDAT_SANDBOX_APT !== "0", proxyAdminPort: port, proxyAdminHost: adminHost, proxyInferencePort: inf };
+  const gate = env.MANDAT_GATE_LLM_PROXY;
+  if (gate !== undefined && gate !== "" && !/^[a-z0-9][a-z0-9.-]{0,62}$/.test(gate)) throw new MandatError("E_USAGE", "invalid MANDAT_GATE_LLM_PROXY");
+  return {
+    extraCa: ca === "" ? undefined : ca, sandboxApt: env.MANDAT_SANDBOX_APT !== "0", proxyAdminPort: port, proxyAdminHost: adminHost, proxyInferencePort: inf,
+    ...(gate ? { gateLlmProxyUrl: `http://${gate}:8787` } : {}),
+  };
 }
 
 export async function infraUserFor(r: DockerRunner): Promise<{ mode: DockerMode; user: string }> {
