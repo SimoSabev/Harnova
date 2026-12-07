@@ -7,7 +7,7 @@
 |---|---|---|
 | **Vercel** | уебът (Next.js в режим `online`): вход, профили, ключове, задачи, екраните | Vercel пуска само функции без свой диск и без Docker; уебът вече не пази нищо на диск (D-932) |
 | **Supabase** | Postgres: миграциите, RLS по org, Better Auth, лимитът на входа (D-933) | хостната база, до която стигат и Vercel, и VPS-ът |
-| **VPS с Docker** | `worker`, `llm-proxy`, `research` (`deploy/docker-compose.worker.yml`) | агентите вървят в Docker пясъчници; проксито е единственото с истински ключ |
+| **VPS с Docker** | worker-ът на хоста като systemd услуга (D-1040); `llm-proxy`, `research`, `migrate` в `deploy/docker-compose.worker.yml` | агентите вървят в Docker пясъчници; проксито е единственото с истински ключ |
 
 Нищо на VPS-а не слуша навън: worker-ът само се свързва (към базата, GitHub и доставчиците през проксито). Уебът и
 worker-ът се срещат само в базата: задачите, заявките за проекти (`private.project_adds`, D-932) и запечатаните ключове.
@@ -45,11 +45,13 @@ openssl rand -hex 32      # MANDAT_SEARXNG_SECRET
 | `MANDAT_DB_ADMIN_PASSWORD` | паролата на базата от Supabase |
 | `MANDAT_WEB_DB_PASSWORD`, `MANDAT_WORKER_DB_PASSWORD` | от т. 2 |
 | `MANDAT_WORKER_DB_URL` | `postgresql://mandat_worker.<project ref>:<MANDAT_WORKER_DB_PASSWORD>@<session хост>:5432/postgres?sslmode=require` |
-| `MANDAT_KEK`, `MANDAT_RUNNER_JWT_SECRET`, `MANDAT_SEARXNG_SECRET` | от т. 2 |
-| `MANDAT_ROOTLESS_DOCKER_SOCK` | `/run/user/<uid>/docker.sock` |
-| `MANDAT_LLM_PROXY_IMAGE` | тагът от `pnpm mandat images build` |
+| `MANDAT_KEK`, `MANDAT_SEARXNG_SECRET` | от т. 2 |
 
-Една команда (проверки, build, образите, име на сървъра, `up --wait`; D-950):
+(`MANDAT_LLM_PROXY_IMAGE` и `MANDAT_ROOTLESS_DOCKER_SOCK` вече не трябват: deploy.sh взима тага от `images build`, а
+worker-ът ползва Docker-а на потребителя направо.)
+
+Една команда (проверки, build, образите, име на сървъра, `up --wait` на проксито, research и migrate, после worker-ът
+като `systemctl --user` услуга `harnova-worker`; D-950, D-1040). Веднъж като root: `loginctl enable-linger mandat`.
 
 ```bash
 deploy/worker/deploy.sh

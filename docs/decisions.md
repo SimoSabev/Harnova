@@ -10246,3 +10246,76 @@ worker-и не го оставят: ~182 CU-ч/мес > 100 безплатни, 
 липсваха на пътя през VPS/Docker. Хванато при ръчна проба на 7.12: `curl -sI /login` на образа от `main` върна само
 nosniff, Referrer-Policy и X-Frame-Options. Vercel не е засегнат, там `MANDAT_ONLINE=1` е зададена за build.
 Тест: `apps/web/src/next-config.test.ts`.
+
+## D-1040 — hosted worker-ът работи на хоста като systemd услуга на потребителя, не в контейнер (7.12.2026)
+
+**Решение.** Worker-ът, който изпълнява задачите, вече не е услуга в `deploy/docker-compose.worker.yml` и
+`deploy/docker-compose.online.yml`. `deploy/worker/deploy.sh` го пуска от чекаута на сървъра като
+`systemctl --user` услуга `harnova-worker` (`deploy/worker/harnova-worker.service`) със rootless Docker-а на същия
+потребител. В compose остават llm-proxy, research и migrate (и при един сървър — Postgres, уебът, runner-api, Caddy).
+Проксито, research и Postgres публикуват портове само на `127.0.0.1` (за worker-а на хоста). Тайната на проксито е
+файл в `MANDAT_HOME` на worker-а (600), а проксито тича като собственика ѝ (`MANDAT_INFRA_USER`: `0:0` при rootless) —
+точно схемата на `mandat proxy start` на компютър (`buildProxyRunArgs`, `infraUser`).
+
+**Защо.** Пуснат локално на 7.12, контейнерният worker се регистрира и пращаше удари, но истинска задача не можеше да
+мине, по три независими причини: (1) `imageTags(repoRoot)` хешира изходни файлове, които ги няма в образа (ENOENT
+`/opt/packages/egress-gate/package.json` в `mandat doctor`); (2) bind mount-овете на гейта, `sandbox-exec` и research/ui
+сочат пътища в именуван том или в образа, а Docker демонът ги търси на ХОСТА → празни папки; (3) worker-ът е uid 1001,
+сокетът е root 660 → permission denied (при rootless само uid 0 в контейнера е собственикът на сокета). Пускането на
+хоста маха и трите наведнъж: образите, пътищата и сокетът са на хоста, както при `mandat local`, който вече върти
+истински задачи. Изолация губим малко: контейнер, който държи Docker сокета, и без това командва хоста.
+Алтернативата (тагове изпечени в `images.json`, `MANDAT_HOME` на идентичен път, чекаутът монтиран на идентичен път,
+uid 0) решава същото с три механизма вместо един и пак оставя кода на worker-а да зависи от пътища на хоста.
+Пробата е в `apps/worker/src/online/hosted-worker-real.docker.test.ts` (D-1044).
+
+## D-1041 — runner-api: портът на worker-а без задачи стои зад Caddy при един сървър (7.12.2026)
+
+**Решение.** В `deploy/docker-compose.online.yml` услугата `worker` става `runner-api`: `mandat worker` с
+`MANDAT_WORKER_ROLE=api` (D-700) — само `/api/webhooks/*` и `/api/runner/*` зад Caddy, само база (като mandat_worker) и
+ключът на runner протокола; без Docker сокет, KEK, прокси и том. Caddyfile сочи `runner-api:8790`.
+
+**Защо.** Caddy е в контейнер; да стигне порт на хоста под rootless Docker е несигурно (slirp4netns по подразбиране
+спира достъпа до loopback на хоста). Ролята `api` съществува точно за фронт без слотове, така че интернет-портът остава
+в контейнер, а worker-ът на хоста слуша само на `127.0.0.1` (`/healthz`, `/readyz` за deploy.sh и systemd).
+
+## D-1042 — средата на worker-а: само неговите имена, от `deploy/worker/worker-env.sh` (7.12.2026)
+
+**Решение.** `worker-env.sh ENV_FILE OUT` прави `~/.config/harnova/worker.env` (600): входът на mandat_worker
+(`MANDAT_WORKER_DB_URL`, или при един сървър URL към `127.0.0.1:$MANDAT_PG_PORT`), KEK, `MANDAT_HOME`, `DOCKER_HOST`,
+портовете и имената на сървъра. Никога паролата на собственика на базата, тайните на уеба, ключ на доставчик,
+`MANDAT_RUNNER_JWT_SECRET`. Стойностите се копират, не се печатат. systemd го чете с `EnvironmentFile=`.
+
+**Защо.** Env файлът на оператора държи и паролата на собственика (за migrate). Контейнерът я криеше с compose;
+на хоста най-малко привилегии значи отделен файл само с нужното. Тест: `scripts/worker-deploy.test.ts`.
+
+## D-1043 — `MANDAT_GATE_LLM_PROXY`: името, с което гейтовете търсят проксито (7.12.2026)
+
+**Решение.** Нова променлива на worker-а (`hostConfig().gateLlmProxyUrl`, `packages/verify/src/host.ts`): ако е зададена,
+гейтът на всяко пускане получава `MANDAT_LLM_PROXY_URL=http://<име>:8787`; compose слага същото име като псевдоним на
+проксито в `mandat-upstream`. По подразбиране нищо не се променя (`mandat-llm-proxy`).
+
+**Защо.** На компютъра на Симо вече тича проксито на десктоп приложението с име `mandat-llm-proxy` в същата мрежа; два
+контейнера под едно име → Docker DNS връща и двата и гейтът удря грешното (401). Локалната проба и e2e тестът ползват
+свое име и десктопът си работи. На сървър не е нужно.
+
+## D-1044 — e2e: истинска задача по хостнатия път, worker убит по средата (7.12.2026)
+
+**Решение.** `apps/worker/src/online/hosted-worker-real.docker.test.ts`: Postgres от `migrate.sh`, проксито от
+`deploy/docker-compose.worker.yml` (org режим, фалшив Anthropic upstream — единствената разлика с продукцията е
+overlay с адреса му), два процеса `mandat worker` със средата от `worker-env.sh`, истински пясъчник и гейт, фикстурата
+shop, фалшив агент `fake:proxy-fix` (нов: един истински модел-повик през гейта, 20 s изчакване, честната поправка).
+A взема задачата, агентът вика модела, A получава SIGKILL; B я поема след 45 s като опит 2 → VERIFIED, един
+`task_retry` с A, upstream-ът е видял само ключа на организацията.
+
+**Защо.** Досегашният e2e (`online-stack.docker.test.ts`) ползва фалшиво пускане без пясъчник, затова нито една от
+трите повреди на D-1040 не беше хваната.
+
+## D-1045 — локална проба на целия онлайн стек с истински worker: `deploy/online/try-local.sh` (7.12.2026)
+
+**Решение.** `try-local.sh init | up | worker [--host] | status | down` на macOS (Docker Desktop) и Linux: compose с
+`online.yml` + `online-try.yml` (без Caddy), worker-ът в терминала с чиста среда (`env -i`, само имената от
+`worker-env.sh`). Своя папка `~/.harnova-try`, свои портове (Postgres 54330, прокси 8798/8797, research 8781, worker
+8791) и свое име на проксито — десктоп приложението (`~/.mandat`, 8787/8788) работи успоредно. Под Docker Desktop
+проксито тича като uid:gid на потребителя (както `mandat proxy start`).
+
+**Защо.** Симо иска да пробва всичко като потребител, онлайн, от край до край, на своя Mac преди сървър.

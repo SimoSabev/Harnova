@@ -12,13 +12,18 @@
 |---|---|---|
 | `caddy` | единствените отворени портове (443, и 80 за сертификата); TLS от Let's Encrypt | edge |
 | `web` | Next.js в режим `online`: вход с Better Auth, лична org на всеки профил, ключовете запечатани с `MANDAT_KEK` | edge, db |
-| `worker` | изпълнява задачите: агентите в пясъчници през **rootless** Docker на хоста (SANDBOX_HARDENING) | edge, db, internal, research |
-| `llm-proxy` | единственият с истински ключ; агентът получава само `mdt_` токен | internal (без изход навън през edge) |
-| `research` | SearXNG за проучване | research |
-| `postgres` | базата; никога не е публикувана | db (вътрешна) |
+| `runner-api` | GitHub webhooks и runner протоколът зад Caddy (`mandat worker`, роля `api`: без задачи, без Docker сокет; D-1041) | edge, db |
+| `llm-proxy` | единственият с истински ключ; агентът получава само `mdt_` токен; admin портът само на `127.0.0.1` | mandat-upstream |
+| `research` | SearXNG за проучване; само на `127.0.0.1` | research |
+| `postgres` | базата; само на `127.0.0.1` (за worker-а на хоста), никога навън | db (вътрешна), pg-host |
 | `migrate` | еднократно: shim + миграциите, всяка веднъж | db |
 
-Уебът не пази нищо на диск: проект по адрес е заявка, която worker-ът клонира в своя `mandat-home` (D-932). Затова
+**Worker-ът, който изпълнява задачите, не е в compose** (D-1040): тича на самия хост като systemd услуга на
+потребителя `mandat` (`harnova-worker`), от чекаута, с rootless Docker-а на същия потребител — агентите в пясъчници
+(SANDBOX_HARDENING). Така образите, bind mount-овете на пусканията и Docker сокетът са на хоста. Пуска го
+`deploy/worker/deploy.sh --stack online` (стъпка 6).
+
+Уебът не пази нищо на диск: проект по адрес е заявка, която worker-ът клонира в своя `MANDAT_HOME` (D-932). Затова
 уебът може да е и на Vercel, с базата в Supabase и worker-а на VPS: `docs/hosting-vercel.md` (D-935).
 
 ## 1. Сървър (VPS)
@@ -154,8 +159,7 @@ install -m 600 /dev/null ~/harnova-online.env && nano ~/harnova-online.env
 | `MANDAT_WORKER_DB_PASSWORD` | от `openssl rand -hex 24` (само hex; worker-ът влиза като `mandat_worker`, D-931) |
 | `MANDAT_RUNNER_JWT_SECRET` | от `openssl rand -hex 32` |
 | `MANDAT_SEARXNG_SECRET` | от `openssl rand -hex 24` |
-| `MANDAT_ROOTLESS_DOCKER_SOCK` | `/run/user/<uid на mandat>/docker.sock` |
-| `MANDAT_LLM_PROXY_IMAGE` | тагът от `images build` |
+| `MANDAT_PG_PORT` | по избор: портът на Postgres на `127.0.0.1` (по подразбиране 5432) |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | по избор: ключ на оператора, ползва се **само** с `MANDAT_PROXY_OPERATOR_FALLBACK=1` (D-925) |
 | `MANDAT_PROXY_OPERATOR_FALLBACK` | по избор: `1` = профил без свой ключ плаща с ключа на оператора; иначе празно |
 | `MANDAT_PROXY_OPENAI_PRICES` | по избор: цени на моделите на OpenAI (JSON); без тях OpenAI модели не се пускат |
@@ -164,13 +168,20 @@ install -m 600 /dev/null ~/harnova-online.env && nano ~/harnova-online.env
 
 ## 6. Пускане (бутонът за деплой)
 
-Няма бутон в облака — деплоят е една команда на VPS-а, от папката `harnova`:
+Няма бутон в облака — деплоят е една команда на VPS-а, от папката `harnova`, като `mandat`:
 
 ```bash
-docker compose -p harnova-online --env-file ~/harnova-online.env -f deploy/docker-compose.online.yml up -d --build
+deploy/worker/deploy.sh --stack online --env ~/harnova-online.env
 ```
 
-Редът е сам: `postgres` → `migrate` (shim + миграциите) → `web` → `caddy`; `proxy-init` → `llm-proxy` → `worker`.
+Тя проверява (не root, rootless Docker, env файлът е 600 и пълен), строи кода и образите на пясъчника, прави
+`~/.mandat` и тайната на проксито в него, вдига compose (`postgres` → `migrate` → `web`, `runner-api` → `caddy`;
+`llm-proxy`, `research`), пише средата на worker-а (`~/.config/harnova/worker.env`, само неговите имена — D-1042) и
+пуска `systemctl --user` услугата `harnova-worker`. Веднъж като root, за да живее след изход от сесията:
+
+```bash
+loginctl enable-linger mandat
+```
 
 ## 7. Проверка
 
@@ -187,7 +198,12 @@ curl -s -o /dev/null -w '%{http_code}\n' https://harnova.example.org/login
 ```bash
 ss -ltn
 ```
-→ слушат само 22, 80 и 443.
+→ навън слушат само 22, 80 и 443 (Postgres, проксито, research и worker-ът — само на `127.0.0.1`).
+
+```bash
+systemctl --user status harnova-worker
+```
+→ `active (running)`; дневникът: `journalctl --user -u harnova-worker -f`.
 
 После в браузъра:
 1. `https://harnova.example.org/login?mode=signup` → профил (парола ≥ 12 знака).
@@ -202,8 +218,10 @@ ss -ltn
 Обновяване (миграциите минават сами, всяка веднъж):
 
 ```bash
-git pull && pnpm install --frozen-lockfile && pnpm build && docker compose -p harnova-online --env-file ~/harnova-online.env -f deploy/docker-compose.online.yml up -d --build
+git pull && deploy/worker/deploy.sh --stack online --env ~/harnova-online.env
 ```
+
+Worker-ът довършва (или връща) текущите задачи до 300 s (D-945) и тръгва с новия код.
 
 Архив на базата всяка нощ, възстановяване, втори worker, спиране без загубени задачи и външен монитор:
 `docs/hosting-operations.md` (D-945…D-951).
@@ -212,23 +230,24 @@ git pull && pnpm install --frozen-lockfile && pnpm build && docker compose -p ha
 docker compose -p harnova-online --env-file ~/harnova-online.env -f deploy/docker-compose.online.yml run --rm backup
 ```
 
-## Локална проба (без сървър)
+## Локална проба (без сървър, с истински worker)
 
-Само Postgres, миграциите и уеба, на `http://127.0.0.1:3100` (без TLS, без worker и прокси; без worker „Добави проект“
-отговаря, че хранилището още се копира). Тайните са за пробата,
-във файл в scratch папка, не в хранилището: `BETTER_AUTH_SECRET`, `MANDAT_KEK`, `MANDAT_PG_PASSWORD` и
-`MANDAT_WEB_DB_PASSWORD` и `MANDAT_WORKER_DB_PASSWORD` (без тях `migrate` спира — уебът и worker-ът влизат като
-`mandat_web` и `mandat_worker`, D-926, D-931):
+Целият стек на твоя компютър — macOS с Docker Desktop или Linux — с истински worker, който пуска задачите в
+пясъчници (D-1045). Своя папка (`~/.harnova-try`), свои портове и свое име на проксито: десктоп приложението работи
+успоредно. Подробно, стъпка по стъпка: `docs/reports/hosted-worker-real.md`.
 
 ```bash
-docker compose -p harnova-online-try --env-file <файл с тайните> -f deploy/docker-compose.online.yml -f deploy/docker-compose.online-try.yml up -d --build postgres migrate web
+deploy/online/try-local.sh init
 ```
-
-Спиране и изтриване на пробата:
-
 ```bash
-docker compose -p harnova-online-try -f deploy/docker-compose.online.yml -f deploy/docker-compose.online-try.yml down -v
+deploy/online/try-local.sh up
 ```
+```bash
+deploy/online/try-local.sh worker
+```
+
+Уебът е на `http://127.0.0.1:3100`; `try-local.sh status` казва дали уебът и worker-ът са готови; `try-local.sh down`
+спира (данните остават в томовете на Docker).
 
 ## Граници днес (подробно: docs/reports/web-online.md)
 
