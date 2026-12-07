@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WELCOME_GROUPS, initialModels, keyFieldOf } from "./connections-ui";
+import { WELCOME_GROUPS, initialModels, keyFieldOf, welcomeGroups } from "./connections-ui";
 
 // D-393 (found in the browser check): a local server offers what it has installed, never a catalog name it lacks.
 describe("initialModels (D-393)", () => {
@@ -25,5 +25,15 @@ describe("llama.cpp on the first-run page (D-804)", () => {
     expect(keyFieldOf("llamacpp")).toBe("optional");
     expect(keyFieldOf("custom")).toBe("optional");
     expect(keyFieldOf("deepseek")).toBe("required");
+  });
+});
+
+// D-910 (found in the browser check of the online web): the first-run page offers only what the server can use
+describe("the first-run page online (D-910)", () => {
+  it("online: the Anthropic and OpenAI keys only — no subscription sign-in, no model on this computer", () => {
+    expect(welcomeGroups(true)).toEqual([{ title: "conn.group.key", ids: ["anthropic", "openai"] }]);
+  });
+  it("on the desktop: every group as before", () => {
+    expect(welcomeGroups(false)).toEqual(WELCOME_GROUPS);
   });
 });

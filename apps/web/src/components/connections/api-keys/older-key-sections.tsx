@@ -8,6 +8,7 @@ import { StatusBadge, card } from "../../ui";
 import { listChannels } from "../../../lib/server/channels";
 import { db } from "../../../lib/server/db";
 import { controlKeys } from "../../../lib/server/keys";
+import { requestKeys } from "../../../lib/server/online/request-keys";
 import { pageCtx } from "../../../lib/server/page";
 
 // D-293: where the API keys of the real agents go — the proxy only. The agent gets a one-task token, never the key.
@@ -20,10 +21,10 @@ const HEALTH: Record<string, { label: Key; tone: "green" | "amber" | "red" | "gr
 const hhmm = (iso: string, locale: string) => new Date(iso).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Sofia" });
 
 /** D-475: what /keys showed before — subscriptions, the older single-key form, the research key, channels — kept in full. */
-export async function OlderKeySections() {
+export async function OlderKeySections({ online = false }: { online?: boolean } = {}) {
   const c = await pageCtx();
   const t = await getT();
-  const ctl = controlKeys(process.env);
+  const ctl = controlKeys(process.env) ?? requestKeys(); // D-910: online, the profile's own keys
   const s = (await ctl?.status()) ?? { proxy: "unavailable" as const, providers: [] };
   const accounts = (await ctl?.accounts()) ?? [];
   const channels = await listChannels(db(), c.uid, c.org);
@@ -35,8 +36,8 @@ export async function OlderKeySections() {
   );
   return (
     <>
-      {/* the subscriptions stay here until the Connections page gives them their own tab */}
-      <section aria-labelledby="acc-h" className="mt-10">
+      {/* the subscriptions stay here until the Connections page gives them their own tab; D-910: not online (no CLI sign-in on the server) */}
+      {!online && <section aria-labelledby="acc-h" className="mt-10">
         <h2 id="acc-h" className="mb-1 font-display text-sm font-medium tracking-wide text-mute">{t("keys.subscriptions")}</h2>
         <p className="mb-3 max-w-2xl text-sm text-mute">{t("keys.intro")}</p>
         {accounts.length > 0 && (
@@ -68,10 +69,10 @@ export async function OlderKeySections() {
             </>
           )}
         </div>
-      </section>
+      </section>}
       {/* D-387: an API key is the less common way; it waits folded under the subscription sign-in */}
       <details className="mt-10">
-      <summary className="cursor-pointer text-sm font-medium text-mute hover:text-ink">{t("apikeys.older")}</summary>
+      <summary className="cursor-pointer text-sm font-medium text-mute hover:text-ink">{t(online ? "apikeys.olderOnline" : "apikeys.older")}</summary>
       <h2 className="mt-4 mb-2 font-display text-sm font-medium tracking-wide text-mute">{t("keys.api")}</h2>
       <p className="max-w-2xl text-sm text-mute">
         {t("keys.apiHint")}

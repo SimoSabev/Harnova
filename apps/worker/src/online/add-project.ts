@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } fr
 import os from "node:os";
 import path from "node:path";
 import { cleanGit } from "@mandat/export";
+import { publicGitUrl } from "@mandat/contract";
 import type { AddProjectReply } from "@mandat/contract";
 import type { SqlClient } from "@mandat/ledger";
 import { snapshotFolder } from "./folder-snapshot.js";
@@ -66,6 +67,74 @@ export async function addLocalProject(o: { db: SqlClient; home: string; org: str
     if ((await git.run(["clone", "-q", "--bare", "--no-hardlinks", "--end-of-options", from, mirror], { cwd: tmp })).code !== 0) throw new Error("clone failed");
     for (const a of steps) if ((await git.run(a, { cwd: mirror })).code !== 0) throw new Error(`git ${a[0]} failed`);
 
+    const id = (await o.db.query<{ id: string }>("insert into public.repos (org_id, provider, full_name, remote_url, default_branch) values ($1::uuid, 'local', $2, $3, 'main') returning id::text as id", [o.org, `local/${name}`, `file://${mirror}`])).rows[0]?.id;
+    if (!id) throw new Error("no repo row");
+    await enqueueOutbox(o.db, { org_id: o.org, kind: "harness_scan", idempotency_key: `scan:${id}:add`, payload: { repo_id: id } });
+    return { ok: true, repo_id: id, full_name: `local/${name}`, created: true };
+  } catch {
+    if (mirror) rmSync(mirror, { recursive: true, force: true });
+    return { ok: false, error: "failed" };
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/**
+ * D-911: the online web has no folder of the person's: a project comes from its public git address (publicGitUrl —
+ * https, a known host, owner/repo). The server keeps its own bare mirror under MANDAT_HOME/projects/<org>/ (the
+ * trusted remote, as for a local folder), its main = the remote's default branch. Only the https protocol is allowed
+ * to git, without prompts or credentials; a clone takes at most 2 minutes. `source` is the test's stand-in for the host.
+ */
+/**
+ * D-918: a private GitHub repository — the profile's own token as one header, for github.com only, through git's
+ * environment config (GIT_CONFIG_COUNT/KEY/VALUE: not on the command line, not written to any config file). The form is
+ * the one actions/checkout uses ([НП] live with a real private repository). Empty for another host or no token.
+ */
+export function gitTokenEnv(cloneUrl: string, token: string | null | undefined): Record<string, string> {
+  if (!token || !cloneUrl.startsWith("https://github.com/")) return {};
+  return { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader", GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}` };
+}
+
+export async function addRemoteProject(o: { db: SqlClient; home: string; org: string; url: string; tmpRoot?: string; source?: (url: string) => string; token?: string | null }): Promise<AddProjectReply> {
+  const g = publicGitUrl(o.url);
+  if (!g || !/^[0-9a-f-]{36}$/.test(o.org)) return { ok: false, error: "bad_url" };
+  const home = real(o.home) ?? path.resolve(o.home);
+  const projects = path.join(home, "projects", o.org);
+  const tmp = mkdtempSync(path.join(o.tmpRoot ?? os.tmpdir(), "mandat-add-url-"));
+  let mirror: string | null = null;
+  try {
+    const git = cleanGit({ tmpHome: tmp });
+    // D-918: only the clone sees the token; every other git call runs without it
+    const cloneGit = cleanGit({ tmpHome: tmp, env: gitTokenEnv(g.url, o.token) });
+    const rows = (await o.db.query<{ id: string; full_name: string; remote_url: string }>("select id::text as id, full_name, remote_url from public.repos where org_id = $1::uuid and provider = 'local'", [o.org])).rows;
+    for (const r of rows) {
+      const m = r.remote_url.replace(/^file:\/\//, "");
+      if (!m.startsWith(projects + path.sep) || !existsSync(m)) continue;
+      const src = await git.run(["config", "--get", "mandat.source"], { cwd: m });
+      if (src.code === 0 && src.stdout.toString("utf8").trim().toLowerCase() === g.url.toLowerCase()) return { ok: true, repo_id: r.id, full_name: r.full_name, created: false };
+    }
+    const base = projectSlug(g.repo);
+    const taken = new Set(rows.map((r) => r.full_name));
+    let name = base;
+    for (let n = 2; taken.has(`local/${name}`) || existsSync(path.join(projects, `${name}.git`)); n++) name = `${base}-${n}`;
+    mkdirSync(projects, { recursive: true });
+    mirror = path.join(projects, `${name}.git`);
+    const from = o.source ? o.source(g.url) : g.url;
+    const clone = await Promise.race([
+      cloneGit.run(["-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", `protocol.file.allow=${o.source ? "always" : "never"}`, "clone", "-q", "--bare", "--no-hardlinks", "--single-branch", "--end-of-options", from, mirror], { cwd: tmp }),
+      new Promise<{ code: number }>((r) => setTimeout(() => r({ code: 124 }), 120_000).unref()),
+    ]);
+    if (clone.code !== 0) {
+      rmSync(mirror, { recursive: true, force: true });
+      mirror = null;
+      return { ok: false, error: "unreachable" };
+    }
+    const head = await git.run(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], { cwd: mirror });
+    if (head.code !== 0) throw new Error("no commit");
+    const sha = head.stdout.toString("utf8").trim();
+    for (const a of [["update-ref", "refs/heads/main", sha], ["symbolic-ref", "HEAD", "refs/heads/main"], ["config", "mandat.source", g.url], ["remote", "remove", "origin"]]) {
+      if ((await git.run(a, { cwd: mirror })).code !== 0 && a[0] !== "remote") throw new Error(`git ${a[0]} failed`);
+    }
     const id = (await o.db.query<{ id: string }>("insert into public.repos (org_id, provider, full_name, remote_url, default_branch) values ($1::uuid, 'local', $2, $3, 'main') returning id::text as id", [o.org, `local/${name}`, `file://${mirror}`])).rows[0]?.id;
     if (!id) throw new Error("no repo row");
     await enqueueOutbox(o.db, { org_id: o.org, kind: "harness_scan", idempotency_key: `scan:${id}:add`, payload: { repo_id: id } });

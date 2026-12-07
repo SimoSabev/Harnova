@@ -27,3 +27,15 @@ describe("Postgres key store (E7в, D-313)", () => {
     expect(await s.get("anthropic")).toBeNull();
   });
 });
+
+describe("orgKeyReader (D-914)", () => {
+  it("off unless MANDAT_ORG_KEYS=1; on, it reads only the asked org's anthropic and openai keys", async () => {
+    const { orgKeyReader } = await import("./keys.js");
+    const opened: string[] = [];
+    const store = (org: string) => (opened.push(org), { get: (p: string) => Promise.resolve(p === "anthropic" ? `a-${org}` : null), put: () => Promise.resolve(), delete: () => Promise.resolve(), providers: () => Promise.resolve([]) });
+    expect(orgKeyReader({}, store)).toBeUndefined();
+    const r = orgKeyReader({ MANDAT_ORG_KEYS: "1" }, store);
+    expect(await r?.("org-a")()).toEqual({ anthropic: "a-org-a", openai: null });
+    expect(opened).toEqual(["org-a"]);
+  });
+});

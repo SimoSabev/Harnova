@@ -3,11 +3,36 @@ import { randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { authMode, supabaseServer } from "./auth";
 import { db } from "./db";
-import { CSRF_COOKIE, checkOrigin } from "./guard";
+import { CSRF_COOKIE, checkOrigin, secureRequest, seeOther } from "./guard";
+import { onlineSide } from "./online/wiring";
+import { signInOnline, signOutOnline, signUpOnline, githubOnline } from "./online/routes";
 import { SESSION_COOKIE, SESSION_TTL_S, devLogin, sessionSecret, signSession } from "./session";
 
 // POST /api/auth/login (form) and /api/auth/logout. Origin check; the CSRF cookie (double submit) is set on login.
-const back = (req: Request, path: string) => Response.redirect(new URL(path, req.url), 303);
+// D-909: in the online web the same forms go to Better Auth (online/routes.ts) and sign-up and GitHub are added.
+const back = (_req: Request, path: string) => seeOther(path);
+
+async function setCsrf(req: Request): Promise<void> {
+  const secure = secureRequest(req);
+  (await cookies()).set(CSRF_COOKIE, randomBytes(32).toString("base64url"), { httpOnly: false, sameSite: "strict", secure, path: "/", maxAge: SESSION_TTL_S });
+}
+
+export async function signup(req: Request): Promise<Response> {
+  const side = onlineSide();
+  if (!checkOrigin(req)) return back(req, "/login?mode=signup&e=origin");
+  if (!side) return back(req, "/login?e=off");
+  const res = await signUpOnline(side.auth, req);
+  if (res.headers.get("location")?.includes("/login")) return res;
+  await setCsrf(req);
+  return res;
+}
+
+export async function github(req: Request): Promise<Response> {
+  const side = onlineSide();
+  if (!checkOrigin(req) || !side) return back(req, "/login?e=off");
+  await setCsrf(req);
+  return githubOnline(side.auth, req);
+}
 
 export async function login(req: Request): Promise<Response> {
   if (!checkOrigin(req)) return back(req, "/login?e=origin");
@@ -16,7 +41,14 @@ export async function login(req: Request): Promise<Response> {
   const password = String(form?.get("password") ?? "");
   const mode = authMode();
   const jar = await cookies();
-  const secure = new URL(req.url).protocol === "https:";
+  const secure = secureRequest(req);
+  if (mode === "online") {
+    const side = onlineSide();
+    if (!side) return back(req, "/login?e=off");
+    const res = await signInOnline(side.auth, req, { email, password });
+    if (!res.headers.get("location")?.includes("/login")) await setCsrf(req);
+    return res;
+  }
   if (mode === "dev") {
     const uid = await devLogin(db(), email, password);
     if (!uid) return back(req, "/login?e=bad");
@@ -32,6 +64,11 @@ export async function login(req: Request): Promise<Response> {
 export async function logout(req: Request): Promise<Response> {
   if (!checkOrigin(req) || authMode() === "local") return back(req, "/");
   const jar = await cookies();
+  const side = authMode() === "online" ? onlineSide() : null;
+  if (side) {
+    jar.delete(CSRF_COOKIE);
+    return signOutOnline(side.auth, req);
+  }
   if (authMode() === "supabase") await (await supabaseServer()).auth.signOut();
   jar.delete(SESSION_COOKIE);
   jar.delete(CSRF_COOKIE);

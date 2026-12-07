@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { HARNOVA_DEFAULT, NOVA_FIRST_MESSAGE_BG, NOVA_PROMPT_BG, VOICE_TOOLS, harnovaRules } from "@mandat/contract";
+import { HARNOVA_DEFAULT, NOVA_FIRST_MESSAGE_BG, NOVA_PROMPT_BG, VOICE_TOOLS, harnovaRules, withStress } from "@mandat/contract";
 import type { HarnovaSaying, VoiceTool } from "@mandat/contract";
 
 // D-556: Jarvis on ElevenLabs Agents. The ElevenLabs key lives only here (AGENTS.md rule 2): the proxy creates the
@@ -279,7 +279,7 @@ export async function voiceSay(o: { fetch: Fetch; key: string; state: VoiceAgent
   }
   for (;;) {
     const body = {
-      text, model_id: model, language_code: "bg", seed: 7,
+      text: withStress(text), model_id: model, language_code: "bg", seed: 7,
       voice_settings: { stability: 0.5, similarity_boost: 0.8, speed: 1 },
       ...(dict ? { pronunciation_dictionary_locators: [{ pronunciation_dictionary_id: dict.id, version_id: dict.version_id }] } : {}),
     };

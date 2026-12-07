@@ -132,6 +132,29 @@ export function harnovaRules(id: HarnovaSaying): HarnovaRule[] {
     ? { string_to_replace: w, type: "phoneme", phoneme: s.value, alphabet: "ipa", case_sensitive: false, word_boundaries: true }
     : { string_to_replace: w, type: "alias", alias: s.value, case_sensitive: false, word_boundaries: true }));
 }
+// D-907 (Simo 4.12.2026: "it stresses правила wrong, and somewhere else too"): the voice reads some Bulgarian words with
+// the Russian stress. The ready-made lines (voiceSay) get the Bulgarian stress as a combining acute (U+0301) after the
+// stressed vowel; the captions stay as they are. Each word was chosen by ear in the stage test (4.12.2026).
+export const NOVA_STRESS: ReadonlyArray<readonly [word: string, stressed: string]> = [
+  ["правила", "правила́"],
+  ["правилата", "правила́та"],
+  ["ясна", "я́сна"],
+  ["работа", "ра́бота"],
+  ["работата", "ра́ботата"],
+  ["пускам", "пу́скам"],
+  ["даваш", "да́ваш"],
+];
+const STRESS_RE = new RegExp(`(?<![\\p{L}\\p{M}])(${NOVA_STRESS.map(([w]) => w).join("|")})(?![\\p{L}\\p{M}])`, "giu");
+const STRESSED = new Map(NOVA_STRESS.map(([w, s]) => [w, s]));
+/** the text as the voice should read it: the Bulgarian stress marked on the words in NOVA_STRESS (whole words; a capital stays) */
+export function withStress(text: string): string {
+  return text.replace(STRESS_RE, (m) => {
+    const s = STRESSED.get(m.toLowerCase());
+    if (!s) return m;
+    return m[0] !== m[0]!.toLowerCase() ? s[0]!.toUpperCase() + s.slice(1) : s;
+  });
+}
+
 // D-584 (Simo 22.11.2026): like a real assistant — short, quick, cut off at once; strong prompts; only what a tool confirmed.
 export const NOVA_PROMPT_BG = [
   "Ти си Nova, асистентът на Harnova — платформа, в която AI агенти пишат код в пясъчник, а Harnova проверява работата им и дава присъда VERIFIED или FAILED.",

@@ -66,7 +66,7 @@ export async function planJob(d: JobDeps, j: JobRow): Promise<"planned" | "parke
   const split = jobSplit({ criteria: spec.criteria.length, size: axes.success ? axes.data.size : null, migration, soloFailed: solo !== undefined });
   if (!split.split) return startPlan(d, j, { plan: soloPlan(spec), rounds: 0, mode: "single", sites: null, ordered: 0, axes: null, split, prior });
   const now = d.now ?? (() => new Date());
-  const choice = d.modelFor({ id: j.id, ...routeOf(j, "planner"), budgetUsd: PLAN_BUDGET_USD, expiresAt: Math.floor(now().getTime() / 1000) + 3600 });
+  const choice = d.modelFor({ id: j.id, org: j.org_id, ...routeOf(j, "planner"), budgetUsd: PLAN_BUDGET_USD, expiresAt: Math.floor(now().getTime() / 1000) + 3600 });
   if (!choice.ok) {
     await park(d.db, j, `The planner could not start: ${choice.why}. Pick another agent or model and start again.`, { why: "no_model" });
     return "parked";

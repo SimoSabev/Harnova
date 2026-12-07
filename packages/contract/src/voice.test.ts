@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HARNOVA_DEFAULT, HARNOVA_SAYINGS, HARNOVA_TRY_LINE, HarnovaSaying, harnovaRules } from "./voice.js";
+import { HARNOVA_DEFAULT, HARNOVA_SAYINGS, HARNOVA_TRY_LINE, HarnovaSaying, NOVA_STRESS, harnovaRules, withStress } from "./voice.js";
 import { NOVA_FIRST_MESSAGE_BG, NOVA_PROMPT_BG, VOICE_TOOLS, VoiceProviderId, VoiceToolCall, voiceToolNames, NOVA_DEMO_CUE, NOVA_STAGE_FIRST_MESSAGE_BG, STAGE_CUE_MARK, novaDemoBrief, VoiceScreen, VOICE_PERSON_ONLY } from "./voice.js";
 
 // D-556 (Simo 20.11.2026): Jarvis — a voice that listens, speaks Bulgarian and acts through the same actions as the
@@ -213,5 +213,30 @@ describe("how Nova says Harnova — the variants to hear (D-821)", () => {
       { string_to_replace: "Харнова", type: "alias", alias: "Харнъва", case_sensitive: false, word_boundaries: true },
     ]);
     expect(harnovaRules("ipa_reduced")[0]).toEqual({ string_to_replace: "Harnova", type: "phoneme", phoneme: "ˈxarnovɐ", alphabet: "ipa", case_sensitive: false, word_boundaries: true });
+  });
+});
+
+// D-907 (Simo 4.12.2026: the stage voice stresses "правила" and other words wrong): the ready-made lines get the
+// Bulgarian stress as a combining acute (U+0301) after the stressed vowel — only in the text the voice reads.
+describe("Nova's stress (D-907)", () => {
+  const A = "́";
+  it("puts the Bulgarian stress on the words the voice reads the Russian way", () => {
+    expect(withStress("Проекти: всеки има описание и правила, по които работят агентите.")).toBe(`Проекти: всеки има описание и правила${A}, по които работят агентите.`);
+    expect(withStress("Първо пита, докато целта стане ясна.")).toBe(`Първо пита, докато целта стане я${A}сна.`);
+    expect(withStress("Сега са червени — работата още я няма.")).toBe(`Сега са червени — ра${A}ботата още я няма.`);
+    expect(withStress("Симо, одобри и пускам.")).toBe(`Симо, одобри и пу${A}скам.`);
+  });
+  it("keeps a capital letter and touches only whole words", () => {
+    expect(withStress("Работата е готова.")).toBe(`Ра${A}ботата е готова.`);
+    expect(withStress("по които работят агентите")).toBe("по които работят агентите");
+    expect(withStress("неясна цел")).toBe("неясна цел");
+  });
+  it("is the same when said twice, and leaves other text as it is", () => {
+    const once = withStress("описание и правила");
+    expect(withStress(once)).toBe(once);
+    expect(withStress("Това е Harnova.")).toBe("Това е Harnova.");
+  });
+  it("each stressed form is its word with one mark", () => {
+    for (const [w, s] of NOVA_STRESS) expect(s.replace(A, "")).toBe(w);
   });
 });

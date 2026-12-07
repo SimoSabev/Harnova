@@ -5,6 +5,7 @@ import { Shell } from "../../components/shell";
 import { card } from "../../components/ui";
 import { getT } from "../../i18n/server";
 import { pageName } from "../../lib/brand";
+import { authMode } from "../../lib/server/auth";
 import { agentsView, detectLocal } from "../../lib/server/connections";
 import { pageCtx } from "../../lib/server/page";
 
@@ -20,15 +21,17 @@ export default async function WelcomePage({ searchParams }: { searchParams: Prom
   const t = await getT();
   const sp = await searchParams;
   const [v, detect] = await Promise.all([agentsView(t.lang), detectLocal()]);
-  if (!v.local) redirect("/settings/api-keys");
+  // D-910: the online web has its own KeysClient (keys sealed in the profile's org), so the wizard works there too
+  const online = authMode() === "online";
+  if (!v.local && !online) redirect("/settings/api-keys");
   return (
     <Shell current="settings" waiting={c.waiting}>
       <div className="mx-auto max-w-3xl">
         <h1 className="font-display text-3xl font-semibold tracking-tight">{t(sp.add ? "welcome.addTitle" : "welcome.title")}</h1>
-        <p className="mt-2 text-sm text-mute">{t("welcome.intro")}</p>
+        <p className="mt-2 text-sm text-mute">{t(online ? "welcome.introOnline" : "welcome.intro")}</p>
         {c.role !== "owner" && <p className={`${card} mt-6 p-5 text-sm text-mute`}>{t("error.keys_not_an_owner")}</p>}
       </div>
-      {c.role === "owner" && <div className="mt-8"><ConnectWizard connections={v.connections} detect={detect} agents={v.agents} accountName={v.accountName} startAt={sp.step === "default" ? "default" : "pick"} /></div>}
+      {c.role === "owner" && <div className="mt-8"><ConnectWizard connections={v.connections} detect={detect} agents={v.agents} accountName={v.accountName} startAt={sp.step === "default" ? "default" : "pick"} online={online} /></div>}
     </Shell>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RateLimiter, checkOrigin, checkCsrf, readJsonBody, MAX_BODY } from "./guard";
+import { RateLimiter, checkOrigin, checkCsrf, readJsonBody, MAX_BODY, secureRequest, seeOther } from "./guard";
 
 const req = (h: Record<string, string>, body?: string) => new Request("http://localhost:3000/api/x", { method: "POST", headers: h, ...(body !== undefined ? { body } : {}) });
 
@@ -31,5 +31,24 @@ describe("guard (спец. т. 12)", () => {
     expect(rl.take("v")).toBe(true);
     t = 60_001;
     expect(rl.take("u")).toBe(true);
+  });
+});
+
+describe("redirects behind a proxy (D-912)", () => {
+  it("a 303 names only the path, so the browser stays on the address it used (not the server's 0.0.0.0:3000)", () => {
+    const r = seeOther("/login?e=bad");
+    expect(r.status).toBe(303);
+    expect(r.headers.get("location")).toBe("/login?e=bad");
+  });
+  it("carries the cookies of the answer it follows", () => {
+    const from = new Response(null, { headers: [["set-cookie", "a=1; Path=/"], ["set-cookie", "b=2; Path=/"]] });
+    expect(seeOther("/", from).headers.getSetCookie()).toEqual(["a=1; Path=/", "b=2; Path=/"]);
+  });
+  it("cookies are Secure when the public address is https, even if the request reaches the server as http", () => {
+    const inside = new Request("http://0.0.0.0:3000/api/auth/login", { method: "POST" });
+    expect(secureRequest(inside, "https://harnova.example.org")).toBe(true);
+    expect(secureRequest(inside, "http://127.0.0.1:3100")).toBe(false);
+    expect(secureRequest(new Request("https://x.example/a"), undefined)).toBe(true);
+    expect(secureRequest(inside, undefined)).toBe(false);
   });
 });

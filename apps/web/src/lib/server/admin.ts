@@ -5,6 +5,7 @@ import { authMode, currentUser, supabaseServer } from "./auth";
 import { db } from "./db";
 import { controlKeys } from "./keys";
 import { localPresence } from "./local-auth";
+import { requestKeys } from "./online/request-keys";
 import { devSecondFactor } from "./session";
 
 // Demo prompt §8 "Common to E3": the ONLY web module that reads SUPABASE_SERVICE_ROLE_KEY; imported only by
@@ -25,7 +26,8 @@ const createLimiter = new RateLimiter(10, 60_000);
 export function routeDeps(): ApiDeps {
   const d = db();
   const b = broadcaster();
-  const keys = controlKeys(process.env);
+  // D-910: the online web has no `mandat local`; the profile's own sealed keys take its place
+  const keys = controlKeys(process.env) ?? requestKeys();
   const supabaseFactor: ApiDeps["secondFactor"] = async ({ code, factorId }) => {
     if (!factorId) return null;
     const sb = await supabaseServer();
@@ -37,7 +39,7 @@ export function routeDeps(): ApiDeps {
   return {
     db: d,
     user: () => currentUser(),
-    secondFactor: { local: localPresence, dev: devSecondFactor(d), supabase: supabaseFactor, none: supabaseFactor }[authMode()],
+    secondFactor: { local: localPresence, online: devSecondFactor(d), dev: devSecondFactor(d), supabase: supabaseFactor, none: supabaseFactor }[authMode()],
     ...(b ? { broadcast: b } : {}),
     ...(keys ? { keys } : {}),
     createLimiter,

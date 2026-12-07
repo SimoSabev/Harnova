@@ -584,7 +584,7 @@ export async function processConversation(d: ChatDeps, c: ConvRow): Promise<Conv
   try {
     if (now() >= c.expires) return (await finish(d.db, c.id, "expired", 0, null), "expired");
     if (c.usd >= c.budget) return (await finish(d.db, c.id, "budget", 0, null), "budget");
-    const choice = d.modelFor({ id: c.id, agent: c.agent, model: c.model, budgetUsd: c.budget, expiresAt: Math.floor(c.expires / 1000) });
+    const choice = d.modelFor({ id: c.id, org: c.org, agent: c.agent, model: c.model, budgetUsd: c.budget, expiresAt: Math.floor(c.expires / 1000) });
     if (!choice.ok) return (await finish(d.db, c.id, "failed", 0, choice.why.slice(0, 300)), "failed");
     const turns = await loadTurns(d.db, c.id);
     await rememberFrom(d.db, c, turns);

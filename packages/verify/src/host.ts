@@ -11,6 +11,8 @@ export interface HostConfig {
   /** D-151: build the sandbox image without apt (curl/dig) where Debian mirrors are unreachable. */
   sandboxApt: boolean;
   proxyAdminPort: number;
+  /** D-914: where the proxy's admin port is; this computer by default, the proxy container's name on the online server */
+  proxyAdminHost: string;
   /** D-410: the proxy's inference port on loopback (the research engine of this computer); default admin − 1 */
   proxyInferencePort: number;
 }
@@ -22,7 +24,9 @@ export function hostConfig(env: Record<string, string | undefined>): HostConfig 
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new MandatError("E_USAGE", "invalid MANDAT_PROXY_ADMIN_PORT");
   const inf = Number(env.MANDAT_PROXY_INFERENCE_PORT ?? String(port - 1));
   if (!Number.isInteger(inf) || inf < 1 || inf > 65535 || inf === port) throw new MandatError("E_USAGE", "invalid MANDAT_PROXY_INFERENCE_PORT");
-  return { extraCa: ca === "" ? undefined : ca, sandboxApt: env.MANDAT_SANDBOX_APT !== "0", proxyAdminPort: port, proxyInferencePort: inf };
+  const adminHost = env.MANDAT_PROXY_ADMIN_HOST ?? "127.0.0.1";
+  if (!/^[a-z0-9][a-z0-9.-]{0,62}$/.test(adminHost)) throw new MandatError("E_USAGE", "invalid MANDAT_PROXY_ADMIN_HOST");
+  return { extraCa: ca === "" ? undefined : ca, sandboxApt: env.MANDAT_SANDBOX_APT !== "0", proxyAdminPort: port, proxyAdminHost: adminHost, proxyInferencePort: inf };
 }
 
 export async function infraUserFor(r: DockerRunner): Promise<{ mode: DockerMode; user: string }> {

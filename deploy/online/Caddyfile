@@ -1,0 +1,34 @@
+# D-912: the online web. Caddy is the only open port (443; 80 only for the certificate's challenge and the redirect).
+# The worker's hosted port gets the GitHub webhooks and the runner protocol (D-700); everything else is the web.
+# The LLM proxy is never routed (it holds the real key; AGENTS.md rule 2).
+# D-917: the client's address for the sign-in limit. By default no proxy is trusted, so Caddy drops a client's own
+# X-Forwarded-For and sends the address it saw (one value, which the web believes). MANDAT_TRUSTED_PROXIES (a CDN in
+# front, space-separated ranges) makes Caddy keep those hops; the web gets the same list and reads from the right.
+# https://caddyserver.com/docs/caddyfile/options#trusted-proxies, #client-ip-headers (5.12.2026)
+{
+	servers {
+		trusted_proxies static {$MANDAT_TRUSTED_PROXIES:127.0.0.1/32}
+		trusted_proxies_strict
+		client_ip_headers X-Forwarded-For
+	}
+}
+
+{$MANDAT_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 5MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	handle /api/webhooks/* {
+		reverse_proxy worker:8790
+	}
+	handle /api/runner/* {
+		reverse_proxy worker:8790
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

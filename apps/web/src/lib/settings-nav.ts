@@ -6,7 +6,7 @@ import type { Key } from "../i18n/t";
 // overview and each page read this map, so a page cannot drop out of the menu. The visibility rules are the old page's:
 // the profile only on this computer with a sync server (D-498, D-625), roles only where people share an organisation,
 // local access only in the desktop app (the column hides it in a browser).
-export type SettingsId = "subscriptions" | "api-keys" | "models" | "tools" | "local" | "look" | "voice" | "account" | "roles" | "system";
+export type SettingsId = "subscriptions" | "api-keys" | "models" | "tools" | "local" | "look" | "voice" | "account" | "security" | "roles" | "system";
 export type SettingsGroupId = "ai" | "agents" | "you" | "more";
 export interface SettingsItem { id: SettingsId; href: string; title: Key; hint: Key; /** only in the desktop app */ desktop?: true }
 export interface SettingsGroup { id: SettingsGroupId; title: Key; items: SettingsItem[] }
@@ -20,12 +20,18 @@ const ITEM: Record<SettingsId, SettingsItem> = {
   look: { id: "look", href: "/settings/look", title: "settings.nav.look", hint: "settings.nav.lookHint" },
   voice: { id: "voice", href: "/settings/voice", title: "settings.nav.voice", hint: "settings.nav.voiceHint" },
   account: { id: "account", href: "/settings/account", title: "settings.account", hint: "settings.accountHint" },
+  security: { id: "security", href: "/settings/security", title: "security.title", hint: "security.hint" },
   roles: { id: "roles", href: "/settings/roles", title: "settings.roles", hint: "settings.rolesHint" },
   system: { id: "system", href: "/system", title: "system.title", hint: "settings.nav.systemHint" },
 };
 
-export function settingsGroups(o: { authLocal: boolean; account: "hidden" | "off" | "signed_in" }): SettingsGroup[] {
-  const more: SettingsId[] = [...(o.authLocal && o.account !== "hidden" ? ["account" as const] : []), ...(o.authLocal ? [] : ["roles" as const]), "system"];
+// D-910: the online web (`online`) has no computer of the person's behind it — no CLI subscription sign-in, no local
+// access, no system jobs of `mandat local`; keys, models, tools, look, voice and roles stay.
+const NEEDS_COMPUTER: ReadonlySet<SettingsId> = new Set(["subscriptions", "local", "system"]);
+
+export function settingsGroups(o: { authLocal: boolean; account: "hidden" | "off" | "signed_in"; online?: boolean }): SettingsGroup[] {
+  // D-913: online the person sets their own code app (TOTP) for approvals; on the desktop and the demo it is not theirs to set
+  const more: SettingsId[] = [...(o.authLocal && o.account !== "hidden" ? ["account" as const] : []), ...(o.online ? ["security" as const] : []), ...(o.authLocal ? [] : ["roles" as const]), "system"];
   const groups: [SettingsGroupId, SettingsId[]][] = [["ai", ["subscriptions", "api-keys", "models"]], ["agents", ["tools", "local"]], ["you", ["look", "voice"]], ["more", more]];
-  return groups.map(([id, items]) => ({ id, title: `settings.group.${id}` as Key, items: items.map((i) => ITEM[i]) }));
+  return groups.map(([id, items]) => ({ id, title: `settings.group.${id}` as Key, items: items.filter((i) => !(o.online && NEEDS_COMPUTER.has(i))).map((i) => ITEM[i]) }));
 }
