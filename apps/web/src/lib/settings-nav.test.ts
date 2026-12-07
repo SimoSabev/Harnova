@@ -22,7 +22,7 @@ describe("settingsGroups", () => {
 
   it("D-921: the online web shows only what works without the person's computer — no CLI subscriptions, no local access, no system jobs", () => {
     expect(ids(settingsGroups({ authLocal: false, account: "hidden", online: true }))).toEqual([
-      ["ai", ["api-keys", "models"]],
+      ["ai", ["machines", "api-keys", "models"]], // D-1027: subscriptions and local models online come through a connected computer
       ["agents", ["tools"]],
       ["you", ["look", "voice"]],
       ["more", ["security", "roles"]],

@@ -6,12 +6,13 @@ import type { Key } from "../i18n/t";
 // overview and each page read this map, so a page cannot drop out of the menu. The visibility rules are the old page's:
 // the profile only on this computer with a sync server (D-498, D-625), roles only where people share an organisation,
 // local access only in the desktop app (the column hides it in a browser).
-export type SettingsId = "subscriptions" | "api-keys" | "models" | "tools" | "local" | "look" | "voice" | "account" | "security" | "roles" | "system";
+export type SettingsId = "machines" | "subscriptions" | "api-keys" | "models" | "tools" | "local" | "look" | "voice" | "account" | "security" | "roles" | "system";
 export type SettingsGroupId = "ai" | "agents" | "you" | "more";
 export interface SettingsItem { id: SettingsId; href: string; title: Key; hint: Key; /** only in the desktop app */ desktop?: true }
 export interface SettingsGroup { id: SettingsGroupId; title: Key; items: SettingsItem[] }
 
 const ITEM: Record<SettingsId, SettingsItem> = {
+  machines: { id: "machines", href: "/settings/machines", title: "hub.machines.title", hint: "hub.machines.hint" },
   subscriptions: { id: "subscriptions", href: "/settings/subscriptions", title: "hub.subscriptions.title", hint: "hub.subscriptions.hint" },
   "api-keys": { id: "api-keys", href: "/settings/api-keys", title: "hub.api-keys.title", hint: "hub.api-keys.hint" },
   models: { id: "models", href: "/settings/models", title: "settings.nav.models", hint: "settings.nav.modelsHint" },
@@ -28,10 +29,13 @@ const ITEM: Record<SettingsId, SettingsItem> = {
 // D-921: the online web (`online`) has no computer of the person's behind it — no CLI subscription sign-in, no local
 // access, no system jobs of `mandat local`; keys, models, tools, look, voice and roles stay.
 const NEEDS_COMPUTER: ReadonlySet<SettingsId> = new Set(["subscriptions", "local", "system"]);
+// D-1027: online, the person's own computer joins the team as a connected computer and brings its subscriptions and
+// local models along (the server never holds the sign-in); on the desktop the computer is already the person's own.
+const ONLINE_ONLY: ReadonlySet<SettingsId> = new Set(["machines"]);
 
 export function settingsGroups(o: { authLocal: boolean; account: "hidden" | "off" | "signed_in"; online?: boolean }): SettingsGroup[] {
   // D-924: online the person sets their own code app (TOTP) for approvals; on the desktop and the demo it is not theirs to set
   const more: SettingsId[] = [...(o.authLocal && o.account !== "hidden" ? ["account" as const] : []), ...(o.online ? ["security" as const] : []), ...(o.authLocal ? [] : ["roles" as const]), "system"];
-  const groups: [SettingsGroupId, SettingsId[]][] = [["ai", ["subscriptions", "api-keys", "models"]], ["agents", ["tools", "local"]], ["you", ["look", "voice"]], ["more", more]];
-  return groups.map(([id, items]) => ({ id, title: `settings.group.${id}` as Key, items: items.filter((i) => !(o.online && NEEDS_COMPUTER.has(i))).map((i) => ITEM[i]) }));
+  const groups: [SettingsGroupId, SettingsId[]][] = [["ai", ["machines", "subscriptions", "api-keys", "models"]], ["agents", ["tools", "local"]], ["you", ["look", "voice"]], ["more", more]];
+  return groups.map(([id, items]) => ({ id, title: `settings.group.${id}` as Key, items: items.filter((i) => (o.online ? !NEEDS_COMPUTER.has(i) : !ONLINE_ONLY.has(i))).map((i) => ITEM[i]) }));
 }

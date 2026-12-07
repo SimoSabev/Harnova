@@ -47,6 +47,7 @@ import { UUID } from "./sql";
 import type { ColumnNo } from "../board";
 import { TwinRuleBody, decideTwinRule } from "./twin";
 import { resetHomeLayout, saveHomeLayout } from "./home";
+import { createRunnerToken, listRunners, revokeRunner } from "./runners";
 
 // Demo prompt §8.1: the internal API as plain functions (Request → Response); app/api/**/route.ts only wires deps.
 export interface ApiDeps {
@@ -1063,5 +1064,24 @@ export async function postMemoryConsolidate(req: Request, d: ApiDeps): Promise<R
   const p = await post(req, d);
   if (p instanceof Response) return p;
   const r = await consolidateMemoryWeb(d.db, { uid: p.uid, org: p.org, role: p.role });
+  return json(r.status, r.body);
+}
+
+// D-1027: Settings → Connected computers — the team's computers, a one-time token, revoke (owner checks are the database's)
+export async function getRunners(req: Request, d: ApiDeps): Promise<Response> {
+  const c = await ctx(req, d);
+  if (c instanceof Response) return c;
+  return json(200, { runners: await listRunners(d.db, { uid: c.uid, org: c.org }) });
+}
+export async function postRunnerToken(req: Request, d: ApiDeps): Promise<Response> {
+  const p = await post(req, d);
+  if (p instanceof Response) return p;
+  const r = await createRunnerToken(d.db, { uid: p.uid, org: p.org, body: p.body });
+  return json(r.status, r.body);
+}
+export async function postRunnerRevoke(req: Request, d: ApiDeps, id: string): Promise<Response> {
+  const p = await post(req, d);
+  if (p instanceof Response) return p;
+  const r = await revokeRunner(d.db, { uid: p.uid, org: p.org, id });
   return json(r.status, r.body);
 }
