@@ -111,7 +111,7 @@ describe("connected machine: a run through the computer (D-1024)", () => {
     let seen: { contract: unknown; hidden: string | undefined; memory: string | undefined; head: string } | null = null;
     const fakeRun = async (i: RunTaskInput): Promise<RunTaskOutput> => {
       const c = JSON.parse(readFileSync(i.contractPath, "utf8")) as { base_commit: string };
-      seen = { contract: c, hidden: i.hidden?.files[0]?.data.toString(), memory: i.memoryBlock, head: git(i.mirrorPath ?? "", "rev-parse", c.base_commit) };
+      seen = { contract: c, hidden: i.hidden?.files[0]?.data.toString(), memory: i.memoryBlock ?? undefined, head: git(i.mirrorPath ?? "", "rev-parse", c.base_commit) };
       i.hooks?.onStream?.({ kind: "text", ts: new Date().toISOString(), seq: 1, session: "r1", parent: null, text: "working", tool: null, usage: null, result: null });
       const runDir = path.join(i.home, "runs", "r1");
       mkdirSync(path.join(runDir, "export"), { recursive: true });
