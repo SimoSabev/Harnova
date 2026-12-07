@@ -355,8 +355,9 @@ export async function workerCommand(io: Io, o: { home: string; once: boolean; po
       pollMs: o.pollMs ?? 2000,
       signal,
       log: (l) => io.stderr(`${l}\n`),
-      // E8g (D-353): steering a live Claude Code waits for spike S2 (live); MANDAT_STEER=1 turns it on
-      tick: () => runDaemonOnce({ db, home: o.home, gh, ghRepo: repo, localGh, ...(presence ? { claimAs: { worker: me.id, storage: me.storage } } : {}), ...(broadcast ? { broadcast } : {}), log: (l) => io.stderr(l + "\n"), ...(env.MANDAT_STEER === "1" ? { steer: true } : {}), mcpSecrets, ...(orgKeys ? { orgKeys } : {}) }),
+      // E8g (D-353): steering a live Claude Code waits for spike S2 (live); MANDAT_STEER=1 turns it on.
+      // D-1022/D-1024: online (org keys) with the registry, subscription and local-model tasks run on the team's computers
+      tick: () => runDaemonOnce({ db, home: o.home, gh, ghRepo: repo, localGh, ...(presence ? { claimAs: { worker: me.id, storage: me.storage } } : {}), ...(presence && orgKeys && env.MANDAT_RUNNER_TASKS !== "0" ? { remoteRuns: { worker: me.id } } : {}), ...(broadcast ? { broadcast } : {}), log: (l) => io.stderr(l + "\n"), ...(env.MANDAT_STEER === "1" ? { steer: true } : {}), mcpSecrets, ...(orgKeys ? { orgKeys } : {}) }),
       drain: async () => {
         // E7г (D-314): the baseline at connect runs in the sandbox; MANDAT_BASELINE=0 turns it off
         const baselineRunner = env.MANDAT_BASELINE === "0" ? undefined : (dir: string, policy: Parameters<typeof runBaseline>[1]) => runBaseline(dir, policy, { mandatHome: o.home, repoRoot, env });

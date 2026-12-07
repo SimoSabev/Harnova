@@ -16,13 +16,14 @@ import { initCommand } from "./commands/init.js";
 import { ladderSim } from "./commands/ladder.js";
 import { anchorCommand } from "./commands/anchor.js";
 import { demoExportRepo, demoExternalPr, demoSeed, demoSpill } from "./commands/demo.js";
-import { workerCommand } from "./commands/worker.js";
+import { WORKER_VERSION, workerCommand } from "./commands/worker.js";
 import { researchAsk, researchDemo, researchEngine } from "./commands/research.js";
 import { tuiCommand } from "./commands/tui.js";
 import { compareCommand } from "./commands/compare.js";
 import { LOCAL_DB, localCommand } from "./commands/local.js";
 import { backupCommand, realBackupDeps, restoreCommand } from "./commands/backup.js";
 import { accountsCommand, loginCliOf, loginCommand, logoutCommand } from "./commands/accounts.js";
+import { runnerConnect, runnerDisconnect, runnerStart, runnerStatus } from "./commands/runner.js";
 import { realDeps } from "./deps.js";
 import type { CliDeps } from "./deps.js";
 import { MandatError, exitCodeOf } from "@mandat/contract";
@@ -372,6 +373,39 @@ export async function runCli(argv: string[], io: Io, depsIn?: CliDeps): Promise<
     .option("--agent <agent>", "claude | codex (D-426)", "claude")
     .action(async (o: { name: string; agent: string }) => {
       code = await logoutCommand(io, deps(), { name: o.name, cli: loginCliOf(o.agent) });
+    });
+  // D-1026: this computer as a connected machine of an online team (subscriptions and local models run here)
+  const runner = program.command("runner").description("this computer as a connected machine of an online Harnova team (D-1026)");
+  runner
+    .command("connect")
+    .description("register with a one-time token from Settings → Свързани компютри, then take the team's tasks for this computer")
+    .requiredOption("--url <url>", "the online Harnova address (https://…)")
+    .requiredOption("--token <token>", "the one-time mrr_… token")
+    .option("--name <name>", "this computer's name in the team (default: the host name)")
+    .option("--api-keys", "also take tasks paid with this computer's own API keys")
+    .option("--no-run", "only register; start later with `mandat runner start`")
+    .action(async (o: { url: string; token: string; name?: string; apiKeys?: boolean; run: boolean }) => {
+      code = await runnerConnect(io, { home: home(), url: o.url, token: o.token, ...(o.name ? { name: o.name } : {}), run: o.run, apiKeys: o.apiKeys === true, docker: deps().docker, version: WORKER_VERSION });
+    });
+  runner
+    .command("start")
+    .description("take the team's tasks for this computer (already connected)")
+    .option("--api-keys", "also take tasks paid with this computer's own API keys")
+    .action(async (o: { apiKeys?: boolean }) => {
+      code = await runnerStart(io, { home: home(), apiKeys: o.apiKeys === true, docker: deps().docker, version: WORKER_VERSION });
+    });
+  runner
+    .command("status")
+    .description("connected or not, and whether the server answers")
+    .option("--json", "machine output")
+    .action(async (o: { json?: boolean }) => {
+      code = await runnerStatus(io, { home: home(), json: json(o) });
+    });
+  runner
+    .command("disconnect")
+    .description("forget this computer's secret here (revoke it in the web to end its access)")
+    .action(async () => {
+      code = await runnerDisconnect(io, { home: home() });
     });
   program
     .command("local")
