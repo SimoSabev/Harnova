@@ -1,0 +1,26 @@
+# D-1040: the Harnova worker as the user's systemd service (rootless Docker is the same user's). deploy.sh fills in
+# @REPO@, @NODE@ and @PATH@ and installs it to ~/.config/systemd/user/; `loginctl enable-linger` keeps it after logout.
+[Unit]
+Description=Harnova worker (tasks in Docker sandboxes)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@REPO@
+# made by deploy/worker/worker-env.sh: the worker's own names only, mode 600
+EnvironmentFile=%h/.config/harnova/worker.env
+Environment=PATH=@PATH@
+ExecStart=@NODE@ @REPO@/packages/cli/dist/main.js worker
+# D-945: SIGTERM drains (MANDAT_DRAIN_SECONDS, 300 by default); systemd waits longer than that before SIGKILL.
+# A fenced worker exits 75 (another worker declared it dead) and comes back as a fresh one.
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=330
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

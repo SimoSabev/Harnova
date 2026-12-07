@@ -4,17 +4,13 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 // D-946, D-945: the online compose files keep running. Every long-lived service restarts by itself and has a
-// healthcheck; one-shot services never restart; the worker gets a stop grace longer than its drain, so `docker stop`
-// lets it finish or hand back its tasks; it names its host and its storage (D-941).
+// healthcheck; one-shot services never restart. The worker runs on the host (D-1040): its systemd unit stops it with
+// SIGTERM and waits longer than its drain, so a stop lets it finish or hand back its tasks; it comes back by itself.
 const root = path.resolve(import.meta.dirname, "..");
 const { parse } = createRequire(path.join(root, "packages/contract/package.json"))("yaml") as { parse: (s: string) => unknown };
 interface Svc { profiles?: string[]; entrypoint?: string[]; restart?: string; healthcheck?: { test?: string[] }; stop_grace_period?: string; environment?: Record<string, string>; depends_on?: Record<string, { condition: string }> }
 const load = (f: string) => parse(readFileSync(path.join(root, "deploy", f), "utf8")) as { services: Record<string, Svc> };
-const ONE_SHOT = new Set(["migrate", "proxy-init", "backup"]);
-const seconds = (v: string | undefined): number => {
-  const m = /^(\d+)(s|m)$/.exec(v ?? "");
-  return m ? Number(m[1]) * (m[2] === "m" ? 60 : 1) : 0;
-};
+const ONE_SHOT = new Set(["migrate", "backup"]);
 
 for (const file of ["docker-compose.online.yml", "docker-compose.worker.yml"]) {
   describe(`deploy/${file} keeps running (D-945, D-946)`, () => {
@@ -28,19 +24,22 @@ for (const file of ["docker-compose.online.yml", "docker-compose.worker.yml"]) {
         }
       }
     });
-    it("the worker drains on stop: a grace longer than MANDAT_DRAIN_SECONDS, its host and storage named", () => {
-      const w = c.services.worker;
-      const drain = Number(/:-(\d+)\}$/.exec(w?.environment?.MANDAT_DRAIN_SECONDS ?? "")?.[1] ?? NaN);
-      expect(drain).toBeGreaterThan(0);
-      expect(seconds(w?.stop_grace_period)).toBeGreaterThanOrEqual(drain + 20);
-      expect(w?.environment?.MANDAT_STORAGE_ID).toMatch(/^\$\{MANDAT_STORAGE_ID/);
-      expect(w?.environment?.MANDAT_WORKER_HOST).toMatch(/^\$\{MANDAT_WORKER_HOST/);
-      expect(w?.depends_on?.["llm-proxy"]?.condition).toBe("service_healthy");
-      // a storage that never changes with the container (a second worker server must name its own)
-      expect(w?.environment?.MANDAT_STORAGE_ID).toMatch(file.includes("worker") ? /^\$\{MANDAT_STORAGE_ID:\?/ : /^\$\{MANDAT_STORAGE_ID:-[a-z]+\}$/);
-    });
   });
 }
+
+describe("the worker on the host drains on stop (D-945, D-1040)", () => {
+  const unit = readFileSync(path.join(root, "deploy/worker/harnova-worker.service"), "utf8");
+  const env = readFileSync(path.join(root, "deploy/worker/worker-env.sh"), "utf8");
+  it("SIGTERM, and a stop timeout longer than the default MANDAT_DRAIN_SECONDS; it always comes back", () => {
+    const drain = Number(/MANDAT_DRAIN_SECONDS \| grep \. \|\| echo (\d+)/.exec(env)?.[1] ?? NaN);
+    expect(drain).toBe(300);
+    expect(unit).toMatch(/^KillSignal=SIGTERM$/m);
+    expect(Number(/^TimeoutStopSec=(\d+)$/m.exec(unit)?.[1] ?? 0)).toBeGreaterThanOrEqual(drain + 20);
+    expect(unit).toMatch(/^Restart=always$/m);
+    expect(unit).toMatch(/^EnvironmentFile=%h\/\.config\/harnova\/worker\.env$/m);
+    expect(unit).toMatch(/^ExecStart=@NODE@ @REPO@\/packages\/cli\/dist\/main\.js worker$/m);
+  });
+});
 
 describe("the web answers its readiness probe (D-946)", () => {
   it("online: the web's healthcheck asks /api/readyz", () => {
