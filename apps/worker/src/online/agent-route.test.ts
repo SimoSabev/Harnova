@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SUBSCRIPTIONS, SubscriptionId, canSignIn } from "@mandat/contract";
 import type { Connection } from "@mandat/contract";
-import { routeOf } from "./agent-route.js";
+import { remoteRouteOf, routeOf } from "./agent-route.js";
 
 // D-392: the agent of a task (claude, codex, claude@<account>, codex@<account>, claude+<connection>, codex+<connection>,
 // fakes) and its picked model → what runs, on which channel. A fixed ref skips the org's channel selection.
@@ -86,5 +86,22 @@ describe("routeOf: the agent follows the format (D-470)", () => {
     expect(routeOf("codex+deepseek", null, conns)).toEqual({ ok: false, reason: "no_connection" });
     expect(routeOf("claude+cerebras", null, [mis])).toEqual({ ok: false, reason: "no_connection" });
     expect(routeOf("codex+cerebras", null, [mis])).toEqual({ ok: false, reason: "no_connection" });
+  });
+});
+
+describe("remoteRouteOf (D-1024): the route of an agent that runs on a connected computer", () => {
+  const cap = (ref: string, kind: "subscription" | "local" | "connection", model: string | null) => ({ ref, kind, status: "ready" as const, model, label: "x" });
+  it("a subscription: the CLI's profile channel with the model the computer advertised (else the picked, else the default)", () => {
+    expect(remoteRouteOf("claude@simo", null, [cap("claude@simo", "subscription", "claude-opus-5-5")])).toEqual({ ok: true, run: "claude", ref: { label: "claude-profile-simo", kind: "cli_profile", model: "claude-opus-5-5" }, account: "simo", local: false });
+    expect(remoteRouteOf("claude@simo", "claude-sonnet-5-5", [])).toMatchObject({ ref: { model: "claude-sonnet-5-5" } });
+    expect(remoteRouteOf("codex@work", null, [])).toMatchObject({ run: "codex", ref: { kind: "cli_profile", model: SUBSCRIPTIONS.codex.defaultModel } });
+  });
+  it("a local model: conn-<id> of kind local with the computer's model; another saved connection is api_key", () => {
+    expect(remoteRouteOf("claude+ollama", null, [cap("claude+ollama", "local", "qwen3-coder")])).toEqual({ ok: true, run: "claude", ref: { label: "conn-ollama", kind: "local", model: "qwen3-coder" }, account: null, local: true });
+    expect(remoteRouteOf("claude+deepseek", null, [cap("claude+deepseek", "connection", "deepseek-v4-pro")])).toMatchObject({ ref: { kind: "api_key" }, local: false });
+  });
+  it("anything a hosted worker runs itself is not a remote route", () => {
+    expect(remoteRouteOf("claude", null, [])).toEqual({ ok: false, reason: "unknown_agent" });
+    expect(remoteRouteOf("fake:success", null, [])).toEqual({ ok: false, reason: "unknown_agent" });
   });
 });

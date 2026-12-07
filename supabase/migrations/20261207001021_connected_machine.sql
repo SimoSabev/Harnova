@@ -13,6 +13,10 @@ alter table public.runners add column if not exists caps jsonb not null default 
 alter table public.runners add column if not exists agents text[] not null default '{}' check (cardinality(agents) <= 40);
 grant select (caps, agents) on public.runners to authenticated;
 
+-- D-1025: a task whose computer went silent goes back to the queue with this reason (workers.ts requeueForRunner)
+alter table public.tasks drop constraint if exists tasks_retry_reason_check;
+alter table public.tasks add constraint tasks_retry_reason_check check (retry_reason in ('channel', 'auto', 'human', 'conflict', 'rebase', 'ci', 'night', 'worker_lost', 'worker_stopped', 'runner_lost'));
+
 -- the same rule as agentNeedsRunner (packages/contract/src/runner-task.ts): a subscription or a saved connection
 create or replace function private.agent_needs_runner(p_agent text) returns boolean language sql immutable set search_path = '' as $$
   select coalesce(p_agent ~ '^(claude|codex|gemini|copilot|kimi|antigravity|cursor|minimax)@[a-z0-9][a-z0-9-]{0,31}$'
