@@ -2,6 +2,8 @@ import { z } from "zod";
 import { SystemStatus, systemHealth } from "@mandat/contract";
 import { membership } from "./queries";
 import type { ApiDeps } from "./api";
+import { listRunners } from "./runners";
+import type { RunnerView } from "./runners";
 import { asUser } from "./sql";
 
 // D-943: the open pages learn of task changes without a refresh. One Server-Sent Events stream per page (/api/events):
@@ -12,10 +14,11 @@ import { asUser } from "./sql";
 
 const json = (status: number, body: unknown) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
-export async function readSystem(d: Pick<ApiDeps, "db">, uid: string, org: string): Promise<{ status: SystemStatus; health: ReturnType<typeof systemHealth> }> {
+/** D-944 + D-1027: the counts, and the team's connected computers (names, online or not, what they run — no secrets). */
+export async function readSystem(d: Pick<ApiDeps, "db">, uid: string, org: string): Promise<{ status: SystemStatus; health: ReturnType<typeof systemHealth>; runners: RunnerView[] }> {
   const r = await asUser(d.db, uid, (sql) => sql.query<{ s: unknown }>("select public.system_status($1::uuid) as s", [org]));
   const status = SystemStatus.parse(r.rows[0]?.s);
-  return { status, health: systemHealth(status) };
+  return { status, health: systemHealth(status), runners: await listRunners(d.db, { uid, org }) };
 }
 
 async function who(req: Request, d: ApiDeps): Promise<{ uid: string; org: string } | Response> {

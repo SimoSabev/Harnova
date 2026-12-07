@@ -56,7 +56,7 @@ const WORKING = `(${WORKING_STATES.map((s) => `'${s}'`).join(", ")})`;
 export interface Reclaimed { task_id: string; kind: "requeued" | "blocked"; from: string }
 
 /** Back to the queue (attempt + 1) while attempts are left, else BLOCKED runner_offline; one task, in its own transaction. */
-async function handBack(db: Db, o: { taskId: string; owner: string; reason: "worker_lost" | "worker_stopped"; guard: string; params: unknown[] }): Promise<Reclaimed | null> {
+async function handBack(db: Db, o: { taskId: string; owner: string; reason: "worker_lost" | "worker_stopped" | "runner_lost"; guard: string; params: unknown[]; runner?: string }): Promise<Reclaimed | null> {
   return inTransaction(db, async (tx) => {
     const t = (await tx.query<{ id: string; org_id: string; attempt: number; attempts_max: number; state: string }>(
       `select t.id, t.org_id::text as org_id, t.attempt, t.attempts_max, t.state from public.tasks t
@@ -72,7 +72,7 @@ async function handBack(db: Db, o: { taskId: string; owner: string; reason: "wor
         "update public.tasks set state = 'CREATED', attempt = attempt + 1, retry_reason = $2, wait_reason = null, last_result = null, effective_level = null, claimed_by = null, claimed_at = null, state_deadline_at = null, state_entered_at = now(), updated_at = now(), seq = seq + 1 where id = $1",
         [t.id, o.reason],
       );
-      await appendLedgerOnline(tx, { org_id: t.org_id, kind: "task_retry", task_id: t.id, payload: { attempt: t.attempt + 1, reason: o.reason, worker: o.owner, state: t.state } });
+      await appendLedgerOnline(tx, { org_id: t.org_id, kind: "task_retry", task_id: t.id, payload: { attempt: t.attempt + 1, reason: o.reason, worker: o.owner, state: t.state, ...(o.runner ? { runner: o.runner } : {}) } });
       return { task_id: t.id, kind: "requeued", from: o.owner };
     }
     await tx.query(
@@ -110,6 +110,15 @@ export async function releaseOwn(db: Db, self: string, taskIds: readonly string[
     if (x) out.push(x.task_id);
   }
   return out;
+}
+
+/**
+ * D-1025: the connected computer that ran this task's agent went silent (45 s) or none was there to take it: the task goes
+ * back to the queue with a new attempt (only this worker's own task; this worker is not fenced — it did nothing wrong).
+ * claimNext with runnerGate then leaves it there until a computer for its agent is live again.
+ */
+export async function requeueForRunner(db: Db, o: { taskId: string; self: string; runner: string | null }): Promise<Reclaimed | null> {
+  return handBack(db, { taskId: o.taskId, owner: o.self, reason: "runner_lost", guard: "true", params: [], ...(o.runner ? { runner: o.runner } : {}) });
 }
 
 /** The lease `name` for `holder` (renewed if it holds it); false while another holds it unexpired. */

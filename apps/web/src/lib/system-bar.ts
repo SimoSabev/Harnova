@@ -1,4 +1,7 @@
+import { agentNeedsRunner } from "@mandat/contract";
 import type { SystemHealth, SystemStatus } from "@mandat/contract";
+import { waitingComputer } from "./runners";
+import type { RunnerView } from "./runners";
 import type { Key } from "../i18n/t";
 
 // D-944: what the bar above every online page says — nothing when all is well, else one sentence and a link.
@@ -15,3 +18,12 @@ export function barLine(h: { status: SystemStatus; health: SystemHealth } | null
 
 /** D-944: a task still in the queue says "waiting for a worker" when no worker is online, never a silent spinner. */
 export const waitsForWorker = (state: string, h: { health: SystemHealth } | null): boolean => state === "CREATED" && h?.health === "no_worker";
+
+/** D-1027: the line a queued task shows — the computer it waits for (a subscription or a local model), else a worker. */
+export function taskWait(state: string, agent: string, h: { health: SystemHealth; runners?: readonly RunnerView[] } | null): BarLine {
+  if (state !== "CREATED" || !h) return null;
+  const pc = waitingComputer(agent, h.runners ?? []);
+  if (pc) return pc.name ? { key: "system.wait_computer", vars: { name: pc.name } } : { key: "system.wait_any_computer" };
+  if (agentNeedsRunner(agent)) return null;
+  return h.health === "no_worker" ? { key: "system.wait_worker" } : null;
+}

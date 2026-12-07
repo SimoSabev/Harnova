@@ -9,7 +9,7 @@ import type { Key } from "./t";
 // true there instead (the server, your profile, or "the app on your own computer"); the desktop keeps its words.
 const LOCAL_WORDS = { en: /this computer|the computer where/i, bg: /този компютър|компютъра/ };
 // already true online: they speak of the person's OWN computer (the desktop app), not of the machine the app runs on
-const RIGHT_BOTH_WAYS = new Set<Key>(["conn.onlyLocal", "device.intro"]);
+const RIGHT_BOTH_WAYS = new Set<Key>(["conn.onlyLocal", "device.intro", /* D-1027: a connected computer by its name */ "machines.name", "system.wait_computer"]);
 const params = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 describe("online wording (D-927)", () => {

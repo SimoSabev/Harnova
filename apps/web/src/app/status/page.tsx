@@ -7,6 +7,7 @@ import { getT } from "../../i18n/server";
 import type { Key } from "../../i18n/t";
 import { db } from "../../lib/server/db";
 import { pageCtx } from "../../lib/server/page";
+import { ago as agoText } from "../../lib/status";
 import { readSystem } from "../../lib/server/system";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +20,8 @@ export async function generateMetadata(): Promise<Metadata> {
 const TONE = { ok: "bg-ok", degraded: "bg-warn", no_worker: "bg-bad" } as const;
 
 // D-944: the System page — the workers (online, stopping, busy slots, last heartbeat), the queue (the person's org and
-// all), the model proxy as the workers last saw it, and whether the database answers. Counts only; it refreshes itself.
+// all), the model proxy as the workers last saw it, whether the database answers, and the team's connected computers
+// (D-1027). Counts only; it refreshes itself.
 export default async function StatusPage() {
   const c = await pageCtx();
   const t = await getT();
@@ -55,6 +57,8 @@ export default async function StatusPage() {
             ])}
             {box("st-proxy", "system.proxy", [s.status.proxy_ok + s.status.proxy_bad === 0 ? t("system.proxy.unknown") : t("system.proxy.value", { ok: s.status.proxy_ok, bad: s.status.proxy_bad })])}
             {box("st-db", "system.db", [t("system.db.ok")])}
+            {box("st-runners", "system.runners", s.runners.length === 0 ? [t("system.runners.none")] : s.runners.map((r) =>
+              `${r.name} · ${t(r.live ? "machines.online" : "machines.offline")} · ${r.lastSeen ? t("machines.last", { when: agoText(r.lastSeen, new Date(s.status.now), t.lang) }) : t("machines.never")}`))}
           </div>
         </>
       ) : (

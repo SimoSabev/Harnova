@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { HarnessProfile, JOB_TEXT_MAX, NightRules, ORACLE_GLOB, ORACLE_MIN_KILL, agentFailedReason, effectiveLevel, frameUntrusted, hashJcs, parseMandatYml, profileHash, repoConfigFromPolicy, sealContract, taskTypeOf } from "@mandat/contract";
+import { HarnessProfile, JOB_TEXT_MAX, RunnerCaps, agentNeedsRunner, NightRules, ORACLE_GLOB, ORACLE_MIN_KILL, agentFailedReason, effectiveLevel, frameUntrusted, hashJcs, parseMandatYml, profileHash, repoConfigFromPolicy, sealContract, taskTypeOf } from "@mandat/contract";
 import type { ChannelRef, Contract, MandatPolicy, Sha256, TaskType, Verdict } from "@mandat/contract";
 import { autoApply, decideDelivery, diffStat, ladderStepFor, notedUnknown } from "@mandat/core";
 import { nextCooldownS, onLimit, selectChannel } from "@mandat/channels";
@@ -23,7 +23,9 @@ import { workbench } from "./workbench.js";
 import type { RunTaskInput, RunTaskOutput } from "../run.js";
 import { loadChannels, providerOfAgent, refOf, ruleFor, spillAgent } from "./channels.js";
 import { channelQualityOf, forecastFor } from "./learn.js";
-import { routeOf } from "./agent-route.js";
+import { remoteRouteOf, routeOf } from "./agent-route.js";
+import { RunnerLostError, remoteRun } from "./remote-run.js";
+import { requeueForRunner } from "./workers.js";
 import { ConnectionStore } from "@mandat/llm-proxy";
 import { inTransaction, isDbConnectionError } from "./db.js";
 import { enqueueOutbox } from "./pg-outbox.js";
@@ -68,6 +70,19 @@ export interface DaemonDeps extends GhDeps {
   mcpSecrets?: (org: string, name: string) => Promise<Record<string, string>>;
   /** D-925: the online server — each run pays with its org's own key (the proxy's org mode); null/absent = the operator's key */
   orgKeys?: (org: string) => () => Promise<{ anthropic: string | null; openai: string | null }>;
+  /**
+   * D-1022, D-1024: the online server. A task whose agent is a subscription or a saved connection is claimed only while a
+   * connected computer of its team advertises the agent, and its run goes to that computer (remote-run.ts); this worker
+   * keeps the task. Absent = the desktop, which runs those agents itself.
+   */
+  remoteRuns?: { worker: string; pollMs?: number; staleSeconds?: number };
+}
+
+/** D-1024: what the team's live computer said it runs (its newest heartbeat), for the contract's channel */
+async function runnerCapsFor(db: SqlClient, org: string, agent: string): Promise<RunnerCaps["agents"]> {
+  const r = (await db.query<{ caps: unknown }>("select caps from public.runners where org_id = $1::uuid and revoked_at is null and $2 = any (agents) and last_seen_at > now() - interval '45 seconds' order by last_seen_at desc limit 1", [org, agent])).rows[0];
+  const p = RunnerCaps.safeParse(r?.caps);
+  return p.success ? p.data.agents : [];
 }
 
 interface TaskRow {
@@ -276,7 +291,9 @@ export async function processTask(d: DaemonDeps, taskId: string): Promise<{ stat
   // E3в (Ф3 П4): the channel is chosen here, before contract_hash; orgs without channels keep the E0 default.
   // D-295: claude@<profile> runs on that subscription profile; no channel selection, no proxy. D-392: codex@<account>
   // (ChatGPT) and claude+<connection> (a saved connection through the proxy) are fixed refs too.
-  const route = routeOf(t.agent, t.model ?? null, new ConnectionStore(d.home).list());
+  // D-1024: online, a subscription or a saved connection runs on the team's connected computer, never here
+  const remote = d.remoteRuns && agentNeedsRunner(t.agent) ? d.remoteRuns : null;
+  const route = remote ? remoteRouteOf(t.agent, t.model ?? null, await runnerCapsFor(d.db, t.org_id, t.agent)) : routeOf(t.agent, t.model ?? null, new ConnectionStore(d.home).list());
   if (!route.ok) {
     log(`[daemon] ${t.id}: ${route.reason} for agent ${t.agent}`);
     const seq = await inTransaction(d.db, async (tx) => setState(tx, t, "HELD", { wait_reason: "no_channel" }));
@@ -348,7 +365,7 @@ export async function processTask(d: DaemonDeps, taskId: string): Promise<{ stat
   const nightNote = t.retry_reason === "night" ? (await d.db.query<{ text: string }>("select text from public.task_activities where task_id = $1 and kind = 'night' order by id desc limit 1", [t.id])).rows[0]?.text : undefined;
   // D-521: an attempt Mandat started alone by day gets its note the same way (kind self, written by self-finish)
   const selfNote = t.retry_reason === "auto" ? (await d.db.query<{ text: string }>("select text from public.task_activities where task_id = $1 and kind = 'self' order by id desc limit 1", [t.id])).rows[0]?.text : undefined;
-  const steerable = t.agent === "fake:steer-echo" || (route.run === "claude" && d.steer === true);
+  const steerable = !remote && (t.agent === "fake:steer-echo" || (route.run === "claude" && d.steer === true));
   // D-400: the person's memory for this task (frozen core + the slice for its text); memory never stops a task
   const mem = await memoryForTask(d.db, { org: t.org_id, user: t.created_by, repo: t.repo_id, remote: t.remote_url, taskId: t.id, attempt: t.attempt, text: t.text }).catch((e: unknown) => {
     log(`[daemon] ${t.id}: memory skipped: ${e instanceof Error ? e.message.slice(0, 200) : "error"}`);
@@ -440,7 +457,8 @@ export async function processTask(d: DaemonDeps, taskId: string): Promise<{ stat
     const applyFiles = job?.ok && job.applyFiles ? job.applyFiles : rbFile && existsSync(rbFile) ? (JSON.parse(readFileSync(rbFile, "utf8")) as { path: string; data: string | null }[]).map((f) => ({ path: f.path, data: f.data === null ? null : Buffer.from(f.data, "base64") })) : undefined;
     try {
       // a spill changes t.agent (key channels only); a fixed route keeps its CLI
-      return await (d.run ?? runTask)({
+      const run = remote ? remoteRun({ db: d.db, worker: remote.worker, org: t.org_id, taskId: t.id, attempt: t.attempt, agent: t.agent, home: d.home, ...(remote.pollMs ? { pollMs: remote.pollMs } : {}), ...(remote.staleSeconds ? { staleSeconds: remote.staleSeconds } : {}), log }) : (d.run ?? runTask);
+      return await run({
         home: d.home, contractPath: cfile, agent: (route.ref ? route.run : t.agent) as RunTaskInput["agent"], keep: false, json: true, mirror: path.basename(mirror, ".git"), mirrorPath: mirror,
         ...(d.docker ? { docker: d.docker } : {}), ...(d.runInternals ? { internals: d.runInternals } : {}),
         hooks: { onStream: (ev) => rec.push(ev), onUsage: (runId, usd) => rec.usd(runId, usd), ...(steerable ? { steer: steerHook } : {}), stopRequested },
@@ -893,12 +911,19 @@ export function keyRejected(o: { authFailed: boolean; result: string; emptyChang
 /** The loop: take the oldest CREATED task (row lock, SKIP LOCKED), process it; repeat. */
 export async function runDaemonOnce(d: DaemonDeps): Promise<string | null> {
   // E8f (D-355): the claim honours the repo's WIP limit and a wait for another task
-  const id = await claimNext(d.db, d.claimAs);
+  const id = await claimNext(d.db, d.claimAs, { runnerGate: d.remoteRuns !== undefined });
   if (!id) return null;
   PROCESSING.add(id);
   try {
     await processTask(d, id);
   } catch (e) {
+    // D-1025: the connected computer went silent (or none was there): the task waits in the queue for it, a new attempt
+    if (e instanceof RunnerLostError && d.remoteRuns) {
+      const back = await requeueForRunner(d.db, { taskId: id, self: d.remoteRuns.worker, runner: e.runner });
+      d.log?.(`[daemon] ${id}: ${e.message} → ${back?.kind ?? "not handed back"}`);
+      if (!back) await d.db.query("update public.tasks set state = 'BLOCKED', wait_reason = 'runner_offline', claimed_by = null, state_entered_at = now(), updated_at = now(), seq = seq + 1 where id = $1 and state not in ('CLOSED', 'BLOCKED', 'HELD', 'DELIVERED', 'OUTCOME', 'CREATED')", [id]).catch(() => undefined);
+      return id;
+    }
     // live test 21.11 (D-569): one task's error stops that task, not the whole worker (a lost database still throws)
     if (isDbConnectionError(e)) throw e;
     const msg = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 120);

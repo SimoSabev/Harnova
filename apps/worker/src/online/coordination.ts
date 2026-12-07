@@ -27,8 +27,10 @@ export function findConflicts(me: Touch, others: readonly Touch[]): Conflict[] {
  * The claim of runDaemonOnce: the oldest CREATED task whose repo has a free slot and which waits for nothing live.
  * D-940, D-941: with a worker, the claim writes its id on the task, a draining (or unregistered) worker claims nothing, and
  * a project whose mirror lives on another storage is left to a worker there.
+ * D-1022: with `runnerGate` (the online server), a task whose agent needs a person's computer (a subscription or a saved
+ * connection) is claimed only while a live runner of its team advertises that agent; otherwise it waits in the queue.
  */
-export async function claimNext(db: Db, by?: { worker: string; storage: string }): Promise<string | null> {
+export async function claimNext(db: Db, by?: { worker: string; storage: string }, o: { runnerGate?: boolean } = {}): Promise<string | null> {
   const c = await db.connect();
   try {
     await c.query("begin");
@@ -40,8 +42,9 @@ export async function claimNext(db: Db, by?: { worker: string; storage: string }
               < coalesce((select (h.layers -> 'g' ->> 'wip_limit')::int from public.repos r join public.harness_profiles h on h.id = r.profile_id and h.status = 'approved' where r.id = t.repo_id), 3)
           and ($1::text is null or exists (select 1 from private.workers w where w.id = $1 and w.state = 'online'))
           and ($2::text is null or coalesce((select r.storage from public.repos r where r.id = t.repo_id), $2) = $2)
+          and (not $3::boolean or not private.agent_needs_runner(t.agent) or private.runner_can_take(t.org_id, t.agent))
         order by t.created_at limit 1 for update of t skip locked`,
-      [by?.worker ?? null, by?.storage ?? null],
+      [by?.worker ?? null, by?.storage ?? null, o.runnerGate === true],
     );
     const id = r.rows[0]?.id ?? null;
     if (id) await c.query("update public.tasks set state = 'CONTRACTED', claimed_by = $2, claimed_at = case when $2::text is null then null else now() end, state_entered_at = now(), seq = seq + 1 where id = $1", [id, by?.worker ?? null]);

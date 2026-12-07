@@ -1,11 +1,11 @@
-import { RunnerClaimReply, RunnerHeartbeatReply, RunnerRegisterReply, RunnerTokenReply } from "@mandat/contract";
-import type { RunnerHeartbeatReply as Heartbeat, RunnerKind, RunnerOutboxRow, RunnerRegisterReply as Registered } from "@mandat/contract";
+import { RunnerClaimReply, RunnerHeartbeatReply, RunnerRegisterReply, RunnerRunBeatReply, RunnerRunClaimReply, RunnerTokenReply } from "@mandat/contract";
+import type { RunnerCaps, RunnerHeartbeatReply as Heartbeat, RunnerKind, RunnerOutboxRow, RunnerRegisterReply as Registered, RunnerRunEventsBody, RunnerRunResultBody, RunnerTaskRun } from "@mandat/contract";
 import type { OutboxKind, OutboxRow, OutboxStore } from "./outbox.js";
 
 // E10 hosted (v5 т. 6.1, D-701/D-702): the runner's side of /api/runner/*. It keeps its secret in memory (the caller
 // stores it 0600), asks for a JWT when the last one is within a minute of its expiry, and never logs either.
 
-export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ status: number; json(): Promise<unknown> }>;
+export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ status: number; json(): Promise<unknown>; arrayBuffer?(): Promise<ArrayBuffer> }>;
 
 export class RunnerHttpError extends Error {
   constructor(
@@ -29,8 +29,9 @@ export class RunnerClient {
     this.now = o.now ?? (() => Date.now());
   }
 
-  private async call(path: string, body: unknown, auth: string | null): Promise<unknown> {
+  private async call(path: string, body: unknown, auth: string | null, binary = false): Promise<unknown> {
     const r = await this.fetcher(`${this.base}${path}`, { method: "POST", headers: { "content-type": "application/json", ...(auth ? { authorization: `Bearer ${auth}` } : {}) }, body: JSON.stringify(body) });
+    if (binary && r.status < 300 && r.arrayBuffer) return Buffer.from(await r.arrayBuffer());
     const j = await r.json().catch(() => ({}));
     if (r.status >= 300) throw new RunnerHttpError(r.status, typeof j === "object" && j !== null && "error" in j ? String((j as { error: unknown }).error) : "error");
     return j;
@@ -45,13 +46,13 @@ export class RunnerClient {
   }
 
   /** an authenticated call; a 401 (expired or rotated token) is retried once with a fresh JWT */
-  private async authed(path: string, body: unknown): Promise<unknown> {
+  private async authed(path: string, body: unknown, binary = false): Promise<unknown> {
     try {
-      return await this.call(path, body, await this.bearer());
+      return await this.call(path, body, await this.bearer(), binary);
     } catch (e) {
       if (!(e instanceof RunnerHttpError) || e.status !== 401 || !this.jwt) throw e;
       this.jwt = null;
-      return this.call(path, body, await this.bearer());
+      return this.call(path, body, await this.bearer(), binary);
     }
   }
 
@@ -63,8 +64,30 @@ export class RunnerClient {
     this.secret = secret;
     this.jwt = null;
   }
-  async heartbeat(): Promise<Heartbeat> {
-    return RunnerHeartbeatReply.parse(await this.authed("/api/runner/heartbeat", {}));
+  /** D-1023: with caps, the computer says what it can run (names and status only) */
+  async heartbeat(caps?: RunnerCaps): Promise<Heartbeat> {
+    return RunnerHeartbeatReply.parse(await this.authed("/api/runner/heartbeat", caps ? { caps } : {}));
+  }
+  // D-1024: the runs of tasks (kind task)
+  async claimRuns(limit: number): Promise<RunnerTaskRun[]> {
+    return RunnerRunClaimReply.parse(await this.authed("/api/runner/runs/claim", { limit })).runs;
+  }
+  async runBundle(id: string): Promise<Buffer> {
+    const b = await this.authed(`/api/runner/runs/${id}/bundle`, {}, true);
+    if (!Buffer.isBuffer(b)) throw new RunnerHttpError(502, "bad_bundle");
+    return b;
+  }
+  async runBeat(id: string): Promise<{ cancel: boolean }> {
+    return RunnerRunBeatReply.parse(await this.authed(`/api/runner/runs/${id}/beat`, {}));
+  }
+  async runEvents(id: string, body: RunnerRunEventsBody): Promise<void> {
+    await this.authed(`/api/runner/runs/${id}/events`, body);
+  }
+  async runResult(id: string, body: RunnerRunResultBody): Promise<void> {
+    await this.authed(`/api/runner/runs/${id}/result`, body);
+  }
+  async runFailed(id: string, error: string): Promise<void> {
+    await this.authed(`/api/runner/runs/${id}/failed`, { error: error.slice(0, 300) || "failed" });
   }
   async claim(limit: number): Promise<RunnerOutboxRow[]> {
     return RunnerClaimReply.parse(await this.authed("/api/runner/outbox/claim", { limit })).rows;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { barLine, waitsForWorker } from "./system-bar";
+import { barLine, taskWait, waitsForWorker } from "./system-bar";
+import type { RunnerView } from "./runners";
 
 const s = { now: "x", workers_online: 1, workers_draining: 0, capacity: 2, running: 0, proxy_ok: 1, proxy_bad: 0, last_beat_at: null, queued: 0, queued_org: 0, oldest_queued_org_s: 0, stranded_org: 0 };
 
@@ -15,5 +16,18 @@ describe("the system bar (D-944)", () => {
     expect(waitsForWorker("CREATED", { health: "ok" })).toBe(false);
     expect(waitsForWorker("RUNNING", { health: "no_worker" })).toBe(false);
     expect(waitsForWorker("CREATED", null)).toBe(false);
+  });
+});
+
+describe("whom a queued task waits for (D-944, D-1027)", () => {
+  const pc: RunnerView = { id: "r1", name: "simo-mac", kinds: ["task"], live: true, lastSeen: null, createdAt: "", agents: [{ ref: "claude@simo", kind: "subscription", status: "ready", model: null, label: "Claude Code · simo" }] };
+  it("a subscription task names the computer when it is offline; nothing while it is online; a key task waits for a worker", () => {
+    expect(taskWait("CREATED", "claude@simo", { health: "ok", runners: [{ ...pc, live: false }] })).toEqual({ key: "system.wait_computer", vars: { name: "simo-mac" } });
+    expect(taskWait("CREATED", "claude@simo", { health: "no_worker", runners: [pc] })).toBeNull();
+    expect(taskWait("CREATED", "codex@work", { health: "ok", runners: [] })).toEqual({ key: "system.wait_any_computer" });
+    expect(taskWait("CREATED", "claude", { health: "no_worker", runners: [] })).toEqual({ key: "system.wait_worker" });
+    expect(taskWait("CREATED", "claude", { health: "ok", runners: [] })).toBeNull();
+    expect(taskWait("RUNNING", "claude@simo", { health: "ok", runners: [] })).toBeNull();
+    expect(taskWait("CREATED", "claude@simo", null)).toBeNull();
   });
 });

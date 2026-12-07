@@ -1,5 +1,5 @@
 import { ModelId, PROVIDERS, SUBSCRIPTIONS, canSignIn, connectionLabel, isKeyCli, keyIsOptional, parseAgentRef } from "@mandat/contract";
-import type { AgentCli, ChannelRef, Connection } from "@mandat/contract";
+import type { AgentCli, ChannelRef, Connection, RunnerAgentCap } from "@mandat/contract";
 import { ALLOWED_MODELS } from "@mandat/llm-proxy";
 
 // D-392: what runs for the agent of a task and its picked model. A fixed `ref` (subscription, saved connection) skips the
@@ -44,4 +44,22 @@ export function routeOf(agent: string, model: string | null, conns: readonly Con
   if (info.agent !== r.cli) return { ok: false, reason: "no_connection" };
   const local = info.kind === "local";
   return { ok: true, run: r.cli, ref: { label: connectionLabel(id), kind: local ? "local" : "api_key", model: pick(picked, c.models, c.defaultModel) }, account: null, local };
+}
+
+/**
+ * D-1024: the route of an agent that runs on a person's computer (a subscription or a saved connection). The hosted worker
+ * has neither the login nor the connection; the computer advertised the agent with its model (RunnerAgentCap), and the
+ * contract's channel says what it will run. The computer resolves the channel against its own profiles and connections.
+ */
+export function remoteRouteOf(agent: string, model: string | null, caps: readonly RunnerAgentCap[]): Route {
+  const r = parseAgentRef(agent);
+  if (r === null || !("via" in r) || (r.via.kind !== "account" && r.via.kind !== "connection")) return { ok: false, reason: "unknown_agent" };
+  const cap = caps.find((c) => c.ref === agent);
+  const picked = model !== null && ModelId.safeParse(model).success ? model : null;
+  if (r.via.kind === "account") {
+    const m = cap?.model ?? picked ?? SUBSCRIPTIONS[r.cli].defaultModel;
+    return { ok: true, run: r.cli, ref: { label: `${r.cli}-profile-${r.via.name}`, kind: "cli_profile", model: m }, account: r.via.name, local: false };
+  }
+  const local = cap?.kind === "local";
+  return { ok: true, run: r.cli, ref: { label: connectionLabel(r.via.id), kind: local ? "local" : "api_key", model: cap?.model ?? picked ?? "default" }, account: null, local };
 }

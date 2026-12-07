@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { RunnerClaimBody, RunnerFailBody, RunnerRegisterBody, RunnerTokenBody, runnerRoute, sha256Tag } from "@mandat/contract";
-import type { RunnerJwtClaims, RunnerKind } from "@mandat/contract";
+import { RUNNER_RESULT_MAX_BYTES, RunnerClaimBody, RunnerFailBody, RunnerHeartbeatBody, RunnerRegisterBody, RunnerRunClaimBody, RunnerRunEventsBody, RunnerRunFailedBody, RunnerRunResultBody, RunnerTokenBody, runnerRoute, runnerRunRoute, sha256Tag } from "@mandat/contract";
+import type { RunnerJwtClaims, RunnerKind, RunnerRunRoute } from "@mandat/contract";
 import type { SqlClient } from "@mandat/ledger";
 import { MAX_ATTEMPTS } from "./outbox.js";
 import { mintRunnerJwt, verifyRunnerJwt } from "./runner-jwt.js";
@@ -22,6 +22,8 @@ export interface RunnerApiDeps {
 }
 
 const MAX_BODY = 64 * 1024;
+// D-1024: a run's result (the verdict and a few files, ≤ RUNNER_RESULT_MAX_BYTES decoded) and its event batches
+const MAX_RUN_BODY = 6 * 1024 * 1024;
 
 class HttpError extends Error {
   constructor(
@@ -32,12 +34,12 @@ class HttpError extends Error {
   }
 }
 
-async function readJson(req: IncomingMessage): Promise<unknown> {
+async function readJson(req: IncomingMessage, max: number = MAX_BODY): Promise<unknown> {
   const chunks: Buffer[] = [];
   let n = 0;
   for await (const c of req) {
     n += (c as Buffer).length;
-    if (n > MAX_BODY) throw new HttpError(413, "too_large");
+    if (n > max) throw new HttpError(413, "too_large");
     chunks.push(c as Buffer);
   }
   const text = Buffer.concat(chunks).toString("utf8");
@@ -88,11 +90,62 @@ export function runnerApi(d: RunnerApiDeps): (req: IncomingMessage, res: ServerR
     if (!live || live.org_id !== claims.org) throw new HttpError(401, "unauthorized");
     return { ...claims, kinds: live.kinds };
   };
+  // D-1024: the runs of tasks; only a runner of kind task; every call names a run it holds (else 409)
+  const runs = async (req: IncomingMessage, res: ServerResponse, r: RunnerRunRoute, c: RunnerJwtClaims): Promise<void> => {
+    if (!c.kinds.includes("task")) throw new HttpError(403, "not_a_task_runner");
+    if (r.kind === "run_claim") {
+      const b = parse(RunnerRunClaimBody, await readJson(req));
+      const rows = (await d.db.query<{ run_id: string; task_id: string; attempt: number; agent: string; input: { contract?: unknown; options?: unknown }; bundle_sha256: string }>(
+        "select run_id::text as run_id, task_id, attempt, agent, input, bundle_sha256 from private.runner_run_claim($1::uuid, $2)", [c.sub, b.limit])).rows;
+      if (rows.length > 0) d.log?.(`[runner] ${c.sub} took ${rows.map((x) => x.task_id).join(", ")}`);
+      send(res, 200, { runs: rows.map((x) => ({ run_id: x.run_id, task_id: x.task_id, attempt: x.attempt, agent: x.agent, contract: x.input.contract ?? {}, options: x.input.options ?? {}, bundle_sha256: x.bundle_sha256 })) });
+      return;
+    }
+    if (r.kind === "run_bundle") {
+      const b = (await d.db.query<{ b: Buffer | Uint8Array | null }>("select private.runner_run_bundle($1::uuid, $2::uuid) as b", [c.sub, r.id])).rows[0]?.b;
+      if (!b) throw new HttpError(409, "run_lost");
+      res.writeHead(200, { "content-type": "application/octet-stream", "cache-control": "no-store" });
+      res.end(Buffer.from(b));
+      return;
+    }
+    if (r.kind === "run_beat") {
+      const x = (await d.db.query<{ cancel: boolean | null }>("select private.runner_run_beat($1::uuid, $2::uuid) as cancel", [c.sub, r.id])).rows[0]?.cancel;
+      if (x === null || x === undefined) throw new HttpError(409, "run_lost");
+      send(res, 200, { cancel: x });
+      return;
+    }
+    if (r.kind === "run_events") {
+      const b = parse(RunnerRunEventsBody, await readJson(req, MAX_RUN_BODY));
+      const ok = (await d.db.query<{ ok: boolean }>("select private.runner_run_events_add($1::uuid, $2::uuid, $3::jsonb, $4) as ok", [c.sub, r.id, JSON.stringify(b.events), b.usd ?? null])).rows[0]?.ok === true;
+      if (!ok) throw new HttpError(409, "run_lost");
+      send(res, 200, { ok: true });
+      return;
+    }
+    if (r.kind === "run_result") {
+      const b = parse(RunnerRunResultBody, await readJson(req, MAX_RUN_BODY));
+      const bytes = b.files.reduce((n, f) => n + Buffer.byteLength(f.data, "base64"), 0);
+      if (bytes > RUNNER_RESULT_MAX_BYTES) throw new HttpError(413, "too_large");
+      const ok = (await d.db.query<{ ok: boolean }>("select private.runner_run_finish($1::uuid, $2::uuid, true, $3::jsonb, $4::jsonb, null) as ok", [c.sub, r.id, JSON.stringify(b.output), JSON.stringify(b.files)])).rows[0]?.ok === true;
+      if (!ok) throw new HttpError(409, "run_lost");
+      d.log?.(`[runner] ${c.sub} finished run ${r.id}`);
+      send(res, 200, { ok: true });
+      return;
+    }
+    const error = parse(RunnerRunFailedBody, await readJson(req)).error;
+    const ok = (await d.db.query<{ ok: boolean }>("select private.runner_run_finish($1::uuid, $2::uuid, false, null, null, $3) as ok", [c.sub, r.id, error])).rows[0]?.ok === true;
+    if (!ok) throw new HttpError(409, "run_lost");
+    send(res, 200, { ok: true });
+  };
   return async (req, res) => {
     const url = req.url ?? "";
     if (!url.startsWith("/api/runner/")) return false;
     const route = runnerRoute(req.method ?? "", url);
+    const runRoute = route ? null : runnerRunRoute(req.method ?? "", url);
     try {
+      if (runRoute) {
+        await runs(req, res, runRoute, await authed(req));
+        return true;
+      }
       if (!route) throw new HttpError(404, "not_found");
       const addr = req.socket.remoteAddress ?? "?";
       if (route.kind === "register") {
@@ -121,6 +174,12 @@ export function runnerApi(d: RunnerApiDeps): (req: IncomingMessage, res: ServerR
       }
       const c = await authed(req);
       if (route.kind === "heartbeat") {
+        // D-1023: a computer of kind task says what it can run; names and status only (the schema refuses anything else)
+        const b = parse(RunnerHeartbeatBody, await readJson(req));
+        if (b.caps) {
+          if (!c.kinds.includes("task")) throw new HttpError(403, "not_a_task_runner");
+          await d.db.query("select private.runner_heartbeat($1::uuid, $2::jsonb, $3::text[])", [c.sub, JSON.stringify(b.caps), b.caps.agents.filter((a) => a.status === "ready").map((a) => a.ref)]);
+        }
         send(res, 200, { runner_id: c.sub, org_id: c.org, kinds: c.kinds });
         return true;
       }
@@ -144,7 +203,7 @@ export function runnerApi(d: RunnerApiDeps): (req: IncomingMessage, res: ServerR
     } catch (e) {
       if (e instanceof HttpError) send(res, e.status, { error: e.code });
       else {
-        d.log?.(`[runner] ${route?.kind ?? "?"}: internal error`);
+        d.log?.(`[runner] ${route?.kind ?? runRoute?.kind ?? "?"}: internal error`);
         send(res, 500, { error: "internal" });
       }
       return true;
