@@ -93,7 +93,7 @@ beforeAll(async () => {
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   // the owner makes a one-time token in the web (Settings → Connected computers); the computer trades it once
   const c = await db.connect();
-  let token = "";
+  let token: string;
   try {
     await c.query("begin");
     await c.query("set local role authenticated");
