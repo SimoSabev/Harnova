@@ -4,6 +4,10 @@ import type { TaskAgent } from "./agents";
 
 // D-1027: connected computers as the pages see them (client-safe; the database side is lib/server/runners.ts).
 
+// D-1029: the name's input pattern, valid under the v flag browsers use for `pattern` (the "-" escaped); the same set as
+// RunnerName in packages/contract.
+export const MACHINE_NAME_PATTERN = "[A-Za-z0-9][A-Za-z0-9._\\-]{0,39}";
+
 export interface RunnerView {
   id: string;
   name: string;

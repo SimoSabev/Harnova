@@ -4,12 +4,13 @@ import { useState } from "react";
 import { useT } from "../i18n/client";
 import type { Key } from "../i18n/t";
 import { errorText, postJson } from "../lib/client/api";
+import { MACHINE_NAME_PATTERN } from "../lib/runners";
 import { btn, card, input, label } from "./ui";
 
 // D-1027: the connected computers of the team, a one-time token for a new one (shown once) and revoking one.
 export interface MachineRow { id: string; name: string; live: boolean; seen: string; runs: string[] }
 const ERR: Record<string, Key> = { not_allowed: "machines.err.not_allowed", bad_name: "machines.err.bad_name" };
-const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
+const NAME = new RegExp(`^(?:${MACHINE_NAME_PATTERN})$`, "v");
 
 export function MachinesPanel({ rows, canEdit }: { rows: MachineRow[]; canEdit: boolean }) {
   const t = useT();
@@ -64,7 +65,7 @@ export function MachinesPanel({ rows, canEdit }: { rows: MachineRow[]; canEdit: 
           <form onSubmit={(e) => void create(e)} className="mt-3 flex flex-wrap items-end gap-3">
             <label className="block min-w-60 flex-1">
               <span className={label}>{t("machines.name")}</span>
-              <input className={`${input} mt-1.5`} value={name} onChange={(e) => setName(e.target.value)} pattern={NAME.source} maxLength={40} required autoComplete="off" />
+              <input className={`${input} mt-1.5`} value={name} onChange={(e) => setName(e.target.value)} pattern={MACHINE_NAME_PATTERN} maxLength={40} required autoComplete="off" />
             </label>
             <button type="submit" className={btn.primary} disabled={busy || !NAME.test(name)}>{busy ? t("machines.creating") : t("machines.create")}</button>
           </form>
