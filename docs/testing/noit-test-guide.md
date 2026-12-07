@@ -16,20 +16,56 @@
 
 ---
 
-## 1. Онлайн уебът в браузъра
+## 1. Целият онлайн стек на твоя Mac (уеб + база + прокси + истински worker)
 
-Пуснат е локално от `main` на **http://127.0.0.1:3200** (Postgres + миграции + уеб, без worker).
-Тайните за пробата са във файл извън хранилището (`…/scratchpad/online-try.secrets`).
+Пуска се с `deploy/online/try-local.sh` (D-1045). Тайните са случайни, във `~/.config/harnova/try.env`, и не се
+печатат. Своята папка е `~/.harnova-try`, затова десктопът може да си работи успоредно.
 
-1. Отвори http://127.0.0.1:3200 → праща те на „Sign in to Harnova“.
-2. Натисни „No profile yet? Create one“ и регистрирай профил с измислен имейл (напр. `a@test.local`) и парола.
-   **Очаквано:** влизаш, имаш собствена org.
-3. Отвори **Състояние**: http://127.0.0.1:3200/status (`/system` е настройките на системата).
-   **Очаквано:** пише, че няма жив worker (защото не е пуснат). Това е правилно поведение (D-944).
-4. Създай задача или проект. **Очаквано:** задачата стои „чака worker“, не гърми.
-5. Отвори в нов прозорец инкогнито, регистрирай **втори** профил `b@test.local`.
-   **Очаквано:** вторият не вижда нищо от първия (RLS по org).
-6. Здраве (в терминал):
+```bash
+deploy/online/try-local.sh init --port 3200
+```
+
+```bash
+deploy/online/try-local.sh up
+```
+
+```bash
+deploy/online/try-local.sh worker
+```
+
+Последното е в отделен терминал (Ctrl-C го спира чисто). Втори worker с друго име показва поемането:
+
+```bash
+deploy/online/try-local.sh worker --host worker-b
+```
+
+### Като потребител
+
+1. Отвори http://127.0.0.1:3200, натисни „No profile yet? Create one“ и направи профил.
+2. **Състояние** (http://127.0.0.1:3200/status): 1 worker онлайн, проксито достъпно, „Connected computers: None“.
+3. **Ключ:** Settings → API keys → твоят Anthropic ключ. Той се запечатва на сървъра и агентът никога не го вижда.
+4. **Проект** от публичен git адрес, после **задача** с агент Claude Code (API ключ). В терминала на worker-а се
+   вижда пускането, а в уеба задачата стига до присъда.
+5. **Падане:** пусни втори worker (`--host worker-b`), пусни задача и натисни Ctrl-C на първия, докато тече.
+   След ~45 s вторият я поема като опит 2.
+6. **Изолация:** втори профил в инкогнито не вижда нищо от първия.
+
+### Свързан компютър: абонамент и локален модел (D-1021…D-1029)
+
+1. На компютъра влез в абонамента (десктоп → Настройки → Абонаменти) или добави локален модел (Ollama).
+2. В уеба: Settings → **Connected computers**, име `simo-mac` → „Make a one-time token“. Важи 60 мин.
+3. Копирай показаната команда и я пусни в терминал:
+
+```bash
+pnpm mandat runner connect --url http://127.0.0.1:3200 --token mrr_… --name simo-mac
+```
+
+4. Страницата и „Състояние“ показват компютъра „на линия“ и какво може („Claude Code · …“, „Ollama · …“).
+5. Нова задача с агент „… чрез simo-mac“ върви на твоя компютър с твоя абонамент. Сървърът не вижда входа.
+6. Спри командата (Ctrl-C). Нова такава задача пише „чака компютъра simo-mac“ и не отива на сървърния worker.
+   `pnpm mandat runner start` и тя тръгва сама. В уеба „Revoke“ спира достъпа веднага.
+
+Здраве: първото трябва да е 200, а второто 200 само ако има жив worker (иначе 503):
 
 ```bash
 curl -i http://127.0.0.1:3200/api/readyz
@@ -39,13 +75,20 @@ curl -i http://127.0.0.1:3200/api/readyz
 curl -i "http://127.0.0.1:3200/api/readyz?need=worker"
 ```
 
-**Очаквано:** първото 200, второто 503 (няма worker) — точно това гледа UptimeRobot.
-
-Спиране и чистене на пробата:
+Спиране:
 
 ```bash
-docker compose -p harnova-online-main -f deploy/docker-compose.online.yml -f deploy/docker-compose.online-try.yml down -v
+deploy/online/try-local.sh down
 ```
+
+### Доказателствата в Docker (без ключ)
+
+```bash
+pnpm vitest run --config vitest.docker.config.ts apps/worker/src/online/hosted-worker-real.docker.test.ts apps/worker/src/online/connected-machine.docker.test.ts
+```
+
+Първият: истински пясъчник и врата, worker A убит по средата, B довършва → VERIFIED. Вторият: задача с абонамент и
+задача с локален модел отиват на свързания компютър; убит компютър → задачата чака него, не сървъра.
 
 ## 2. Разпределено: 3 worker-а, единият умира
 
@@ -154,4 +197,4 @@ pnpm mandat bench --memory
 
 - Таймаут в unit тестове → машината е натоварена; пусни само падналия файл.
 - `E_DOCKER` / няма образ → `pnpm mandat images build` и `pnpm mandat fixtures build`.
-- Порт 3200 зает → `MANDAT_TRY_PORT=3300` във файла с тайните и пусни пак.
+- Порт зает → `deploy/online/try-local.sh init --port 3300` (нов файл с тайни) и `up` пак.
