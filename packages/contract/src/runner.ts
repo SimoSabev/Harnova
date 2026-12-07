@@ -6,7 +6,8 @@ import { z } from "zod";
 // API key (AGENTS.md rule 2): the effects' results come back through these routes only.
 
 /** outbox kinds a runner may claim: effects that run Docker on the runner's machine; GitHub effects stay on the hosted worker */
-export const RUNNER_KINDS = ["baseline", "mcp_vet", "harness_scan"] as const;
+// D-1022: "task" = the agent run of a task whose agent needs the person's own computer (runner-task.ts)
+export const RUNNER_KINDS = ["baseline", "mcp_vet", "harness_scan", "task"] as const;
 export const RunnerKind = z.enum(RUNNER_KINDS);
 export type RunnerKind = z.infer<typeof RunnerKind>;
 

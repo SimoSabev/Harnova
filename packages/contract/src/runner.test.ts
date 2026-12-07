@@ -50,6 +50,6 @@ describe("runner protocol (D-701)", () => {
     expect(runnerRoute("POST", "/api/runner/register?x=1")).toEqual({ kind: "register" });
   });
   it("the kinds a runner may take are effects that need Docker on the runner's machine", () => {
-    expect([...RUNNER_KINDS].sort()).toEqual(["baseline", "harness_scan", "mcp_vet"]);
+    expect([...RUNNER_KINDS].sort()).toEqual(["baseline", "harness_scan", "mcp_vet", "task"]);
   });
 });
