@@ -1,12 +1,16 @@
 # D-923: Harnova online on ONE server with Docker (docs/hosting.md). Deployed by Simo, never by the coder.
 #   caddy     the only open ports (443, and 80 for the certificate); TLS by Let's Encrypt for MANDAT_DOMAIN
 #   web       Next.js in online mode: profiles by Better Auth, one org per profile, keys sealed with MANDAT_KEK
-#   worker    runs the tasks: agents in sandboxes through the host's ROOTLESS Docker (SANDBOX_HARDENING, D-700)
+#   runner-api the worker's hosted port without tasks (MANDAT_WORKER_ROLE=api): GitHub webhooks and the runner protocol
+#             behind Caddy; no Docker socket, no keys (D-1041)
 #   llm-proxy the only service with a real key (AGENTS.md rule 2); org mode: each profile pays with its own key (D-925);
-#             meets the worker on `internal` and the agents' gates on mandat-upstream; never published
-#   research  SearXNG for research (its own network with internet access)
-#   postgres  the database (shim + migrations by the one-shot `migrate`); never published
-# The web keeps nothing on disk: a project by address is a request the worker clones into its mandat-home (D-932).
+#             meets the agents' gates on mandat-upstream; its admin port on the host's loopback only (for the worker)
+#   research  SearXNG for research (its own network with internet access); on the host's loopback only
+#   postgres  the database (shim + migrations by the one-shot `migrate`); on the host's loopback only
+# D-1040: the worker that runs the tasks is NOT in this file. It runs on the host as the user's systemd service
+# (deploy/worker/deploy.sh --stack online), with the host's rootless Docker, from this checkout: the sandbox images, the
+# bind mounts of its runs and the Docker socket are then all the host's own. MANDAT_HOME is its folder on the host.
+# The web keeps nothing on disk: a project by address is a request the worker clones into its MANDAT_HOME (D-932).
 name: harnova-online
 services:
   postgres:
@@ -17,12 +21,15 @@ services:
       POSTGRES_DB: mandat
     volumes:
       - pgdata:/var/lib/postgresql/data
+    # D-1040: the worker on the host signs in here as mandat_worker; loopback only, never the internet
+    # (Docker publishes no port of a container that is only on internal networks, hence `pg-host`)
+    ports: ["127.0.0.1:${MANDAT_PG_PORT:-5432}:5432"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d mandat"]
       interval: 2s
       timeout: 3s
       retries: 60
-    networks: [db]
+    networks: [db, pg-host]
     restart: unless-stopped
   migrate:
     image: postgres:17.6-alpine
@@ -88,45 +95,31 @@ services:
       retries: 12
       start_period: 20s
     restart: unless-stopped
-  worker:
+  # D-1041: the hosted port of `mandat worker` (/api/webhooks/*, /api/runner/*) without slots: it needs only the
+  # database and the runner key, never the Docker socket, the KEK or the proxy
+  runner-api:
     build: { context: .., dockerfile: docker/worker/Dockerfile }
     expose: ["8790"]
     environment:
       MANDAT_MODE: worker
       MANDAT_HOSTED: "1"
-      MANDAT_WORKER_ROLE: all
+      MANDAT_WORKER_ROLE: api
       MANDAT_WEBHOOK_HOST: 0.0.0.0
       MANDAT_WEBHOOK_PORT: "8790"
       MANDAT_RUNNER_JWT_SECRET: ${MANDAT_RUNNER_JWT_SECRET:?set MANDAT_RUNNER_JWT_SECRET (≥ 32 random characters)}
       MANDAT_DB_URL: postgresql://mandat_worker:${MANDAT_WORKER_DB_PASSWORD}@postgres:5432/mandat
-      MANDAT_KEK: ${MANDAT_KEK}
-      MANDAT_HOME: /home/mandat/.mandat
-      MANDAT_SEARXNG_URL: http://research:8080
-      DOCKER_HOST: unix:///run/mandat/docker.sock
-      # D-925: every run pays with its profile's own key (unsealed when the run starts, handed to the proxy's memory)
-      MANDAT_ORG_KEYS: "1"
-      MANDAT_PROXY_ADMIN_HOST: mandat-llm-proxy
-      # D-939, D-941: the worker's name in System status and the disk of its project mirrors (workers that share a
-      # volume share it); D-945: how long a stop waits for running tasks before handing them back
-      MANDAT_WORKER_HOST: ${MANDAT_WORKER_HOST:-main}
-      # stable across container restarts (a container's own hostname is not): the projects cloned here stay this disk's
-      MANDAT_STORAGE_ID: ${MANDAT_STORAGE_ID:-main}
-      MANDAT_DRAIN_SECONDS: ${MANDAT_DRAIN_SECONDS:-300}
-    volumes:
-      - ${MANDAT_ROOTLESS_DOCKER_SOCK:?set MANDAT_ROOTLESS_DOCKER_SOCK}:/run/mandat/docker.sock
-      - mandat-home:/home/mandat/.mandat
-      - mandat-proxy:/home/mandat/.mandat/proxy:ro
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8790/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 5s
       timeout: 3s
       retries: 24
-    networks: [edge, db, internal, research]
+    networks: [edge, db]
     depends_on:
       migrate: { condition: service_completed_successfully }
-      llm-proxy: { condition: service_healthy }
-    # D-945: SIGTERM drains (MANDAT_DRAIN_SECONDS); Docker waits this long before SIGKILL
-    stop_grace_period: 330s
     restart: unless-stopped
   caddy:
     image: caddy:2.10.2
@@ -146,18 +139,14 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
-  # the proxy's token secret, made once (32 random bytes); the proxy reads it, the worker mounts it read-only
-  proxy-init:
-    image: ${MANDAT_LLM_PROXY_IMAGE:?pnpm mandat images build}
-    user: "0:0"
-    entrypoint: ["node", "-e", "const fs=require('fs'),c=require('crypto'),d='/var/lib/mandat-proxy',f=d+'/secret';if(!fs.existsSync(f))fs.writeFileSync(f,c.randomBytes(32));fs.chmodSync(f,0o440);fs.chownSync(f,1000,1001);fs.chownSync(d,1000,1001);fs.chmodSync(d,0o750)"]
-    volumes:
-      - mandat-proxy:/var/lib/mandat-proxy
-    network_mode: none
-    restart: "no"
+  # D-1040: the proxy's token secret is a file in the worker's MANDAT_HOME (made by deploy.sh, mode 600, like
+  # `mandat proxy start` does on a computer); the proxy runs as the user that owns it (MANDAT_INFRA_USER: 0:0 under
+  # rootless Docker, the user's uid:gid otherwise) and the worker on the host reads it from the same folder
   llm-proxy:
     image: ${MANDAT_LLM_PROXY_IMAGE:?pnpm mandat images build}
-    expose: ["8787", "8788"]
+    user: ${MANDAT_INFRA_USER:?set MANDAT_INFRA_USER (deploy.sh does)}
+    # the worker's admin and inference calls; loopback only
+    ports: ["127.0.0.1:${MANDAT_PROXY_ADMIN_PORT:-8788}:8788", "127.0.0.1:${MANDAT_PROXY_INFERENCE_PORT:-8787}:8787"]
     environment:
       # D-925: the operator's keys are used only with MANDAT_PROXY_OPERATOR_FALLBACK=1; leave them empty otherwise
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
@@ -167,15 +156,13 @@ services:
       MANDAT_PROXY_OPERATOR_FALLBACK: ${MANDAT_PROXY_OPERATOR_FALLBACK:-0}
       MANDAT_PROXY_OPENAI_PRICES: ${MANDAT_PROXY_OPENAI_PRICES:-}
     volumes:
-      - mandat-proxy:/var/lib/mandat-proxy
+      - ${MANDAT_HOME:?set MANDAT_HOME (the worker's folder on the host)}/proxy:/var/lib/mandat-proxy
     networks:
-      internal: { aliases: [mandat-llm-proxy] }
-      upstream: { aliases: [mandat-llm-proxy] }
+      # D-1043: the gates ask for mandat-llm-proxy; another name only where a second stack shares the computer
+      upstream: { aliases: ["${MANDAT_GATE_LLM_PROXY:-mandat-llm-proxy}"] }
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    depends_on:
-      proxy-init: { condition: service_completed_successfully }
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8788/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 10s
@@ -185,6 +172,7 @@ services:
   research:
     image: searxng/searxng:2026.10.19-81371861f@sha256:5ed0323b5f5f8701264ef65e239a2bd83cb57098f2b971fa30bf79c06eeae271
     expose: ["8080"]
+    ports: ["127.0.0.1:${MANDAT_RESEARCH_PORT:-8780}:8080"]
     environment:
       SEARXNG_SECRET: ${MANDAT_SEARXNG_SECRET:?set MANDAT_SEARXNG_SECRET (random)}
       GRANIAN_HOST: 0.0.0.0
@@ -206,12 +194,11 @@ services:
 networks:
   edge: {}
   db: { internal: true }
-  internal: { internal: true }
+  # D-1040: only so that Postgres's loopback port exists (the worker on the host); no other service is on it
+  pg-host: {}
   research: {}
   # the shared bridge the worker's gates join (packages/sandbox ensureUpstreamNetwork); made here first, with this name
   upstream: { name: mandat-upstream }
 volumes:
   pgdata: {}
   caddy-data: {}
-  mandat-home: {}
-  mandat-proxy: {}

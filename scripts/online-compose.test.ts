@@ -14,25 +14,46 @@ const c = parse(readFileSync(path.join(root, "deploy/docker-compose.online.yml")
 const nets = (s: Svc | undefined): string[] => (Array.isArray(s?.networks) ? s.networks : Object.keys(s?.networks ?? {}));
 const aliases = (s: Svc | undefined, n: string): string[] => (Array.isArray(s?.networks) ? [] : (s?.networks?.[n]?.aliases ?? []));
 
-describe("deploy/docker-compose.online.yml (D-925)", () => {
-  const proxy = c.services["llm-proxy"];
-  const worker = c.services.worker;
+interface Full extends Svc { ports?: string[]; user?: string; volumes?: string[]; image?: string; build?: unknown }
+const svc = (n: string) => c.services[n] as Full | undefined;
+const loopbackOnly = (ports: string[] | undefined) => (ports ?? []).every((p) => p.startsWith("127.0.0.1:"));
+
+describe("deploy/docker-compose.online.yml (D-925, D-1040)", () => {
+  const proxy = svc("llm-proxy");
   it("the proxy runs in org mode; the operator fallback is off unless the operator sets it", () => {
     expect(proxy?.environment?.MANDAT_PROXY_ORG_KEYS).toBe("1");
     expect(proxy?.environment?.MANDAT_PROXY_OPERATOR_FALLBACK).toBe("${MANDAT_PROXY_OPERATOR_FALLBACK:-0}");
   });
-  it("the worker reads each org's keys and reaches the proxy's admin port by name", () => {
-    expect(worker?.environment?.MANDAT_ORG_KEYS).toBe("1");
-    expect(worker?.environment?.MANDAT_PROXY_ADMIN_HOST).toBe("mandat-llm-proxy");
-    expect(aliases(proxy, "internal")).toContain("mandat-llm-proxy");
-    expect(nets(worker)).toContain("internal");
+  it("D-1040: no worker container; the worker on the host reaches the proxy, research and Postgres on loopback only", () => {
+    expect(c.services.worker).toBeUndefined();
+    expect(c.services["proxy-init"]).toBeUndefined();
+    expect(proxy?.ports).toEqual(["127.0.0.1:${MANDAT_PROXY_ADMIN_PORT:-8788}:8788", "127.0.0.1:${MANDAT_PROXY_INFERENCE_PORT:-8787}:8787"]);
+    expect(svc("research")?.ports).toEqual(["127.0.0.1:${MANDAT_RESEARCH_PORT:-8780}:8080"]);
+    expect(svc("postgres")?.ports).toEqual(["127.0.0.1:${MANDAT_PG_PORT:-5432}:5432"]);
+    // Docker publishes nothing for a container that is only on internal networks
+    expect(nets(svc("postgres")).some((n) => c.networks[n]?.internal !== true)).toBe(true);
+    for (const [name, s] of Object.entries(c.services)) if (name !== "caddy") expect(loopbackOnly((s as Full).ports), name).toBe(true);
   });
-  it("the gates meet the proxy on mandat-upstream; no other service is there", () => {
+  it("D-1040: the proxy's secret is the file in the worker's MANDAT_HOME, read as its owner (as `mandat proxy start`)", () => {
+    expect(proxy?.volumes).toEqual(["${MANDAT_HOME:?set MANDAT_HOME (the worker's folder on the host)}/proxy:/var/lib/mandat-proxy"]);
+    expect(proxy?.user).toMatch(/^\$\{MANDAT_INFRA_USER:\?/);
+  });
+  it("the gates meet the proxy on mandat-upstream under the name they ask for (another only by choice, D-1043); no other service is there", () => {
     const up = Object.entries(c.networks).find(([, n]) => n.name === "mandat-upstream")?.[0];
     expect(up).toBeDefined();
     expect(c.networks[up as string]?.internal).not.toBe(true); // the proxy's way to the providers
-    expect(aliases(proxy, up as string)).toContain("mandat-llm-proxy");
+    expect(aliases(proxy, up as string)).toEqual(["${MANDAT_GATE_LLM_PROXY:-mandat-llm-proxy}"]);
     for (const [name, s] of Object.entries(c.services)) if (name !== "llm-proxy") expect(nets(s)).not.toContain(up);
+  });
+  it("D-1041: runner-api is the hosted port without tasks: role api, no Docker socket, no KEK, no proxy", () => {
+    const r = svc("runner-api");
+    expect(r?.environment?.MANDAT_WORKER_ROLE).toBe("api");
+    expect(r?.environment?.MANDAT_HOSTED).toBe("1");
+    expect(r?.volumes).toBeUndefined();
+    expect(JSON.stringify(r)).not.toMatch(/docker\.sock|MANDAT_KEK|MANDAT_ORG_KEYS|DOCKER_HOST/);
+    expect(nets(r).sort()).toEqual(["db", "edge"]);
+    const caddy = readFileSync(path.join(root, "deploy/online/Caddyfile"), "utf8");
+    expect(caddy.match(/reverse_proxy [^\n]+/g)).toEqual(["reverse_proxy runner-api:8790", "reverse_proxy runner-api:8790", "reverse_proxy web:3000"]);
   });
   it("D-926: the web signs in to Postgres as mandat_web, never as the superuser; migrate gives it its password", () => {
     expect(c.services.web?.environment?.MANDAT_DB_URL).toMatch(/^postgresql:\/\/mandat_web:\$\{MANDAT_WEB_DB_PASSWORD\}@postgres:5432\/mandat$/);
@@ -43,7 +64,7 @@ describe("deploy/docker-compose.online.yml (D-925)", () => {
     expect(sh).not.toMatch(/-v\s+pw=/); // never on the command line
   });
   it("D-931: the worker signs in as mandat_worker, never as the superuser; no service but migrate (and the one-shot backup, D-948) holds the superuser's password", () => {
-    expect(c.services.worker?.environment?.MANDAT_DB_URL).toMatch(/^postgresql:\/\/mandat_worker:\$\{MANDAT_WORKER_DB_PASSWORD\}@postgres:5432\/mandat$/);
+    expect(c.services["runner-api"]?.environment?.MANDAT_DB_URL).toMatch(/^postgresql:\/\/mandat_worker:\$\{MANDAT_WORKER_DB_PASSWORD\}@postgres:5432\/mandat$/);
     expect(c.services.migrate?.environment?.MANDAT_WORKER_DB_PASSWORD).toMatch(/^\$\{MANDAT_WORKER_DB_PASSWORD:\?/);
     const sh = readFileSync(path.join(root, "deploy/online/migrate.sh"), "utf8");
     expect(sh).toContain("\\getenv pw MANDAT_WORKER_DB_PASSWORD");
@@ -70,23 +91,24 @@ describe("the web without a disk; the VPS half for Vercel (D-932, D-935)", () =>
     expect(JSON.stringify(c.services.web ?? {})).not.toContain("mandat-home");
     expect(c.services.web?.environment?.MANDAT_HOME).toBeUndefined();
   });
-  const w = parse(readFileSync(path.join(root, "deploy/docker-compose.worker.yml"), "utf8")) as { services: Record<string, Svc & { ports?: unknown; environment?: Record<string, string> }> };
-  it("worker, proxy and search only; nothing listens on the host", () => {
-    expect(Object.keys(w.services).sort()).toEqual(["backup", "llm-proxy", "migrate", "proxy-init", "research", "worker"]);
-    for (const [name, s] of Object.entries(w.services)) expect(s.ports, name).toBeUndefined();
+  const w = parse(readFileSync(path.join(root, "deploy/docker-compose.worker.yml"), "utf8")) as { services: Record<string, Full> };
+  it("proxy, search and migrate only (D-1040: the worker runs on the host); only loopback ports", () => {
+    expect(Object.keys(w.services).sort()).toEqual(["backup", "llm-proxy", "migrate", "research"]);
+    for (const [name, s] of Object.entries(w.services)) expect(loopbackOnly(s.ports), name).toBe(true);
   });
-  it("the worker signs in to the hosted database as mandat_worker; migrate as its owner, without the shim", () => {
-    expect(w.services.worker?.environment?.MANDAT_DB_URL).toMatch(/^\$\{MANDAT_WORKER_DB_URL:\?/);
-    expect(w.services.worker?.environment?.MANDAT_ORG_KEYS).toBe("1");
+  it("migrate signs in as the hosted database's owner, without the shim; nothing else holds that password", () => {
     expect(w.services.migrate?.environment?.MANDAT_DB_SUPABASE).toBe("1");
-    expect(JSON.stringify(w.services.worker?.environment ?? {})).not.toContain("MANDAT_DB_ADMIN_URL");
+    for (const n of ["llm-proxy", "research"]) expect(JSON.stringify(w.services[n] ?? {}), n).not.toContain("MANDAT_DB_ADMIN");
     const sh = readFileSync(path.join(root, "deploy/online/migrate.sh"), "utf8");
     expect(sh).toMatch(/MANDAT_DB_SUPABASE/);
   });
-  it("the proxy and the gates as on the one-server stack: org mode, the operator's key only by choice", () => {
-    expect(w.services["llm-proxy"]?.environment?.MANDAT_PROXY_ORG_KEYS).toBe("1");
-    expect(w.services["llm-proxy"]?.environment?.MANDAT_PROXY_OPERATOR_FALLBACK).toBe("${MANDAT_PROXY_OPERATOR_FALLBACK:-0}");
-    expect(aliases(w.services["llm-proxy"], "upstream")).toContain("mandat-llm-proxy");
+  it("the proxy and the gates as on the one-server stack: org mode, the operator's key only by choice, its secret in MANDAT_HOME", () => {
+    const p = w.services["llm-proxy"];
+    expect(p?.environment?.MANDAT_PROXY_ORG_KEYS).toBe("1");
+    expect(p?.environment?.MANDAT_PROXY_OPERATOR_FALLBACK).toBe("${MANDAT_PROXY_OPERATOR_FALLBACK:-0}");
+    expect(aliases(p, "upstream")).toEqual(["${MANDAT_GATE_LLM_PROXY:-mandat-llm-proxy}"]);
+    expect(p?.volumes).toEqual(svc("llm-proxy")?.volumes);
+    expect(p?.ports).toEqual(svc("llm-proxy")?.ports);
   });
   it("Vercel builds the web from the monorepo: its packages first, Node 24", () => {
     const v = JSON.parse(readFileSync(path.join(root, "apps/web/vercel.json"), "utf8")) as { framework?: string; installCommand?: string; buildCommand?: string };

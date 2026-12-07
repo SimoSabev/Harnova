@@ -33,16 +33,21 @@ deploy/worker/deploy.sh
 
 Какво прави (D-950): проверява, преди да пипне нещо — не е root, Docker-ът е rootless, файлът е 600 и има всички имена
 (стойностите не се печатат); build, образите на пясъчника (не се публикуват), име на сървъра от hostname-а, после
-`docker compose up -d --build --wait`. Само проверката: `deploy/worker/deploy.sh --check`. Същата команда и обновява.
+`docker compose up -d --build --wait` за проксито, research и migrate. Самият worker тича на хоста (D-1040): deploy.sh
+пише `~/.config/harnova/worker.env` (само имената на worker-а, 600 — D-1042) и пуска `systemctl --user` услугата
+`harnova-worker`. Само проверката: `deploy/worker/deploy.sh --check`. Същата команда и обновява. Веднъж като root:
+`loginctl enable-linger mandat` (иначе услугата спира при изход). Дневник: `journalctl --user -u harnova-worker -f`.
 
 `migrate` минава и от този сървър; ако два сървъра деплойват едновременно, всяка миграция пак се прилага веднъж
 (advisory lock, D-949).
 
 ## Спиране и обновяване без загубени задачи
 
-`docker compose stop` (и всеки рестарт при обновяване) праща SIGTERM. Worker-ът спира да взима нови задачи, чака
-текущите до `MANDAT_DRAIN_SECONDS` (300 s), после връща недовършените на опашката (`worker_stopped`) и излиза (D-945).
-Docker чака 330 s (`stop_grace_period`), преди да го убие. Внезапна смърт (ток, OOM) → другите поемат задачите след 45 s.
+`systemctl --user stop harnova-worker` (и всеки `restart` при обновяване, deploy.sh го прави) праща SIGTERM.
+Worker-ът спира да взима нови задачи, чака текущите до `MANDAT_DRAIN_SECONDS` (300 s), после връща недовършените на
+опашката (`worker_stopped`) и излиза (D-945). systemd чака 330 s (`TimeoutStopSec`), преди да го убие; след падане го
+пуска пак след 5 s (`Restart=always`). Внезапна смърт (ток, OOM, `kill -9`) → другите поемат задачите след 45 s —
+проверено с истински пясъчник в `apps/worker/src/online/hosted-worker-real.docker.test.ts` (D-1044).
 
 ## Проверки на здравето (D-946)
 
@@ -51,7 +56,7 @@ Docker чака 330 s (`stop_grace_period`), преди да го убие. Вн
 | уеб жив | `GET /api/healthz` | процесът отговаря |
 | уеб готов | `GET /api/readyz` | базата отговаря до 2 s; иначе 503 `{"why":"db"}` |
 | има worker | `GET /api/readyz?need=worker` | и поне един жив worker; иначе 503 `{"why":"no_worker"}` (D-951) |
-| worker | `127.0.0.1:8790/readyz` в контейнера | база, свеж удар, не спира |
+| worker | `curl 127.0.0.1:8790/readyz` на хоста | база, свеж удар, не спира |
 
 Всяка дългоживееща услуга в compose има healthcheck и `restart: unless-stopped`.
 
@@ -108,6 +113,9 @@ docker compose -p harnova-worker --env-file ~/harnova-worker.env -f deploy/docke
 | `MANDAT_STORAGE_ID` | worker | дискът на клонингите; задължително на сървър само с worker |
 | `MANDAT_DRAIN_SECONDS` | worker | колко чака спирането (300, до 3600) |
 | `MANDAT_WORKER_REGISTRY` | worker | `0` изключва регистъра (само за отстраняване на проблеми) |
+| `MANDAT_HOME` | deploy.sh | папката на worker-а на хоста (по подразбиране `~/.mandat`): клонинги, пускания, тайната на проксито |
+| `MANDAT_PROXY_ADMIN_PORT`, `MANDAT_PROXY_INFERENCE_PORT`, `MANDAT_RESEARCH_PORT`, `MANDAT_PG_PORT` | compose, worker | портовете на `127.0.0.1` (8788, 8787, 8780, 5432) |
+| `MANDAT_GATE_LLM_PROXY` | compose, worker | друго име на проксито в `mandat-upstream`, само ако на машината има втори стек (D-1043) |
 | `MANDAT_EVENTS_DB_URL` | уеб | по избор: директна/session връзка за `LISTEN`; без нея — проверка на 2 s |
 | `MANDAT_BACKUP_HOST_DIR`, `MANDAT_BACKUP_KEEP` | backup | папката и колко копия |
 

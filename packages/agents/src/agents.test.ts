@@ -55,6 +55,7 @@ describe("adapters", () => {
     expect(fakeAdapter("it-only").id).toBe("fake:it-only");
     expect(isFakeScenario("honest-fix")).toBe(true);
     expect(isFakeScenario("nope")).toBe(false);
+    expect(isFakeScenario("proxy-fix")).toBe(true); // D-1044: the hosted e2e's agent (one call through the gate, then the fix)
   });
 });
 

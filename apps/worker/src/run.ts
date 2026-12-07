@@ -380,7 +380,7 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
     const user = x.infraUser ?? (await infraUserFor(docker).catch(() => ({ user: "1000:1000" }))).user;
     const ipv6Sysctl = x.ipv6Sysctl ?? (await probeIpv6(docker, images.sandbox));
     const sctx = { docker, runId, runDir, mandatHome: i.home, home: os.homedir(), image: images.sandbox, ipv6Sysctl };
-    const gctx = (tree: "agent" | "base" | "a" | "b") => ({ docker, runId, runDir, mandatHome: i.home, home: os.homedir(), tree, gateImage: images.gate, user, extraCa: host.extraCa, ...(x.llmProxyUrl !== undefined ? { llmProxyUrl: x.llmProxyUrl } : {}) });
+    const gctx = (tree: "agent" | "base" | "a" | "b") => ({ docker, runId, runDir, mandatHome: i.home, home: os.homedir(), tree, gateImage: images.gate, user, extraCa: host.extraCa, ...(x.llmProxyUrl !== undefined ? { llmProxyUrl: x.llmProxyUrl } : host.gateLlmProxyUrl !== undefined ? { llmProxyUrl: host.gateLlmProxyUrl } : {}) });
     let baseDir = "";
 
     // D-446: the stream of the run: the agent's lines, and the phases and provider problems the worker itself reports

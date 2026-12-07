@@ -12,3 +12,16 @@ describe("hostConfig: the proxy admin host", () => {
     expect(() => hostConfig({ MANDAT_PROXY_ADMIN_HOST: "a b" })).toThrow(/MANDAT_PROXY_ADMIN_HOST/);
   });
 });
+
+// D-1043: a second stack on one computer (the desktop app's proxy and the online trial's) — the gates of this worker's
+// runs meet ITS proxy under another name on mandat-upstream; unset = the name the gate image expects
+describe("hostConfig: the name the gates use for the proxy", () => {
+  it("defaults to none (the gate's own mandat-llm-proxy)", () => {
+    expect(hostConfig({}).gateLlmProxyUrl).toBeUndefined();
+  });
+  it("MANDAT_GATE_LLM_PROXY names a host on mandat-upstream; the gate gets its inference port", () => {
+    expect(hostConfig({ MANDAT_GATE_LLM_PROXY: "harnova-llm-proxy" }).gateLlmProxyUrl).toBe("http://harnova-llm-proxy:8787");
+    expect(() => hostConfig({ MANDAT_GATE_LLM_PROXY: "http://evil/x" })).toThrow(/MANDAT_GATE_LLM_PROXY/);
+    expect(() => hostConfig({ MANDAT_GATE_LLM_PROXY: "a b" })).toThrow(/MANDAT_GATE_LLM_PROXY/);
+  });
+});
