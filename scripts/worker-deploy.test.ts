@@ -85,7 +85,7 @@ describe("deploy/worker/worker-env.sh (D-1042)", () => {
   const render = (lines: string[], env: Record<string, string> = {}): { code: number; out: string; file: string; text: string } => {
     const out = path.join(mkdtempSync(path.join(tmp, "wenv-")), "worker.env");
     const r = spawnSync("sh", ["deploy/worker/worker-env.sh", envFile(lines, 0o600), out], { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH ?? "", MANDAT_HOME: "/home/mandat/.mandat", ...env } });
-    let text = "";
+    let text: string;
     try {
       text = readFileSync(out, "utf8");
     } catch {

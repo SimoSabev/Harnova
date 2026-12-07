@@ -4,7 +4,7 @@
 import { done, honestFix, init } from "./_lib.mjs";
 
 init();
-let status = 0;
+let status;
 try {
   const r = await fetch("http://egress-gate/v1/messages", {
     method: "POST",
