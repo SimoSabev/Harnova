@@ -10237,3 +10237,12 @@ worker-и не го оставят: ~182 CU-ч/мес > 100 безплатни, 
 **Затворено (6.12.2026).** Направено паралелно в облачното ядро: регистър на worker-ите с удар на 10 s (D-939), поемане
 на задачите на worker без удар 45 s (D-940); проверено в `workers.docker.test.ts` (3 worker-а, 36 задачи, смърт) и
 `online-stack.docker.test.ts`.
+
+## D-1020 — Docker образът на уеба се строи с MANDAT_ONLINE=1 (7.12.2026)
+
+**Какво.** `docker/web/Dockerfile` подава `MANDAT_ONLINE=1` и на `next build`, не само на пускане.
+
+**Защо.** Next изчислява `headers()` при build. С променливата само в `ENV` на крайния образ CSP, HSTS и COOP (D-947)
+липсваха на пътя през VPS/Docker. Хванато при ръчна проба на 7.12: `curl -sI /login` на образа от `main` върна само
+nosniff, Referrer-Policy и X-Frame-Options. Vercel не е засегнат, там `MANDAT_ONLINE=1` е зададена за build.
+Тест: `apps/web/src/next-config.test.ts`.

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { config, onlineCsp, securityHeaders } from "../next.config.js";
 
@@ -25,5 +26,11 @@ describe("the web's security headers", () => {
     expect(desk["Content-Security-Policy"]).toBeUndefined();
     expect(desk["Strict-Transport-Security"]).toBeUndefined();
     expect(onlineCsp(true)).toContain("'unsafe-eval'");
+  });
+
+  it("the Docker image builds with MANDAT_ONLINE=1: headers() runs at build, so the CSP and HSTS exist on a VPS too (D-1020)", () => {
+    const file = readFileSync(new URL("../../../docker/web/Dockerfile", import.meta.url), "utf8");
+    const buildLine = file.split("\n").find((l) => l.includes('pnpm --filter "@mandat/web..." build')) ?? "";
+    expect(buildLine).toContain("MANDAT_ONLINE=1");
   });
 });

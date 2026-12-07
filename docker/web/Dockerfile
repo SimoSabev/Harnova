@@ -8,7 +8,7 @@ COPY . .
 RUN --mount=type=cache,id=mandat-pnpm-store,target=/pnpm-store --mount=type=secret,id=extra_ca,required=false set -eu; \
     if [ -s /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
     pnpm install --frozen-lockfile --store-dir /pnpm-store --filter "@mandat/web..." \
- && NEXT_TELEMETRY_DISABLED=1 pnpm --filter "@mandat/web..." build
+ && NEXT_TELEMETRY_DISABLED=1 MANDAT_ONLINE=1 pnpm --filter "@mandat/web..." build
 
 FROM node:24.22.0-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
