@@ -9,6 +9,8 @@ export { runTask } from "./run.js";
 export type { RunHooks, RunInternals, RunTaskInput, RunTaskOutput } from "./run.js";
 export { LOCAL_DB_URL, dbUrl, inTransaction, isDbConnectionError, openDb } from "./online/db.js";
 export type { Db } from "./online/db.js";
+export { SUPABASE_ROOT_CAS, pgConnection } from "./online/db-tls.js";
+export type { PgConnection } from "./online/db-tls.js";
 export { MemoryOutbox, drainOutbox } from "./online/outbox.js";
 export type { OutboxKind, OutboxRow, OutboxStore } from "./online/outbox.js";
 export { PgOutbox, enqueueOutbox } from "./online/pg-outbox.js";

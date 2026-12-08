@@ -1,5 +1,6 @@
 import pg from "pg";
 import type { SqlClient } from "@mandat/ledger";
+import { pgConnection } from "./db-tls.js";
 
 // D-216: the worker talks to Postgres with `pg`. MANDAT_DB_URL (D-273); the local Supabase default is not a secret.
 export const LOCAL_DB_URL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
@@ -28,7 +29,7 @@ export function isDbConnectionError(e: unknown): boolean {
 }
 
 export function openDb(url: string): Db {
-  const pool = new pg.Pool({ connectionString: url, max: 5, connectionTimeoutMillis: 5000 });
+  const pool = new pg.Pool({ ...pgConnection(url), max: 5, connectionTimeoutMillis: 5000 }); // D-926: Supabase's roots
   // D-444: a connection that dies emits `error`; without a listener that ends the whole process. The next query reconnects.
   const ignore = (): void => undefined;
   pool.on("error", ignore);

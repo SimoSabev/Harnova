@@ -9481,3 +9481,29 @@ SUPERUSER attribute“ (42501, при първия деплой 5.12.2026). Но
 даде `service_role` (едно от [НП] на D-924 отпада). pnpm 12.14.0 в build-а на Vercel също работи (второ отпада).
 **Проверка.** `supabase/tests/web_role.test.sql`: функцията я има; собственик с CREATEROLE без SUPERUSER (като в
 Supabase) я пуска; тя наистина маха права, които ролята има.
+
+## D-926 — връзката със Supabase се проверява срещу корените на Supabase (7.12.2026)
+
+**Решение.** `pgConnection(url)` (`apps/worker/src/online/db-tls.ts`, износ и като `@mandat/worker/db-tls`): за адрес
+на Supabase (`*.pooler.supabase.com`, `*.supabase.co`) маха `sslmode`/`sslrootcert`/… от адреса и дава на `pg`
+`ssl: { ca: <двата корена на Supabase>, rejectUnauthorized: true }` — пълна проверка на CA и името. Други бази и изрично
+`sslmode=disable`/`no-verify` остават както са. През нея минават трите пула на онлайн режима: worker-ът (`openDb`),
+`apps/web/src/lib/server/db.ts` и пулът на Better Auth (`online/wiring.ts`).
+**Защо.** Регистрацията на живия сайт пропадаше: „Could not validate the database schema“. Причината
+(възпроизведена 7.12.2026 с фалшив потребител): сертификатът на pooler-а е от „Supabase Root 2021 CA“, който Node не
+познава, а `pg` 8 чете `sslmode=require` като `verify-full` → `SELF_SIGNED_CERT_IN_CHAIN` преди входа, затова в
+логовете на Supabase нямаше нищо. `sslmode=no-verify` стига до входа, но не проверява сървъра; тук проверката остава.
+`pg` подменя подадения `ssl` обект, ако адресът има `sslmode`, затова параметърът се маха
+[https://github.com/brianc/node-postgres/tree/master/packages/pg-connection-string, 7.12.2026].
+**Корените** са публични сертификати, копирани от CLI-я на Supabase
+[https://github.com/supabase/cli/tree/develop/apps/cli/src/command-internal/supabase-ca-templates, 7.12.2026]:
+prod-ca-2021 (SHA-256 `80:70:25:AD:…:CA:FA`, до 2031) — същият, който pooler-ът изпрати на 7.12.2026 — и prod-ca-2025
+(`5F:9B:77:95:…:9A:E2`, до 2035). Документацията на Supabase казва да се ползва коренът от таблото
+[https://supabase.com/docs/guides/platform/ssl-enforcement, 7.12.2026].
+**Проверено.** С помощника и фалшив потребител pooler-ът отговаря `user not found` (TLS и проверката минават) вместо
+грешка за сертификата. Стойността `MANDAT_DB_URL` на Vercel не се сменя.
+**Проверка.** `apps/worker/src/online/db-tls.test.ts` (отпечатъците; коренът 2021 подписва междинния сертификат на
+pooler-а; адрес на Supabase → проверка срещу корените и без `sslmode`; другото остава; подобен на вид чужд хост не е
+Supabase); `scripts/db-tls-wiring.test.ts` (трите пула минават през помощника).
+**Не е покрито:** `packages/memory` и `packages/research-mcp` отварят свои пулове с `MANDAT_DB_URL` без помощника — при
+worker на VPS срещу Supabase и те ще го искат (следваща стъпка, с worker-а).

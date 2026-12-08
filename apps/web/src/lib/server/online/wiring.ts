@@ -1,5 +1,6 @@
 import "server-only";
 import pg from "pg";
+import { pgConnection } from "@mandat/worker/db-tls";
 import { db } from "../db";
 import { createOnlineAuth, provisionProfile, type OnlineAuth } from "./auth";
 import { onlineConfig, type OnlineConfig } from "./config";
@@ -16,8 +17,9 @@ export function onlineSide(): Side | null {
   const g = globalThis as { [SLOT]?: Side };
   if (g[SLOT]) return g[SLOT];
   // D-923: search_path=better_auth comes from mandat_web's own role setting (a pooler may drop connection options); on
-  // Vercel each copy keeps a smaller pool, since many copies share the database's connections
-  const pool = new pg.Pool({ connectionString: config.dbUrl, max: process.env.VERCEL === "1" ? 2 : 5, idleTimeoutMillis: 10_000 });
+  // Vercel each copy keeps a smaller pool, since many copies share the database's connections; D-926: a Supabase address
+  // is checked against Supabase's roots
+  const pool = new pg.Pool({ ...pgConnection(config.dbUrl), max: process.env.VERCEL === "1" ? 2 : 5, idleTimeoutMillis: 10_000 });
   const auth = createOnlineAuth({
     database: pool,
     secret: config.secret,
