@@ -29,6 +29,7 @@ export function findConflicts(me: Touch, others: readonly Touch[]): Conflict[] {
  * a project whose mirror lives on another storage is left to a worker there.
  * D-1022: with `runnerGate` (the online server), a task whose agent needs a person's computer (a subscription or a saved
  * connection) is claimed only while a live runner of its team advertises that agent; otherwise it waits in the queue.
+ * D-1074: or, for a subscription, while its team's account is signed in on the hosted server on this worker's storage.
  */
 export async function claimNext(db: Db, by?: { worker: string; storage: string }, o: { runnerGate?: boolean } = {}): Promise<string | null> {
   const c = await db.connect();
@@ -42,7 +43,8 @@ export async function claimNext(db: Db, by?: { worker: string; storage: string }
               < coalesce((select (h.layers -> 'g' ->> 'wip_limit')::int from public.repos r join public.harness_profiles h on h.id = r.profile_id and h.status = 'approved' where r.id = t.repo_id), 3)
           and ($1::text is null or exists (select 1 from private.workers w where w.id = $1 and w.state = 'online'))
           and ($2::text is null or coalesce((select r.storage from public.repos r where r.id = t.repo_id), $2) = $2)
-          and (not $3::boolean or not private.agent_needs_runner(t.agent) or private.runner_can_take(t.org_id, t.agent))
+          and (not $3::boolean or not private.agent_needs_runner(t.agent) or private.runner_can_take(t.org_id, t.agent)
+               or private.hosted_account_ready(t.org_id, t.agent, $2))
         order by t.created_at limit 1 for update of t skip locked`,
       [by?.worker ?? null, by?.storage ?? null, o.runnerGate === true],
     );

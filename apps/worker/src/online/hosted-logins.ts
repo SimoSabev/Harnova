@@ -1,5 +1,5 @@
 import type { SqlClient } from "@mandat/ledger";
-import { HostedLoginCli, hostedProfileName, isSubscriptionLoginHost } from "@mandat/contract";
+import { HostedLoginCli, hostedProfileName, isSubscriptionLoginHost, parseAgentRef } from "@mandat/contract";
 import type { LoginState } from "@mandat/contract";
 
 // D-1073: the hosted worker's side of a subscription sign-in from the web (D-1072). The web queues a login in
@@ -183,4 +183,18 @@ export async function hostedLoginsLoop(w: Omit<HostedLoginWorker, "live">, o: { 
     await new Promise((r) => setTimeout(r, o.pollMs));
   }
   for (const l of state.live.values()) l.session.cancel();
+}
+
+/**
+ * D-1074: the profile a task of <cli>@<name> runs on here — the team's signed-in account of that name on this worker's
+ * storage (its volume is named from the account's id), or null (a connected computer runs it, or nobody yet).
+ */
+export async function hostedAccountFor(db: SqlClient, o: { org: string; agent: string; storage: string | null }): Promise<string | null> {
+  const r = parseAgentRef(o.agent);
+  if (r === null || !("via" in r) || r.via.kind !== "account" || !HostedLoginCli.safeParse(r.cli).success) return null;
+  const row = (await db.query<{ id: string }>(
+    "select id::text as id from public.subscription_accounts where org_id = $1::uuid and cli = $2 and name = $3 and state = 'signed_in' and ($4::text is null or storage = $4)",
+    [o.org, r.cli, r.via.name, o.storage],
+  )).rows[0];
+  return row ? hostedProfileName(row.id) : null;
 }

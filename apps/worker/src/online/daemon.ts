@@ -24,6 +24,7 @@ import type { RunTaskInput, RunTaskOutput } from "../run.js";
 import { loadChannels, providerOfAgent, refOf, ruleFor, spillAgent } from "./channels.js";
 import { channelQualityOf, forecastFor } from "./learn.js";
 import { remoteRouteOf, routeOf } from "./agent-route.js";
+import { hostedAccountFor } from "./hosted-logins.js";
 import { RunnerLostError, remoteRun } from "./remote-run.js";
 import { requeueForRunner } from "./workers.js";
 import { ConnectionStore } from "@mandat/llm-proxy";
@@ -292,8 +293,14 @@ export async function processTask(d: DaemonDeps, taskId: string): Promise<{ stat
   // D-295: claude@<profile> runs on that subscription profile; no channel selection, no proxy. D-392: codex@<account>
   // (ChatGPT) and claude+<connection> (a saved connection through the proxy) are fixed refs too.
   // D-1024: online, a subscription or a saved connection runs on the team's connected computer, never here
-  const remote = d.remoteRuns && agentNeedsRunner(t.agent) ? d.remoteRuns : null;
-  const route = remote ? remoteRouteOf(t.agent, t.model ?? null, await runnerCapsFor(d.db, t.org_id, t.agent)) : routeOf(t.agent, t.model ?? null, new ConnectionStore(d.home).list());
+  // D-1074: unless the team signed that subscription in on this server: then it runs here, on the account's own profile
+  const hostedProfile = d.remoteRuns && agentNeedsRunner(t.agent) ? await hostedAccountFor(d.db, { org: t.org_id, agent: t.agent, storage: d.claimAs?.storage ?? null }) : null;
+  const remote = d.remoteRuns && agentNeedsRunner(t.agent) && hostedProfile === null ? d.remoteRuns : null;
+  const route = remote
+    ? remoteRouteOf(t.agent, t.model ?? null, await runnerCapsFor(d.db, t.org_id, t.agent))
+    : hostedProfile !== null
+      ? routeOf(`${t.agent.slice(0, t.agent.indexOf("@"))}@${hostedProfile}`, t.model ?? null, [])
+      : routeOf(t.agent, t.model ?? null, new ConnectionStore(d.home).list());
   if (!route.ok) {
     log(`[daemon] ${t.id}: ${route.reason} for agent ${t.agent}`);
     const seq = await inTransaction(d.db, async (tx) => setState(tx, t, "HELD", { wait_reason: "no_channel" }));
