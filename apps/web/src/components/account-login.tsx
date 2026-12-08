@@ -14,7 +14,7 @@ const ERR: Record<string, Key> = { keys_unavailable: "error.keys_unavailable", n
 // D-369, D-387: `mandat login` from the web, one button. The unchanged Claude Code runs in a container of `pnpm local`; this form shows
 // Anthropic's sign-in address and passes the pasted code on. The code field clears itself; nothing is kept here.
 // D-393: `cli` = "codex" signs in to ChatGPT (`codex login --device-auth`): OpenAI's page and a one-time code to type there.
-export function AccountLogin({ suggested, cli = "claude", onDone }: { suggested: string; cli?: SubscriptionId; onDone?: (name: string) => void }) {
+export function AccountLogin({ suggested, cli = "claude", hosted = false, onDone }: { suggested: string; cli?: SubscriptionId; /** D-1075: signed in on the hosted server; the note above says where */ hosted?: boolean; onDone?: (name: string) => void }) {
   const router = useRouter();
   const t = useT();
   const [s, setS] = useState<LoginState>({ state: "idle" });
@@ -114,7 +114,7 @@ export function AccountLogin({ suggested, cli = "claude", onDone }: { suggested:
       )}
       {v.show === "form" && note && <p className={`text-sm ${s.state === "failed" ? "text-bad" : "text-ok"}`} role={s.state === "failed" ? "alert" : "status"}>{note}</p>}
       {err && <p className="text-sm text-bad" role="alert">{err}</p>}
-      <p className="text-xs text-mute">{cli === "codex" ? t("keys.login.privacyChatgpt") : cli === "claude" ? t("keys.login.privacy") : t("keys.login.privacyAny", { provider: SUBSCRIPTIONS[cli].label })}</p>
+      {!hosted && <p className="text-xs text-mute">{cli === "codex" ? t("keys.login.privacyChatgpt") : cli === "claude" ? t("keys.login.privacy") : t("keys.login.privacyAny", { provider: SUBSCRIPTIONS[cli].label })}</p>}
     </div>
   );
 }
