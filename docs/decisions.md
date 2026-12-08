@@ -10492,3 +10492,23 @@ pooler-а; адрес на Supabase → проверка срещу корени
 Supabase); `scripts/db-tls-wiring.test.ts` (трите пула минават през помощника).
 **Не е покрито:** `packages/memory` и `packages/research-mcp` отварят свои пулове с `MANDAT_DB_URL` без помощника — при
 worker на VPS срещу Supabase и те ще го искат (следваща стъпка, с worker-а).
+
+## D-1049 — онлайн вход и с Google и GitLab, освен GitHub (8.12.2026)
+
+**Решение.** Онлайн уебът дава бутони „Продължи с GitHub / Google / GitLab“; всеки се показва само ако двете стойности
+на неговото OAuth приложение са зададени (`MANDAT_AUTH_<GITHUB|GOOGLE|GITLAB>_ID` и `_SECRET`). Списъкът и адресът на
+страницата за вход на всеки са на едно място (`SOCIAL` в `apps/web/src/lib/server/online/config.ts`); формата праща към
+`/api/auth/social/<доставчик>`, сървърът пренасочва само към адрес от този списък (неизвестен или незададен →
+`/login?e=off`). Callback: `<BETTER_AUTH_URL>/api/online-auth/callback/<доставчик>`. CSP `form-action` пуска
+`https://accounts.google.com` и `https://gitlab.com` до GitHub, защото 303 след изпращане на форма се проверява по
+`form-action`. Старият `/api/auth/github` остава.
+**Защо.** Симо (8.12.2026): вход „с Google, GitHub и подобни, които са релевантни“. За инструмент за код това са
+доставчиците на хранилища (GitHub, GitLab) и най-разпространеният общ профил (Google). Microsoft/Apple не са добавени: Apple
+иска платен developer акаунт и ключ, който изтича, Microsoft — регистрация в Entra; при нужда е ред в `SOCIAL`.
+Доставчиците ги има в Better Auth 1.7.14 (`@better-auth/core/social-providers`: google → `accounts.google.com/o/oauth2/v2/auth`,
+gitlab → `gitlab.com/oauth/authorize`) [https://www.better-auth.com/docs/authentication/google,
+https://www.better-auth.com/docs/authentication/gitlab, 8.12.2026]. Свързването на профили с един и същ имейл е по
+подразбиране на Better Auth (само при потвърден от доставчика имейл).
+**Проверка.** `online/config.test.ts` (всеки само с двете половини), `online/routes.test.ts` (Google и GitLab
+пренасочват към своя вход със своя callback; незададен или непознат → `/login?e=off`), `next-config.test.ts` (form-action).
+**[НП]:** истински вход през Google и GitLab — след като Симо направи двете OAuth приложения.

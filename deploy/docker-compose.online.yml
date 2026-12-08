@@ -79,6 +79,10 @@ services:
       MANDAT_KEK: ${MANDAT_KEK:?set MANDAT_KEK (64 hex characters)}
       MANDAT_AUTH_GITHUB_ID: ${MANDAT_AUTH_GITHUB_ID:-}
       MANDAT_AUTH_GITHUB_SECRET: ${MANDAT_AUTH_GITHUB_SECRET:-}
+      MANDAT_AUTH_GOOGLE_ID: ${MANDAT_AUTH_GOOGLE_ID:-}
+      MANDAT_AUTH_GOOGLE_SECRET: ${MANDAT_AUTH_GOOGLE_SECRET:-}
+      MANDAT_AUTH_GITLAB_ID: ${MANDAT_AUTH_GITLAB_ID:-}
+      MANDAT_AUTH_GITLAB_SECRET: ${MANDAT_AUTH_GITLAB_SECRET:-}
       # D-928: the same proxies Caddy trusts (a CDN in front); empty = only Caddy's one address is believed
       MANDAT_TRUSTED_PROXIES: ${MANDAT_TRUSTED_PROXIES:-}
     read_only: true

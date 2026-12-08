@@ -88,7 +88,7 @@
    ```
    Caddy сам взима сертификата при първото пускане.
 
-## 3. GitHub вход (по избор)
+## 3. Вход с GitHub, Google и GitLab (по избор)
 
 Без него входът е само с имейл и парола. С него се появява бутон „Влез с GitHub“.
 
@@ -98,6 +98,16 @@
 3. Authorization callback URL: `https://harnova.example.org/api/online-auth/callback/github`
    (точно това; тестът `routes.test.ts` го пази).
 4. Запази Client ID → `MANDAT_AUTH_GITHUB_ID`, генерирай Client secret → `MANDAT_AUTH_GITHUB_SECRET`.
+
+Google и GitLab (D-1049) — по същия начин, всеки с отделен бутон, щом и двете му стойности са зададени:
+
+- **Google:** Google Cloud Console → APIs & Services → OAuth consent screen (External, обхвати `openid`, `email`,
+  `profile`), после Credentials → Create credentials → OAuth client ID → Web application
+  (https://console.cloud.google.com/apis/credentials). Authorized redirect URI:
+  `https://harnova.example.org/api/online-auth/callback/google` → `MANDAT_AUTH_GOOGLE_ID`, `MANDAT_AUTH_GOOGLE_SECRET`.
+- **GitLab:** gitlab.com → Edit profile → Applications → Add new application
+  (https://gitlab.com/-/user_settings/applications), обхват `read_user`, Confidential. Redirect URI:
+  `https://harnova.example.org/api/online-auth/callback/gitlab` → `MANDAT_AUTH_GITLAB_ID`, `MANDAT_AUTH_GITLAB_SECRET`.
 
 ## 4. Кодът и образите на пясъчника
 
@@ -165,6 +175,7 @@ install -m 600 /dev/null ~/harnova-online.env && nano ~/harnova-online.env
 | `MANDAT_PROXY_OPENAI_PRICES` | по избор: цени на моделите на OpenAI (JSON); без тях OpenAI модели не се пускат |
 | `MANDAT_TRUSTED_PROXIES` | по избор: диапазоните на CDN пред Caddy (D-928); без CDN — празно |
 | `MANDAT_AUTH_GITHUB_ID`, `MANDAT_AUTH_GITHUB_SECRET` | от стъпка 3 (по избор) |
+| `MANDAT_AUTH_GOOGLE_ID`, `MANDAT_AUTH_GOOGLE_SECRET`, `MANDAT_AUTH_GITLAB_ID`, `MANDAT_AUTH_GITLAB_SECRET` | от стъпка 3 (по избор, D-1049) |
 
 ## 6. Пускане (бутонът за деплой)
 

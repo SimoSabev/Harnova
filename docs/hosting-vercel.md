@@ -83,6 +83,8 @@ deploy/worker/deploy.sh
 | `MANDAT_DB_URL` | `postgresql://mandat_web.<project ref>:<MANDAT_WEB_DB_PASSWORD>@<transaction хост>:6543/postgres?sslmode=require` |
 | `ENABLE_EXPERIMENTAL_COREPACK` | `1` |
 | `MANDAT_AUTH_GITHUB_ID`, `MANDAT_AUTH_GITHUB_SECRET` | по избор; Callback `https://<домейн>/api/online-auth/callback/github` |
+| `MANDAT_AUTH_GOOGLE_ID`, `MANDAT_AUTH_GOOGLE_SECRET` | по избор; Callback `https://<домейн>/api/online-auth/callback/google` (D-1049) |
+| `MANDAT_AUTH_GITLAB_ID`, `MANDAT_AUTH_GITLAB_SECRET` | по избор; Callback `https://<домейн>/api/online-auth/callback/gitlab` (D-1049) |
 
 `MANDAT_TRUSTED_PROXIES` не трябва: на Vercel адресът за лимита на входа е `x-vercel-forwarded-for`, който Vercel пише
 сам (D-934) [https://vercel.com/docs/headers/request-headers, 5.12.2026].
