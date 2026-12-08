@@ -421,6 +421,8 @@ export const bg: Record<Key, string> = {
   "login.toSignup": "Нямаш профил? Създай нов",
   "login.toSignin": "Имаш профил? Влез",
   "login.github": "Продължи с GitHub",
+  "login.google": "Продължи с Google",
+  "login.gitlab": "Продължи с GitLab",
   "login.or": "или",
 
   "subs.title": "Абонаменти",

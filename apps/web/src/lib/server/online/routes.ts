@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { seeOther } from "../guard";
 import { MIN_PASSWORD, type OnlineAuth } from "./auth";
+import { SOCIAL, isSocial } from "./config";
 
 // D-920: the sign-in page's plain HTML forms (they work without JavaScript) → Better Auth's server API. Every answer is
 // a 303 redirect: to "/" with Better Auth's session cookie on success, back to /login with a reason code otherwise.
@@ -30,10 +31,12 @@ export async function signUpOnline(auth: OnlineAuth, req: Request): Promise<Resp
   return redirect(req, `/login?mode=signup&e=${res?.status === 429 ? "slow" : "signup"}`);
 }
 
-export async function githubOnline(auth: OnlineAuth, req: Request): Promise<Response> {
-  const res = await auth.api.signInSocial({ body: { provider: "github", callbackURL: "/" }, headers: req.headers, asResponse: true }).catch(() => null);
+/** D-1049: "Continue with GitHub / Google / GitLab" — a 303 to that provider's own sign-in page, or back when it is off. */
+export async function socialOnline(auth: OnlineAuth, req: Request, provider: string): Promise<Response> {
+  if (!isSocial(provider)) return redirect(req, "/login?e=off");
+  const res = await auth.api.signInSocial({ body: { provider, callbackURL: "/" }, headers: req.headers, asResponse: true }).catch(() => null);
   const url = res?.ok ? ((await res.json().catch(() => null)) as { url?: unknown } | null)?.url : null;
-  if (typeof url !== "string" || !url.startsWith("https://github.com/")) return redirect(req, "/login?e=off");
+  if (typeof url !== "string" || !url.startsWith(`${SOCIAL[provider].origin}/`)) return redirect(req, "/login?e=off");
   const headers = new Headers({ location: url });
   for (const c of res?.headers.getSetCookie() ?? []) headers.append("set-cookie", c);
   return new Response(null, { status: 303, headers });

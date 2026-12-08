@@ -23,7 +23,7 @@ function setup(o: { github?: boolean } = {}) {
     database: memoryAdapter(store),
     secret: SECRET,
     baseURL: BASE,
-    github: o.github ? { clientId: "gh-test-id", clientSecret: "gh-test-secret" } : null,
+    social: o.github ? { github: { clientId: "gh-test-id", clientSecret: "gh-test-secret" } } : {},
     provision: (p) => provisionProfile(db, p),
   });
   const call = (path: string, init: RequestInit & { json?: unknown } = {}) => {

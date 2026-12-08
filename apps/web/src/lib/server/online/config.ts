@@ -7,11 +7,24 @@ import { z } from "zod";
 type Env = Record<string, string | undefined>;
 
 export interface OAuthPair { clientId: string; clientSecret: string }
+
+/**
+ * D-1049: the ways in besides email + password. Each is on only with both halves of its OAuth app; `origin` is where its
+ * sign-in page lives (the redirect is checked against it, and the CSP's form-action lists it).
+ */
+export const SOCIAL = {
+  github: { env: "GITHUB", origin: "https://github.com" },
+  google: { env: "GOOGLE", origin: "https://accounts.google.com" },
+  gitlab: { env: "GITLAB", origin: "https://gitlab.com" },
+} as const;
+export type Social = keyof typeof SOCIAL;
+export const SOCIALS = Object.keys(SOCIAL) as Social[];
+export const isSocial = (v: string): v is Social => Object.hasOwn(SOCIAL, v);
 export interface OnlineConfig {
   secret: string;
   baseURL: string;
   dbUrl: string;
-  github: OAuthPair | null;
+  social: Partial<Record<Social, OAuthPair>>;
   /** the key-encryption key for the profiles' API keys (private.api_keys, D-313); null = keys cannot be saved */
   kek: Buffer | null;
   trustedOrigins: string[];
@@ -52,14 +65,18 @@ export function onlineConfig(env: Env = process.env): OnlineConfig | null {
   const secret = env.BETTER_AUTH_SECRET ?? "";
   const dbUrl = env.MANDAT_DB_URL ?? "";
   if (!baseURL || secret.length < 32 || !dbUrl) return null;
-  const id = env.MANDAT_AUTH_GITHUB_ID;
-  const gh = env.MANDAT_AUTH_GITHUB_SECRET;
+  const social: Partial<Record<Social, OAuthPair>> = {};
+  for (const p of SOCIALS) {
+    const clientId = env[`MANDAT_AUTH_${SOCIAL[p].env}_ID`];
+    const clientSecret = env[`MANDAT_AUTH_${SOCIAL[p].env}_SECRET`];
+    if (clientId && clientSecret) social[p] = { clientId, clientSecret };
+  }
   const kek = Kek.safeParse(env.MANDAT_KEK);
   return {
     secret,
     baseURL,
     dbUrl,
-    github: id && gh ? { clientId: id, clientSecret: gh } : null,
+    social,
     kek: kek.success ? Buffer.from(kek.data, "hex") : null,
     trustedOrigins: [baseURL],
     trustedProxies: trustedProxies(env.MANDAT_TRUSTED_PROXIES),

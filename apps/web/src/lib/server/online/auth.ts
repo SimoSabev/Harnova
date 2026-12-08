@@ -3,9 +3,10 @@ import { betterAuth } from "better-auth";
 import { z } from "zod";
 import { asService, UUID } from "../sql";
 import type { Db } from "../sql";
+import type { Social } from "./config";
 
-// D-920: the online web's sign-in — Better Auth (MIT, D-495) with email + password, and GitHub when its OAuth app is
-// set. A profile's id is a UUID and is also its auth.users id, so the harness's RLS (auth.uid()) works as it is. On
+// D-920: the online web's sign-in — Better Auth (MIT, D-495) with email + password, and GitHub, Google or GitLab when
+// its OAuth app is set (D-1049). A profile's id is a UUID and is also its auth.users id, so the harness's RLS (auth.uid()) works as it is. On
 // sign-up the profile gets its own org (private.online_provision): the org is the tenant of every table, so profiles
 // never see each other's projects, tasks, keys or memory. Cookies are httpOnly, SameSite=Lax, Secure on https;
 // Better Auth refuses a state-changing request from an untrusted Origin (kept on under test runners too); sign-in and
@@ -21,7 +22,8 @@ export interface OnlineAuthOptions {
   database: Parameters<typeof betterAuth>[0]["database"];
   secret: string;
   baseURL: string;
-  github?: OAuthApp | null;
+  /** D-1049: GitHub, Google, GitLab — the ones whose OAuth app is set */
+  social?: Partial<Record<Social, OAuthApp>>;
   /** makes the profile's auth.users row and personal org; a failure undoes nothing in Better Auth, so it is idempotent */
   provision: (p: Profile) => Promise<string>;
   /** D-928: the proxies in front of Caddy whose X-Forwarded-For hops are skipped (MANDAT_TRUSTED_PROXIES) */
@@ -43,7 +45,7 @@ export function createOnlineAuth(o: OnlineAuthOptions) {
     telemetry: { enabled: false },
     session: { expiresIn: 60 * 60 * 24 * 14, updateAge: 60 * 60 * 24 },
     emailAndPassword: { enabled: true, minPasswordLength: MIN_PASSWORD, maxPasswordLength: 200, autoSignIn: true },
-    socialProviders: o.github ? { github: { clientId: o.github.clientId, clientSecret: o.github.clientSecret } } : {},
+    socialProviders: Object.fromEntries(Object.entries(o.social ?? {}).map(([k, v]) => [k, { clientId: v.clientId, clientSecret: v.clientSecret }])),
     databaseHooks: {
       user: { create: { after: async (u) => void (await o.provision({ id: u.id, email: u.email, name: u.name })) } },
     },

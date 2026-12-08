@@ -6,6 +6,7 @@ import { getT } from "../../i18n/server";
 import type { Key } from "../../i18n/t";
 import { HARNESS, pageName } from "../../lib/brand";
 import { authMode, currentUser } from "../../lib/server/auth";
+import type { Social } from "../../lib/server/online/config";
 import { onlineMethods } from "../../lib/server/online/wiring";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +14,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: pageName((await getT())("login.title")) };
 }
 
+const SOCIAL_LABEL: Record<Social, Key> = { github: "login.github", google: "login.google", gitlab: "login.gitlab" };
 const ERR: Record<string, Key> = { bad: "login.err.bad", no_org: "login.err.no_org", origin: "login.err.origin", off: "login.err.off", short: "login.err.short", signup: "login.err.signup", fields: "login.err.fields", slow: "login.err.slow" };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ e?: string; mode?: string }> }) {
@@ -22,10 +24,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const mode = authMode();
   // D-368: `pnpm local` has no login; from this computer the user is already in, from anywhere else never
   if (mode === "local" && (await currentUser())) redirect("/");
-  // D-920: the online web — sign in, or create a profile (?mode=signup); GitHub when its OAuth app is set
+  // D-920: the online web — sign in, or create a profile (?mode=signup); GitHub, Google, GitLab when their OAuth app is set (D-1049)
   if (mode === "online" && (await currentUser())) redirect("/");
   const signup = mode === "online" && sp.mode === "signup";
-  const github = mode === "online" && onlineMethods().github;
+  const social = mode === "online" ? onlineMethods().social : [];
   const local = <code className="font-mono">pnpm local</code>;
   return (
     <main id="main" className="flex min-h-screen items-center justify-center px-4">
@@ -75,11 +77,15 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             {mode === "online" && <p className="text-center text-sm"><a className="text-accent underline-offset-2 hover:underline" href="/login?mode=signup">{t("login.toSignup")}</a></p>}
           </form>
         )}
-        {github && (
-          <form className="mt-4" action="/api/auth/github" method="post">
+        {social.length > 0 && (
+          <div className="mt-4 space-y-2">
             <p className="mb-3 text-center text-xs text-mute">{t("login.or")}</p>
-            <button className={`${btn.secondary} w-full`} type="submit">{t("login.github")}</button>
-          </form>
+            {social.map((p) => (
+              <form key={p} action={`/api/auth/social/${p}`} method="post">
+                <button className={`${btn.secondary} w-full`} type="submit">{t(SOCIAL_LABEL[p])}</button>
+              </form>
+            ))}
+          </div>
         )}
       </div>
     </main>

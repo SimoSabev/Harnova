@@ -1,5 +1,5 @@
-import { github } from "../../../../lib/server/auth-routes";
+import { social } from "../../../../lib/server/auth-routes";
 
-// D-920: "Continue with GitHub" — only when the OAuth app is set.
+// D-920: "Continue with GitHub"; kept for old pages, the form now posts to /api/auth/social/github (D-1049).
 export const dynamic = "force-dynamic";
-export const POST = (req: Request) => github(req);
+export const POST = (req: Request) => social(req, "github");

@@ -1,7 +1,7 @@
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { describe, expect, it } from "vitest";
 import { createOnlineAuth, sessionUser } from "./auth";
-import { githubOnline, signInOnline, signOutOnline, signUpOnline } from "./routes";
+import { socialOnline, signInOnline, signOutOnline, signUpOnline } from "./routes";
 
 // D-920: the sign-in page's forms → Better Auth; every answer is a 303 with the session cookie or a reason code.
 const BASE = "http://online.test";
@@ -9,13 +9,14 @@ const SECRET = "test-secret-not-real-0123456789abcdef0123456789"; // test value 
 const PASSWORD = "correct-horse-battery-staple"; // test value only
 
 let seq = 0;
-function setup(github = false) {
+const PAIRS = { github: { clientId: "gh-test-id", clientSecret: "gh-test-secret" }, google: { clientId: "go-test-id", clientSecret: "go-test-secret" }, gitlab: { clientId: "gl-test-id", clientSecret: "gl-test-secret" } };
+function setup(social: boolean | "all" = false) {
   const provisioned: string[] = [];
   const auth = createOnlineAuth({
     database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
     secret: SECRET,
     baseURL: BASE,
-    github: github ? { clientId: "gh-test-id", clientSecret: "gh-test-secret" } : null,
+    social: social === "all" ? PAIRS : social ? { github: PAIRS.github } : {},
     provision: (p) => {
       provisioned.push(p.id);
       return Promise.resolve("org");
@@ -63,10 +64,22 @@ describe("online sign-in forms (D-920)", () => {
   });
 
   it("GitHub: a redirect to github.com only when the OAuth app is set", async () => {
-    expect(where(await githubOnline(setup().auth, form("/api/auth/github", {})))).toBe("/login?e=off");
-    const on = await githubOnline(setup(true).auth, form("/api/auth/github", {}));
+    expect(where(await socialOnline(setup().auth, form("/api/auth/social/github", {}), "github"))).toBe("/login?e=off");
+    const on = await socialOnline(setup(true).auth, form("/api/auth/social/github", {}), "github");
     expect(on.headers.get("location")).toMatch(/^https:\/\/github\.com\/login\/oauth\/authorize/);
     // docs/hosting.md: the GitHub OAuth app's callback is <BETTER_AUTH_URL>/api/online-auth/callback/github
     expect(new URL(on.headers.get("location") ?? "").searchParams.get("redirect_uri")).toBe(`${BASE}/api/online-auth/callback/github`);
+  });
+
+  it("D-1049: Google and GitLab go to their own sign-in, each with its callback; an unknown or unset one does not", async () => {
+    const s = setup("all");
+    const google = await socialOnline(s.auth, form("/api/auth/social/google", {}), "google");
+    expect(google.headers.get("location")).toMatch(/^https:\/\/accounts\.google\.com\/o\/oauth2\/v2\/auth/);
+    expect(new URL(google.headers.get("location") ?? "").searchParams.get("redirect_uri")).toBe(`${BASE}/api/online-auth/callback/google`);
+    const gitlab = await socialOnline(s.auth, form("/api/auth/social/gitlab", {}), "gitlab");
+    expect(gitlab.headers.get("location")).toMatch(/^https:\/\/gitlab\.com\/oauth\/authorize/);
+    expect(new URL(gitlab.headers.get("location") ?? "").searchParams.get("redirect_uri")).toBe(`${BASE}/api/online-auth/callback/gitlab`);
+    expect(where(await socialOnline(setup(true).auth, form("/api/auth/social/google", {}), "google"))).toBe("/login?e=off");
+    expect(where(await socialOnline(s.auth, form("/api/auth/social/evil", {}), "evil"))).toBe("/login?e=off");
   });
 });

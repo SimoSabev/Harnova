@@ -3,7 +3,7 @@ import pg from "pg";
 import { pgConnection } from "@mandat/worker/db-tls";
 import { db } from "../db";
 import { createOnlineAuth, provisionProfile, type OnlineAuth } from "./auth";
-import { onlineConfig, type OnlineConfig } from "./config";
+import { SOCIALS, onlineConfig, type OnlineConfig, type Social } from "./config";
 
 // D-920: one Better Auth per server process, over its own small pool whose search_path starts with better_auth
 // (its four tables; no user role may read them). Provisioning (auth.users + the personal org) goes over the harness
@@ -24,7 +24,7 @@ export function onlineSide(): Side | null {
     database: pool,
     secret: config.secret,
     baseURL: config.baseURL,
-    github: config.github,
+    social: config.social,
     trustedProxies: config.trustedProxies,
     ipHeaders: config.ipHeaders,
     rateLimitStorage: "database",
@@ -35,6 +35,7 @@ export function onlineSide(): Side | null {
 }
 
 /** Which ways in the sign-in page offers. */
-export function onlineMethods(): { github: boolean } {
-  return { github: Boolean(onlineConfig()?.github) };
+export function onlineMethods(): { social: Social[] } {
+  const c = onlineConfig();
+  return { social: c ? SOCIALS.filter((p) => c.social[p]) : [] };
 }

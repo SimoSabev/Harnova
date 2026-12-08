@@ -435,6 +435,8 @@ export const en = {
   "login.toSignup": "No profile yet? Create one",
   "login.toSignin": "Have a profile? Sign in",
   "login.github": "Continue with GitHub",
+  "login.google": "Continue with Google",
+  "login.gitlab": "Continue with GitLab",
   "login.or": "or",
 
   // settings and preferences (D-305)

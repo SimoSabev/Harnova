@@ -20,12 +20,18 @@ describe("online config (D-920)", () => {
   });
 
   it("GitHub only with both halves of its OAuth app; the KEK only as 64 hex characters", () => {
-    expect(onlineConfig(BASE)).toMatchObject({ github: null, kek: null });
+    expect(onlineConfig(BASE)).toMatchObject({ social: {}, kek: null });
     const full = onlineConfig({ ...BASE, MANDAT_AUTH_GITHUB_ID: "gh-id", MANDAT_AUTH_GITHUB_SECRET: "gh-test", MANDAT_KEK: KEK });
-    expect(full?.github).toEqual({ clientId: "gh-id", clientSecret: "gh-test" });
+    expect(full?.social.github).toEqual({ clientId: "gh-id", clientSecret: "gh-test" });
     expect(full?.kek?.length).toBe(32);
-    expect(onlineConfig({ ...BASE, MANDAT_AUTH_GITHUB_ID: "gh-id" })?.github).toBeNull();
+    expect(onlineConfig({ ...BASE, MANDAT_AUTH_GITHUB_ID: "gh-id" })?.social.github).toBeUndefined();
     expect(onlineConfig({ ...BASE, MANDAT_KEK: "not-hex" })?.kek).toBeNull();
+  });
+
+  it("Google and GitLab like GitHub: each only with both halves of its OAuth app", () => {
+    expect(onlineConfig(BASE)?.social).toEqual({});
+    const all = onlineConfig({ ...BASE, MANDAT_AUTH_GITHUB_ID: "gh-id", MANDAT_AUTH_GITHUB_SECRET: "gh-test", MANDAT_AUTH_GOOGLE_ID: "go-id", MANDAT_AUTH_GOOGLE_SECRET: "go-test", MANDAT_AUTH_GITLAB_ID: "gl-id" });
+    expect(all?.social).toEqual({ github: { clientId: "gh-id", clientSecret: "gh-test" }, google: { clientId: "go-id", clientSecret: "go-test" } });
   });
 
   it("the local owner wins: the desktop never turns into the online web by a stray variable", () => {

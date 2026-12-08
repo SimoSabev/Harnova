@@ -17,7 +17,7 @@ describe("the web's security headers", () => {
   it("D-947 online: a CSP that refuses framing, other origins' scripts and connections, plus HSTS; the desktop has neither", () => {
     const on = Object.fromEntries(securityHeaders({ MANDAT_ONLINE: "1", NODE_ENV: "production" }).map((x) => [x.key, x.value]));
     const csp = on["Content-Security-Policy"] ?? "";
-    for (const d of ["default-src 'self'", "frame-ancestors 'none'", "connect-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self' https://github.com"]) expect(csp).toContain(d);
+    for (const d of ["default-src 'self'", "frame-ancestors 'none'", "connect-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self' https://github.com https://accounts.google.com https://gitlab.com"]) expect(csp).toContain(d);
     expect(csp).not.toContain("unsafe-eval");
     expect(csp).not.toMatch(/script-src[^;]*https?:/);
     expect(on["Strict-Transport-Security"]).toMatch(/^max-age=63072000; includeSubDomains$/);

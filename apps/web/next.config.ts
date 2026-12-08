@@ -1,8 +1,8 @@
 import type { NextConfig } from "next";
 
 // D-947: the online web (MANDAT_ONLINE=1 at build) adds a Content-Security-Policy and HSTS. Framing is refused twice
-// (frame-ancestors and X-Frame-Options); scripts and connections only from this origin, forms only here or to GitHub's
-// sign-in. 'unsafe-inline' stays for Next's inline boot scripts and the sandboxed visual frames (srcdoc inherits the
+// (frame-ancestors and X-Frame-Options); scripts and connections only from this origin, forms only here or to GitHub's,
+// Google's or GitLab's sign-in. 'unsafe-inline' stays for Next's inline boot scripts and the sandboxed visual frames (srcdoc inherits the
 // policy) — a nonce per request is the follow-up. The desktop (127.0.0.1, voice, local models) keeps its old headers.
 export function onlineCsp(dev: boolean): string {
   return [
@@ -15,7 +15,7 @@ export function onlineCsp(dev: boolean): string {
     "frame-src 'self' blob: data:",
     "frame-ancestors 'none'",
     "base-uri 'self'",
-    "form-action 'self' https://github.com",
+    "form-action 'self' https://github.com https://accounts.google.com https://gitlab.com", // D-1049: the sign-in redirects
     "object-src 'none'",
     "upgrade-insecure-requests",
   ].join("; ");

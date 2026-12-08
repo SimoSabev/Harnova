@@ -5,11 +5,11 @@ import { authMode, supabaseServer } from "./auth";
 import { db } from "./db";
 import { CSRF_COOKIE, checkOrigin, secureRequest, seeOther } from "./guard";
 import { onlineSide } from "./online/wiring";
-import { signInOnline, signOutOnline, signUpOnline, githubOnline } from "./online/routes";
+import { signInOnline, signOutOnline, signUpOnline, socialOnline } from "./online/routes";
 import { SESSION_COOKIE, SESSION_TTL_S, devLogin, sessionSecret, signSession } from "./session";
 
 // POST /api/auth/login (form) and /api/auth/logout. Origin check; the CSRF cookie (double submit) is set on login.
-// D-920: in the online web the same forms go to Better Auth (online/routes.ts) and sign-up and GitHub are added.
+// D-920: in the online web the same forms go to Better Auth (online/routes.ts) and sign-up and GitHub, Google, GitLab are added (D-1049).
 const back = (_req: Request, path: string) => seeOther(path);
 
 async function setCsrf(req: Request): Promise<void> {
@@ -27,11 +27,11 @@ export async function signup(req: Request): Promise<Response> {
   return res;
 }
 
-export async function github(req: Request): Promise<Response> {
+export async function social(req: Request, provider: string): Promise<Response> {
   const side = onlineSide();
   if (!checkOrigin(req) || !side) return back(req, "/login?e=off");
   await setCsrf(req);
-  return githubOnline(side.auth, req);
+  return socialOnline(side.auth, req, provider);
 }
 
 export async function login(req: Request): Promise<Response> {
