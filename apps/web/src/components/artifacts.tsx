@@ -218,9 +218,9 @@ function SvgFrame({ spec, t }: { spec: Extract<VisualSpec, { kind: "svg" }>; t: 
   );
 }
 
-export function VisualCard({ spec, t, from }: { spec: VisualSpec; t: T; /** a model sent it */ from?: "model" }) {
+export function VisualCard({ spec, t, from, still = false }: { spec: VisualSpec; t: T; /** a model sent it */ from?: "model"; /** D-1053: no landing animation */ still?: boolean }) {
   return (
-    <figure data-visual={spec.kind} className="land min-w-0 rounded-xl border border-line bg-panel px-3 py-2.5">
+    <figure data-visual={spec.kind} className={`${still ? "" : "land "}min-w-0 rounded-xl border border-line bg-panel px-3 py-2.5`}>
       <figcaption className="mb-2 flex items-baseline justify-between gap-2 text-xs font-medium text-mute">
         <span>{spec.title}</span>
         <span className="flex items-center gap-2">
@@ -240,13 +240,13 @@ export function VisualCard({ spec, t, from }: { spec: VisualSpec; t: T; /** a mo
 }
 
 /** The artifacts of a run, in the order their steps were reached; a new one lands with the accent flash. */
-export function ArtifactGrid({ artifacts, t }: { artifacts: readonly Artifact[]; t: T }) {
+export function ArtifactGrid({ artifacts, t, still = false }: { artifacts: readonly Artifact[]; t: T; still?: boolean }) {
   if (artifacts.length === 0) return null;
   return (
     <div data-artifacts="" className="grid gap-3 sm:grid-cols-2">
       {artifacts.map((a) => (
         <div key={a.id} data-artifact={a.id} data-step={a.step} className={a.spec.kind === "timeline" ? "sm:col-span-2" : undefined}>
-          <VisualCard spec={a.spec} t={t} />
+          <VisualCard spec={a.spec} t={t} still={still} />
         </div>
       ))}
     </div>

@@ -264,7 +264,7 @@ export function LiveTask({ id, initial, canAct, agentName, view, shots, details,
             {files.length === 0 && view.diffOmitted !== null && <p className="rounded-xl bg-raised px-4 py-3 text-sm text-mute">{t("res.tooLarge", { mb: t.num(view.diffOmitted / 1048576, 1) })}</p>}
             {shots}
             <RunFlow run={run} t={t} />
-            <ArtifactGrid artifacts={run.artifacts.filter((a) => a.id !== "map" && a.id !== "verdict")} t={t} />
+            <ArtifactGrid artifacts={run.artifacts.filter((a) => a.id !== "map" && a.id !== "verdict")} t={t} still />
             {view.twin && <TwinBox twin={view.twin} canAct={canAct} waiting={s.key === "review"} taskId={task.id} />}
             {files.length > 0 && <LocalActions taskId={task.id} repoId={view.repoId} files={files.map((f) => f.path)} />}
             <details className="rounded-xl border border-line px-4 py-3">

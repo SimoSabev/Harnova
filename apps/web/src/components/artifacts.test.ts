@@ -106,3 +106,11 @@ describe("ModelText (D-900): a model draws by sending data", () => {
     expect(h).not.toContain("<b>x</b>");
   });
 });
+
+// D-1053: a card lands while it arrives live; on a finished task nothing arrives, so nothing fades in.
+describe("ArtifactGrid on a finished task (D-1053)", () => {
+  it("still: the cards do not animate in", () => {
+    expect(html(createElement(ArtifactGrid, { artifacts: run.artifacts, t }))).toMatch(/class="land /);
+    expect(html(createElement(ArtifactGrid, { artifacts: run.artifacts, t, still: true }))).not.toMatch(/\bland\b/);
+  });
+});
