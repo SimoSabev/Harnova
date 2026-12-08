@@ -267,3 +267,13 @@ export function lockAllowlist(pm: PackageManager, raw: string | null): LockAllow
   }
   return npmAllowlistFromLockfile(j);
 }
+
+/**
+ * D-1047: an empty JS project (the base tree has neither package.json nor the lockfile) has nothing to install.
+ * Without this the first task on a new project (the interview) stopped before the agent with INFRA:LOCKFILE_BASE.
+ * A package.json without a lockfile keeps the strict install: that one is still an error.
+ */
+export function emptyProjectConfig<T extends { runtime: { install: string } }>(rc: T, base: { packageJson: boolean; lockfile: boolean }): T {
+  if (base.packageJson || base.lockfile || rc.runtime.install === "none") return rc;
+  return { ...rc, runtime: { ...rc.runtime, install: "none" } };
+}

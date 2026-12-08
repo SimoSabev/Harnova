@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INSTALL_ARGV, LOCKFILE, bunAllowlist, installCommand, isBerryLock, lockAllowlist, pnpmAllowlist, yarnAllowlist } from "./lockfiles.js";
+import { INSTALL_ARGV, LOCKFILE, bunAllowlist, emptyProjectConfig, installCommand, isBerryLock, lockAllowlist, pnpmAllowlist, yarnAllowlist } from "./lockfiles.js";
 import { packageManagerOf } from "./schemas.js";
 
 const PNPM = `lockfileVersion: '9.0'
@@ -229,5 +229,21 @@ describe("lockfiles (D-301)", () => {
     expect(lockAllowlist("yarn", YARN).ok).toBe(true);
     expect(paths(lockAllowlist("pnpm", null))).toBe("missing_lockfile");
     expect(lockAllowlist("npm", JSON.stringify({ lockfileVersion: 3, packages: { "": {} } })).ok).toBe(true);
+  });
+});
+
+describe("emptyProjectConfig (D-1047)", () => {
+  const rc = { runtime: { install: "npm ci --ignore-scripts" as const, node: "24" as const }, tests: { command: "npx vitest run" } };
+  it("a base tree with neither package.json nor a lockfile installs nothing", () => {
+    expect(emptyProjectConfig(rc, { packageJson: false, lockfile: false }).runtime.install).toBe("none");
+  });
+  it("a package.json or a lockfile keeps the strict install: a missing lockfile is still an error", () => {
+    expect(emptyProjectConfig(rc, { packageJson: true, lockfile: false })).toBe(rc);
+    expect(emptyProjectConfig(rc, { packageJson: false, lockfile: true })).toBe(rc);
+  });
+  it("leaves the rest of the config as it is", () => {
+    const out = emptyProjectConfig(rc, { packageJson: false, lockfile: false });
+    expect(out.tests).toBe(rc.tests);
+    expect(out.runtime.node).toBe("24");
   });
 });
