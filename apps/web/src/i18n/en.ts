@@ -776,6 +776,7 @@ export const en = {
   "keys.login.fail.not_logged_in": "The sign-in did not finish. Try again.",
   "keys.login.fail.timeout": "Time ran out (10 min). Try again.",
   "keys.login.fail.cancelled": "The sign-in was cancelled.",
+  "keys.login.fail.no_server": "The server did not take the sign-in. Try again in a moment; if it keeps happening, the task server is off.",
   "keys.logout": "Remove",
   "keys.logoutConfirm": "Remove the account “{name}”? Its sign-in is deleted from this computer.",
   "keys.loggedOut": "The account was removed.",

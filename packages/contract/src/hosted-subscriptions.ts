@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AccountName, LoginFailure } from "./local-control.js";
-import { SUBSCRIPTIONS, isSubscriptionLoginHost } from "./subscriptions.js";
+import { isSubscriptionLoginHost } from "./subscriptions.js";
 
 // D-1070: a subscription signed in on Harnova online itself, without a computer of the person's. The person signs in to
 // the unmodified CLI through the vendor's own flow, in a container on the hosted worker; the login stays in a profile
@@ -36,9 +36,8 @@ export const isHostedProfileName = (s: string): boolean => /^h[0-9a-f]{16}$/.tes
 /** A login row: queued (no worker yet) → starting → waiting_code → checking → done | failed | cancelled. */
 export const HostedLoginStep = z.enum(["queued", "starting", "waiting_code", "waiting_device", "checking", "done", "failed", "cancelled"]);
 export type HostedLoginStep = z.infer<typeof HostedLoginStep>;
-/** no_server: no hosted worker took the login in time (the server is off or has no Docker) */
-export const HostedLoginFailure = z.union([LoginFailure, z.literal("no_server")]);
-export type HostedLoginFailure = z.infer<typeof HostedLoginFailure>;
+/** no_server (D-1072): no hosted worker took the login in time (the server is off or has no Docker) */
+export const HostedLoginFailure = LoginFailure;
 
 export const HostedLogin = z
   .object({
@@ -50,6 +49,5 @@ export const HostedLogin = z
     failure: HostedLoginFailure.nullable(),
   })
   .strict()
-  .refine((l) => l.url === null || isSubscriptionLoginHost(l.cli, l.url), "the vendor's page only")
-  .refine((l) => SUBSCRIPTIONS[l.cli].login.method === "paste_code" || l.state !== "waiting_code", "a code only where the vendor asks for one");
+  .refine((l) => l.url === null || isSubscriptionLoginHost(l.cli, l.url), "the vendor's page only");
 export type HostedLogin = z.infer<typeof HostedLogin>;

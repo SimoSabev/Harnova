@@ -757,6 +757,7 @@ export const bg: Record<Key, string> = {
   "keys.login.fail.not_logged_in": "Входът не завърши. Опитай пак.",
   "keys.login.fail.timeout": "Изтече времето (10 мин). Опитай пак.",
   "keys.login.fail.cancelled": "Входът е отказан.",
+  "keys.login.fail.no_server": "Сървърът не пое входа. Опитай пак след малко; ако се повтаря, сървърът за задачи е спрян.",
   "keys.logout": "Махни",
   "keys.logoutConfirm": "Да махна ли акаунта „{name}“? Входът му се изтрива от този компютър.",
   "keys.loggedOut": "Акаунтът е махнат.",

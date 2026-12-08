@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { Connection, ConnectionId, KeyHint, ModelId, Preferences } from "@mandat/contract";
-import type { AddConnectionReply, ConnectionsReply } from "@mandat/contract";
+import type { AddConnectionReply, ConnectionsReply, HostedLoginCli } from "@mandat/contract";
 import { pgKeyStore, requestProjectAdd, waitProjectAdd } from "@mandat/worker";
 import type { KeysClient, KeysStatus } from "../keys";
 import { asService, asUser } from "../sql";
+import { hostedLogins } from "./hosted-logins";
 import type { Db } from "../sql";
 
 // D-921: the online web's KeysClient. On the desktop the same interface talks to `mandat local` (keys.ts,
@@ -22,6 +23,8 @@ export interface OnlineKeysDeps {
   who: () => Promise<Who | null>;
   /** D-932: how long "Add project" waits for the worker's clone before it answers `queued` (default 50 s) */
   projectWaitMs?: number;
+  /** D-1072: the subscriptions that sign in on the hosted worker (MANDAT_HOSTED_SUBSCRIPTIONS); none = not offered */
+  hosted?: readonly HostedLoginCli[];
 }
 
 type Slot = "anthropic" | "openai" | "research:exa" | "voice:elevenlabs";
@@ -38,6 +41,7 @@ type Settings = z.infer<typeof Settings>;
 
 export function onlineKeys(d: OnlineKeysDeps): KeysClient {
   const sql = { query: <T>(text: string, params?: unknown[]) => asService(d.db, (s) => s.query<T>(text, params)) };
+  const logins = hostedLogins(sql, d.hosted ?? []);
   const store = (w: Who) => {
     if (!d.kek) throw new Error("no KEK");
     return pgKeyStore(sql, w.org, d.kek);
@@ -134,9 +138,10 @@ export function onlineKeys(d: OnlineKeysDeps): KeysClient {
     // the key check needs a request through the proxy of the worker; online it is not offered (unknown = null)
     checkConnection: nothing(null),
     // needs the person's computer (D-921): no folders, no local mirrors, no CLI sign-in, no system jobs, no local servers
-    accounts: nothing([]),
-    login: nothing({ ok: false as const, error: "online_unavailable" }),
-    logout: nothing(null),
+    // D-1072: a Claude subscription signs in on the hosted worker, through the database (online/hosted-logins.ts)
+    accounts: async () => (await as(false, (w) => logins.accounts(w))) ?? [],
+    login: async (op) => (await as(false, (w) => logins.login(w, op))) ?? { ok: false as const, error: "online_unavailable" },
+    logout: async (name, cli) => as(false, (w) => logins.logout(w, name, cli)),
     folders: nothing(null),
     foundProjects: nothing(null),
     addProject: nothing(null),

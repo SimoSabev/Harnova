@@ -75,7 +75,8 @@ export function findDeviceLogin(text: string): { url: string; code: string } | n
 export const LoginStart = z.object({ name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/), cli: LoginCliId.default("claude") }).strict();
 export type LoginStart = z.infer<typeof LoginStart>;
 
-export const LoginFailure = z.enum(["busy", "images_missing", "start_failed", "no_url", "invalid_code", "not_logged_in", "timeout", "cancelled"]);
+/** D-1072: no_server = online, no hosted worker took the sign-in in time */
+export const LoginFailure = z.enum(["busy", "images_missing", "start_failed", "no_url", "invalid_code", "not_logged_in", "timeout", "cancelled", "no_server"]);
 export type LoginFailure = z.infer<typeof LoginFailure>;
 
 export const LoginState = z.discriminatedUnion("state", [
