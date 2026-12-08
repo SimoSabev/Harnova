@@ -64,7 +64,7 @@ export function SubscriptionsPanel({ cards, canManage, titled = true, hostedOnly
                     <AccountLogout name={c.name} cli={c.cli} />
                   </div>
                 )}
-                {renew === c.name && <AccountLogin suggested={c.name} cli={c.cli} onDone={() => setRenew(null)} />}
+                {renew === c.name && <AccountLogin suggested={c.name} cli={c.cli} hosted={hostedOnly?.includes(c.cli) ?? false} onDone={() => setRenew(null)} />}
               </li>
             );
           })}
@@ -99,7 +99,7 @@ export function SubscriptionsPanel({ cards, canManage, titled = true, hostedOnly
               {picked === "codex" && <p className="text-sm text-mute">{t("subs.codexDevice")}</p>}
               {/* D-464: Kimi Code, MiniMax — the plan is for personal, interactive use; say so before the sign-in */}
               {SUBSCRIPTIONS[picked].terms.harness === "unclear" && <p className="text-sm text-warn" role="note">{t("subs.termsUnclear", { product: SUBSCRIPTIONS[picked].label })}</p>}
-              <AccountLogin suggested={suggestAccountName(picked, taken)} cli={picked} onDone={close} />
+              <AccountLogin suggested={suggestAccountName(picked, taken)} cli={picked} hosted={hostedOnly?.includes(picked) ?? false} onDone={close} />
             </>
           )}
         </div>
