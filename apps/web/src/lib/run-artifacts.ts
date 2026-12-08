@@ -178,8 +178,10 @@ export function taskArtifacts(x: TaskRunInput, t: T): RunArtifacts {
   const hidden = x.evidence.find((e) => e.detector === "D5.hidden");
 
   // queued: the sandbox is being prepared — already the step in progress
-  const sandbox: VisualStepState = queued || running ? "now" : agentFailed ? "fail" : "done";
-  const recheck: VisualStepState = checking ? "now" : judged ? "done" : "next";
+  // D-1047: a verdict whose export never ran (INFRA while preparing) — the agent's work never came out, nothing was rechecked
+  const neverExported = judged && x.evidence.some((e) => e.detector === "EXPORT" && e.status === "n/a");
+  const sandbox: VisualStepState = queued || running ? "now" : agentFailed || neverExported ? "fail" : "done";
+  const recheck: VisualStepState = checking ? "now" : neverExported ? "skip" : judged ? "done" : "next";
   const verdict: VisualStepState = !judged ? "next" : task.last_result === "FAILED" ? "fail" : "done";
   const ledger: VisualStepState = task.verdict_id !== null ? "done" : "next";
   const oracle: VisualStepState = hidden ? (hidden.status === "fail" ? "fail" : "done") : "skip";

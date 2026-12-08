@@ -151,6 +151,16 @@ describe("taskArtifacts: a task's run, live (D-900)", () => {
     valid(r);
   });
 
+  it("D-1047: stopped while preparing (INFRA before the agent, export never ran): the sandbox failed, the recheck never ran", () => {
+    const evidence: FeedCheck[] = [
+      { detector: "EXPORT", status: "n/a", summary: "not run", signature: null },
+      { detector: "D1.base_tests", status: "n/a", summary: "not run", signature: null },
+      { detector: "INFRA", status: "unknown", summary: "base lockfile rejected", signature: "INFRA:LOCKFILE_BASE:-" },
+    ];
+    const r = taskArtifacts({ task: task({ state: "HELD", last_result: "UNKNOWN", verdict_id: "v1", reasons: ["infra:lockfile_base", "INFRA:LOCKFILE_BASE:-"] }), lines: [], evidence, now: 0 }, t);
+    expect(states(r)).toBe("interview:skip spec:done oracle:skip sandbox:fail recheck:skip verdict:done ledger:done");
+  });
+
   it("the agent failed before any check: the sandbox step failed, no verdict", () => {
     const r = taskArtifacts({ task: task({ state: "BLOCKED", last_result: "FAILED" }), lines: [], evidence: [], now: 0 }, t);
     expect(r.flow.find((s) => s.id === "sandbox")?.state).toBe("fail");
