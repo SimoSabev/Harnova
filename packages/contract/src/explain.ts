@@ -33,6 +33,9 @@ const T: Record<string, Record<Lang, (id: string) => string>> = {
   "D12:visual_diff": { bg: (id) => `Страницата ${id} изглежда различно от base; сравни преди и след.`, en: (id) => `Page ${id} looks different from base; compare before and after.` },
   "D12:not_run": { bg: () => "Промяната пипа интерфейса, но проверката в браузър не можа да върви (няма dev команда, образ или приложението не тръгна).", en: () => "The change touches the UI, but the browser check could not run (no dev command, no image, or the app did not start)." },
   "REVIEW:high": { bg: (id) => `Съветникът намира сериозен проблем в ${id}; човек решава.`, en: (id) => `The advisor finds a serious problem in ${id}; a human decides.` },
+  // D-1047: the run stopped while preparing the base tree, before the agent; the file and the fix, not a code
+  "INFRA:LOCKFILE_BASE": { bg: () => "Проверката спря преди агента (агентът не е пускан): проектът има package.json, но няма lockfile (package-lock.json v3, pnpm-lock.yaml, yarn.lock или bun.lock), или той е стар. Мандат инсталира само пакетите от lockfile-а. Пусни npm install в проекта и комитни package-lock.json.", en: () => "The check stopped before the agent (the agent did not run): the project has a package.json but no lockfile (package-lock.json v3, pnpm-lock.yaml, yarn.lock or bun.lock), or it is an old one. Mandat installs only what the lockfile lists. Run npm install in the project and commit package-lock.json." },
+  "INFRA:INSTALL_BASE": { bg: () => "Инсталирането на зависимостите на base кода не мина, затова няма проверка. Провери дали npm ci минава локално с този lockfile.", en: () => "Installing the base code's dependencies failed, so there is no check. Check that npm ci passes locally with this lockfile." },
   "INFRA:same_uid": { bg: () => "Проверката е вървяла със същия потребител като агента: съвет, без изолация.", en: () => "The check ran as the agent's own user: advice only, no isolation." },
 };
 
