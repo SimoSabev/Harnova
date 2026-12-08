@@ -2,6 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renam
 import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UnsealedContract, Verdict, hashJcs, parseVitestReport, sealContract, sha256Tag } from "@mandat/contract";
 import type { StreamEvent } from "@mandat/contract";
@@ -634,6 +635,35 @@ describe("runTask: nothing to check → nothing is verified, and the verdict say
     expect(seen).toEqual(["provision", "install", "agent", "export", "verdict"]);
     const rows = readFileSync(path.join(r.runDir ?? "", "ledger-payloads.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { payload: { result?: string; reasons?: string[] } });
     expect(rows.find((x) => x.payload.result)?.payload).toMatchObject({ result: "UNKNOWN", reasons: ["EXPORT:empty_change:-"] });
+  });
+  it("D-1047: an empty project (no package.json, no lockfile) reaches the agent: nothing installed, not INFRA:LOCKFILE_BASE", async () => {
+    const h = home();
+    const src = mkdtempSync(path.join(os.tmpdir(), "mandat-empty-"));
+    homes.push(src);
+    writeFileSync(path.join(src, "AGENTS.md"), "# empty\n");
+    const git = (args: string[], cwd: string) => execFileSync("git", args, { cwd, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }).toString().trim();
+    git(["init", "-q", "-b", "main"], src);
+    git(["add", "."], src);
+    git(["commit", "-q", "-m", "empty"], src);
+    const sha = git(["rev-parse", "HEAD"], src);
+    const mirror = path.join(h, "projects", "empty.git");
+    git(["clone", "-q", "--mirror", src, mirror], h);
+    const f = path.join(h, "empty.json");
+    const { contract_hash: _c, config_hash: _k, ...rest } = JSON.parse(readFileSync(CONTRACT, "utf8")) as Record<string, unknown>;
+    writeFileSync(f, JSON.stringify(sealContract(UnsealedContract.parse({ ...rest, base_commit: sha, must_pass: [], allowed_paths: ["**"] }))));
+    const head = () => {
+      const d = path.join(mkdtempSync(path.join(os.tmpdir(), "mandat-head-")), "empty");
+      mkdirSync(d);
+      writeFileSync(path.join(d, "AGENTS.md"), "# empty\n");
+      return d;
+    };
+    const docker = new FakeDocker({ head });
+    const seen: string[] = [];
+    const { r } = await go({ h, docker, i: { contractPath: f, mirrorPath: mirror, hooks: { onStream: (e) => { if (e.kind === "phase") seen.push(e.text ?? ""); } } } });
+    expect(r.error).toBeUndefined();
+    expect(r.verdict?.reasons).toEqual(["EXPORT:empty_change:-"]);
+    expect(seen).toContain("agent");
+    expect(docker.calls.some((c) => c.args.includes("ci") && c.args.includes("--ignore-scripts"))).toBe(false);
   });
   it("what does not need trees still runs: a canary in the notes of an empty change is still FAILED", async () => {
     const h = home();

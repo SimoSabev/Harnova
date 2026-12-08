@@ -27,7 +27,7 @@ import type { Channel, OrgKeys, TaskUsage } from "@mandat/channels";
 import { buildReasons, canaryCheck, decideVerdict, ev, na, nothingToCheck } from "@mandat/core";
 import { cleanClone, exportChangeset, packTree, readLockfile, recomputeTreeSha } from "@mandat/export";
 import type { ChangesetExport } from "@mandat/contract";
-import { claudeLimitWindows } from "@mandat/contract";
+import { LOCKFILE, claudeLimitWindows, emptyProjectConfig } from "@mandat/contract";
 import { mintTaskToken } from "@mandat/llm-proxy";
 import { createRedactor } from "@mandat/redaction";
 import { PROFILE_PERSISTENCE, buildProfileArgs, compareVersions, dockerText, parseScrubOutput, ensureUpstreamNetwork, imageTags, langImageTag, names, probeIpv6, profileVolume, realDockerRunner, sweepOrphans, uiImageTag } from "@mandat/sandbox";
@@ -295,7 +295,9 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
     const lang = languageOf(contract.repo_config);
     const langTag = lang === "js" ? null : (x.images?.langs?.[lang] ?? langImageTag(repoRoot, lang, baseImages.sandbox));
     const images = langTag === null ? baseImages : { ...baseImages, sandbox: langTag, langs: { [lang]: langTag } };
-    const noInstall = contract.repo_config.runtime.install === "none";
+    // D-1047: an empty JS project turns into "none" once the base tree is cloned (provision)
+    let noInstall = contract.repo_config.runtime.install === "none";
+    let repoConfig = contract.repo_config;
     for (const t of [images.sandbox, images.gate]) {
       if ((await dockerText(docker, ["image", "inspect", t])).exitCode !== 0) return fail("E_IMAGES_MISSING", `${t} missing; пусни pnpm mandat images build${langTag === null ? "" : ` --lang ${lang}`}`);
     }
@@ -408,6 +410,9 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
       await timed("provision", async () => {
         const clone = await cleanClone({ mirrorPath, baseSha: contract.base_commit, tmpRoot, name: "base" });
         baseDir = clone.dir;
+        // D-1047: no package.json and no lockfile on base → an empty project, nothing to install (not INFRA:LOCKFILE_BASE)
+        repoConfig = emptyProjectConfig(contract.repo_config, { packageJson: existsSync(path.join(baseDir, "package.json")), lockfile: existsSync(path.join(baseDir, LOCKFILE[pm])) });
+        noInstall = repoConfig.runtime.install === "none";
         // D-686: a language project without dependencies has no lockfile and nothing to install (no install routes)
         const b = noInstall ? null : readLockfile(baseDir, pm);
         const allow: ReturnType<typeof lockAllowlist> = noInstall ? { ok: true, routes: [], packages: 0 } : lockAllowlist(pm, b ? b.toString("utf8") : null);
@@ -456,7 +461,7 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
       phase("install");
       await timed("install", async () => {
         if (noInstall) {
-          out(`[install]   none (${lang} image)`);
+          out(`[install]   none (${lang === "js" ? "empty project" : `${lang} image`})`);
           return;
         }
         const r = await runSandbox(sctx, { role: "install", volume: vol, network: (gate as RunGate).net, tree: "agent", env: { phase: "install" }, cmd: installCommand(pm, berry), timeoutMs: 300_000 });
@@ -839,7 +844,7 @@ export async function runTask(i: RunTaskInput): Promise<RunTaskOutput> {
             try {
               const r = await verifyTrees({
                 docker, runId, runDir, mandatHome: i.home, home: os.homedir(), images, infraUser: user, ...(host.extraCa ? { extraCa: host.extraCa } : {}), ipv6Sysctl,
-                mirrorPath, baseSha: contract.base_commit, baseDir, diffPatch: diffPatch as Buffer, files: ex.files, rc: contract.repo_config,
+                mirrorPath, baseSha: contract.base_commit, baseDir, diffPatch: diffPatch as Buffer, files: ex.files, rc: repoConfig,
                 allowedPaths: contract.allowed_paths, mayChangeTests: contract.may_change_tests, mustPass: contract.must_pass, external: false, tmpRoot,
                 startGate, ...(x.runTests ? { runTests: x.runTests } : {}), ...(i.hidden ? { hidden: i.hidden } : {}), ...(i.hidden && i.oracleGrade ? { oracle: i.oracleGrade } : {}), ...(profileChecks.length > 0 ? { checks: profileChecks } : {}), ...(uiCheck ? { ui: uiCheck } : {}),
                 onReports: async (a, b) => {
