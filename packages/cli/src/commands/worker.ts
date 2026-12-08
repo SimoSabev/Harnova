@@ -2,15 +2,19 @@ import { existsSync, readFileSync } from "node:fs";
 import type { Server } from "node:http";
 import path from "node:path";
 import { runBench } from "@mandat/bench";
+import { hostedLoginClis } from "@mandat/contract";
 import type { LimitWindow } from "@mandat/contract";
 import { fakeGitHub, octokitGitHub } from "@mandat/gate-github";
 import type { BenchRunner, Db, EvolveTick, JobTick, MemorySleepTick, NightTick, SelfFinishTick, TwinTick } from "@mandat/worker";
 import type { GitHubPort } from "@mandat/gate-github";
-import { broadcasterFromEnv, chatModelFor, closeExpiredHeld, recordChatWindows, commitSigningKey, conversationLoop, dbUrl, drainHarnessOutbox, evolveTick, heldDays, hostedFromEnv, jobTick, hostConfig, memorySleepTick, runMemoryAblation, isDbConnectionError, isProcessing, nightShiftTick, observerRecorder, openDb, orgKeyPusher, orgKeyReader, processingIds, proxyHealth, reclaimLost, selfFinishTick, startPresence, takeLease, workerIdentity, drainWorker, setWorkerState, startHostedServer, startWebhookServer, pgKeyStore, pollCi, projectAddsLoop, runBaseline, runDaemonOnce, sweepOverdue, twinTick, vetMcpDocker, workerRole } from "@mandat/worker";
+import { broadcasterFromEnv, chatModelFor, closeExpiredHeld, recordChatWindows, commitSigningKey, conversationLoop, dbUrl, drainHarnessOutbox, evolveTick, heldDays, hostedFromEnv, jobTick, hostConfig, memorySleepTick, runMemoryAblation, isDbConnectionError, isProcessing, nightShiftTick, observerRecorder, openDb, orgKeyPusher, orgKeyReader, processingIds, proxyHealth, reclaimLost, selfFinishTick, startPresence, takeLease, workerIdentity, drainWorker, setWorkerState, startHostedServer, startWebhookServer, pgKeyStore, pollCi, projectAddsLoop, hostedLoginsLoop, runBaseline, runDaemonOnce, sweepOverdue, twinTick, vetMcpDocker, workerRole } from "@mandat/worker";
 import { loadKek } from "@mandat/llm-proxy";
 import { realDockerRunner } from "@mandat/sandbox";
 import { profilePrintExec, researchDeps, researchLoop } from "./research.js";
 import { repoRoot } from "../paths.js";
+import { realDeps } from "../deps.js";
+import { loginDeps } from "./accounts.js";
+import { hostedSessions, removeHostedProfile } from "./hosted-login-session.js";
 import type { Io } from "../output.js";
 
 // Демо промпт т. 5.8 / 8.1 (D-275): `mandat worker` = MANDAT_MODE=worker. Offline: fakeGitHub in memory; online: the
@@ -340,6 +344,16 @@ export async function workerCommand(io: Io, o: { home: string; once: boolean; po
     };
   }
   if (presence) io.stderr(`mandat worker: ${me.id} on ${me.host} (storage ${me.storage}), ${slots} slot(s)\n`);
+  // D-1073: online, a Claude subscription signs in from the web on this worker (MANDAT_HOSTED_SUBSCRIPTIONS=claude, the
+  // same list as the web's); the login stays in a profile volume on this storage and the team's tasks come here (D-1074)
+  const hostedClis = hostedLoginClis(env.MANDAT_HOSTED_SUBSCRIPTIONS);
+  const subscriptions = presence && orgKeys && hostedClis.length > 0
+    ? (() => {
+        const deps = realDeps();
+        io.stderr(`mandat worker: subscription sign-in from the web on (${hostedClis.join(", ")})\n`);
+        return hostedLoginsLoop({ db, worker: me.id, storage: me.storage, clis: hostedClis, session: hostedSessions(loginDeps(deps)), removeProfile: (cli, profile) => removeHostedProfile(deps, cli, profile), log: (l) => io.stderr(`${l}\n`) }, { once: o.once, pollMs: 1000, signal });
+      })()
+    : Promise.resolve();
   const leader = async (): Promise<boolean> => !registry || (await takeLease(db, "cron", me.id).catch(() => false));
   // D-945: on a stop signal the worker drains — no new claims, MANDAT_DRAIN_SECONDS (300) for what runs, the rest back
   const drained = new Promise<{ released: string[] } | null>((resolve) => {
@@ -397,6 +411,7 @@ export async function workerCommand(io: Io, o: { home: string; once: boolean; po
     await research;
     await chat;
     await projects;
+    await subscriptions;
     if (fenced) return 75; // EX_TEMPFAIL: declared dead by another worker; Docker starts a fresh one
     return 0;
   } finally {
