@@ -1332,6 +1332,7 @@ export const en = {
   "welcome.pick.hintHosted": "Pick one or more. API keys and Claude Pro/Max work right here; ChatGPT and local models run on your computer.",
   "welcome.connect.hintHosted": "API keys are sealed in your profile on the server and reach the agent only as a one-task token. Claude stays signed in on Harnova's server; other subscriptions stay on your computer.",
   "conn.p.claude-sub.hintHosted": "Your Claude plan, signed in here through Anthropic's own page. Claude Code uses its limits; no API costs.",
+  "subs.introHosted": "Claude Pro/Max signs in right here. ChatGPT and other plans sign in on your own computer: connect it in Settings → Connected computers.",
   "welcome.hosted.note": "You sign in to the unmodified Claude Code on Harnova's server, through Anthropic's own page. Your sign-in stays there, used only by your team's tasks; Harnova never reads it. Sign out any time in Settings → Subscriptions.",
   "welcome.tour.title": "How Harnova works",
   "welcome.tour.hint": "You give the task, an AI agent does it, and Harnova checks the result with tests the agent cannot change.",

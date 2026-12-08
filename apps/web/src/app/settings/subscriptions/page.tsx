@@ -25,7 +25,7 @@ export default async function SubscriptionsPage() {
   const ctl = controlKeys(process.env) ?? (hosted.length > 0 ? requestKeys(process.env) : null);
   const accounts = (await ctl?.accounts()) ?? [];
   return (
-    <SettingsFrame current="subscriptions" title={t("subs.title")} intro={t("subs.intro")} waiting={c.waiting}>
+    <SettingsFrame current="subscriptions" title={t("subs.title")} intro={t(hosted.length > 0 ? "subs.introHosted" : "subs.intro")} waiting={c.waiting}>
       {!ctl ? <p className={`${card} p-5 text-sm text-mute`}>{t("conn.onlyLocal")}</p>
         : <>
             {hosted.length > 0 && <p className={`${card} mb-4 p-4 text-sm text-mute`}>{t("welcome.hosted.note")}</p>}
