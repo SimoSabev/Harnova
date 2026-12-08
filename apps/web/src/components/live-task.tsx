@@ -11,7 +11,6 @@ import { chatItems, lastReply, liveStatusOf, toolIcon, usageOf, whyOf } from "..
 import type { ChatItem, Feed, FeedCheck, ToolIcon } from "../lib/chat";
 import { errorText, postJson } from "../lib/client/api";
 import { causeLine, noticeLine, notedLine, outcomeTone, phaseLine, statusOf } from "../lib/status";
-import type { Tone } from "../lib/status";
 import { reasonText, shownCauses } from "../lib/verdict-view";
 import { splitDiff } from "../lib/diff-view";
 import { taskArtifacts } from "../lib/run-artifacts";
@@ -24,11 +23,13 @@ import { TaskActions } from "./task-actions";
 import { TwinBox } from "./twin-box";
 import type { TwinView } from "../lib/twin-view";
 import type { UntestedLine } from "@mandat/contract";
+import { cleanTitle } from "../lib/task-groups";
 import { StatusBadge, btn } from "./ui";
+import { VerdictPanel } from "./verdict-panel";
 
 // The one view of a task (D-386). While the agent works: what you asked and every step of the agent as it happens
-// (SSE, /api/tasks/:id/stream), with a box to steer it. When it is done, top to bottom: the verdict in one sentence
-// with the reasons, the change, the decision — then, folded, what the agent did and the details (checks, trust, cost).
+// (SSE, /api/tasks/:id/stream), with a box to steer it. When it is done, top to bottom (D-1053): one verdict block
+// (the word, the reasons, the checks, the decision), the change — then, folded, what the agent did and the details.
 function useFeed(id: string, initial: Feed | null): { feed: Feed | null; online: boolean } {
   const [feed, setFeed] = useState<Feed | null>(initial);
   const [online, setOnline] = useState(false);
@@ -54,7 +55,7 @@ function useFeed(id: string, initial: Feed | null): { feed: Feed | null; online:
 }
 
 const ICON: Record<ToolIcon, string> = { read: "◎", edit: "✎", run: "$", search: "⌕", plug: "⌁", tool: "•" };
-const BOX: Record<Tone, string> = { red: "bg-bad-soft text-bad", green: "bg-ok-soft text-ok", amber: "bg-warn-soft text-warn", blue: "bg-raised text-ink", gray: "bg-raised text-ink" };
+const VERDICT_WORD = { VERIFIED: "verdict.verified", FAILED: "verdict.failed", UNKNOWN: "verdict.unknown" } as const;
 
 function Item({ it, t }: { it: ChatItem; t: T }) {
   // D-900: the agent may draw: a fenced visual object in its words is drawn with the app's parts
@@ -152,10 +153,12 @@ export function LiveTask({ id, initial, canAct, agentName, view, shots, details,
   const live = useMemo(() => liveStatusOf(feed?.lines ?? []), [feed?.lines]);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  // D-1053: follow the newest line only while the agent works; a finished task opens on its verdict, at the top
+  const working = task !== null && ["queued", "running", "checking"].includes(statusOf(task, t.lang).key);
   useEffect(() => {
     const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items.length, task?.state]);
+    if (el && stick.current) el.scrollTop = working ? el.scrollHeight : 0;
+  }, [items.length, task?.state, working]);
   // the verdict, the change and the task list are server-rendered: refresh them when this task changes state
   const router = useRouter();
   const lastState = useRef(task?.state);
@@ -202,13 +205,16 @@ export function LiveTask({ id, initial, canAct, agentName, view, shots, details,
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line pb-3 text-sm text-mute">
-        <StatusBadge tone={s.tone} label={s.label} />
-        <span>{agentName}</span>
-        {active && !online && <span className="ml-auto text-xs">{t("ws.offline")}</span>}
+      <div className="border-b border-line pb-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-mute">
+          <StatusBadge tone={s.tone} label={s.label} />
+          <span>{agentName}</span>
+          {active && !online && <span className="ml-auto text-xs">{t("ws.offline")}</span>}
+        </div>
+        <h1 className="mt-1.5 line-clamp-2 text-[20px] font-semibold leading-7 text-balance break-words">{cleanTitle(task.text)}</h1>
       </div>
-      {/* D-900: what is being done now and what comes next, always in view above the conversation */}
-      <div className="border-b border-line py-3"><RunFlow run={run} t={t} /></div>
+      {/* D-900: while it runs, what is being done now and what comes next stays in view above the conversation */}
+      {active && <div className="border-b border-line py-3"><RunFlow run={run} t={t} /></div>}
 
       <div ref={scroller} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}
         className="relative min-h-0 flex-1 space-y-4 overflow-y-auto py-5 pr-1" aria-live="polite" aria-relevant="additions">
@@ -228,26 +234,27 @@ export function LiveTask({ id, initial, canAct, agentName, view, shots, details,
         ) : (
           <>
             {reply !== null && <ModelText src={reply} t={t} className="max-w-[46rem] text-[15px]" />}
-            <section aria-label={t("ws.outcome")} className={`rounded-xl px-4 py-3 text-sm ${BOX[outcomeTone(task.last_result, s.tone)]}`}>
-              <p className="font-medium">{s.key === "noted" && (view.untested?.length ?? 0) > 0 ? notedLine(view.untested ?? [], t.lang) : s.headline}</p>
-              {s.key === "noted" && <p className="mt-1">{t("status.noted.hint")}</p>}
-              {cause && <p className="mt-1">{cause}</p>}
-              {appliedNote && <p className="mt-1 font-mono text-xs">{t("ws.applied", { range: appliedNote.text })}</p>}
-              {selfCount > 0 && <p className="mt-1">{t("ws.self_tried", { n: selfCount })}</p>}
+            <VerdictPanel t={t} tone={outcomeTone(task.last_result, s.tone)} word={task.last_result ? t(VERDICT_WORD[task.last_result as keyof typeof VERDICT_WORD] ?? "verdict.unknown") : s.label}
+              headline={s.key === "noted" && (view.untested?.length ?? 0) > 0 ? notedLine(view.untested ?? [], t.lang) : s.headline} checks={view.evidence}
+              actions={canAct ? <TaskActions taskId={task.id} status={s.key} canAct={canAct} changesetId={task.changeset_id} headSha={task.head_sha} twoFactor={task.requires_second_factor} switchTo={switchTo} /> : undefined}>
+              {s.key === "noted" && <p>{t("status.noted.hint")}</p>}
+              {cause && <p>{cause}</p>}
+              {appliedNote && <p className="font-mono text-xs">{t("ws.applied", { range: appliedNote.text })}</p>}
+              {selfCount > 0 && <p>{t("ws.self_tried", { n: selfCount })}</p>}
               {waitingYou && ask && (
-                <ul className="mt-2 list-disc space-y-0.5 pl-5">
+                <ul className="list-disc space-y-0.5 pl-5">
                   {whyOf(ask.text).map((w, k) => (
                     <li key={k}>{t(w.key, { n: w.n ?? 0 })}{w.path && <> · <code className="font-mono text-xs">{w.path}</code></>}</li>
                   ))}
                 </ul>
               )}
               {s.key !== "review" && s.key !== "noted" && (failed.length > 0 || task.reasons.length > 0) && (
-                <ul className="mt-2 list-disc space-y-1 pl-5">
+                <ul className="list-disc space-y-1 pl-5">
                   {failed.length > 0 ? failed.map((e, k) => <li key={k}>{e.signature ? reasonText(e.signature, t.lang) : e.summary}</li>) : task.reasons.map((r) => <li key={r}>{reasonText(r, t.lang)}</li>)}
                 </ul>
               )}
-            </section>
-            <ArtifactGrid artifacts={run.artifacts} t={t} />
+            </VerdictPanel>
+            {view.asks.length > 0 && <AskCards taskId={task.id} asks={view.asks} attempt={view.asks[0]?.attempt ?? 1} canDecide={canAct && s.key === "ask"} />}
             {files.length > 0 && (
               <section aria-label={t("task.change")} className="space-y-2">
                 <p className="text-xs font-medium text-mute">{t("task.change")} · {t("res.files", { n: files.length })}</p>
@@ -256,10 +263,10 @@ export function LiveTask({ id, initial, canAct, agentName, view, shots, details,
             )}
             {files.length === 0 && view.diffOmitted !== null && <p className="rounded-xl bg-raised px-4 py-3 text-sm text-mute">{t("res.tooLarge", { mb: t.num(view.diffOmitted / 1048576, 1) })}</p>}
             {shots}
+            <RunFlow run={run} t={t} />
+            <ArtifactGrid artifacts={run.artifacts.filter((a) => a.id !== "map" && a.id !== "verdict")} t={t} />
             {view.twin && <TwinBox twin={view.twin} canAct={canAct} waiting={s.key === "review"} taskId={task.id} />}
-            <TaskActions taskId={task.id} status={s.key} canAct={canAct} changesetId={task.changeset_id} headSha={task.head_sha} twoFactor={task.requires_second_factor} switchTo={switchTo} />
             {files.length > 0 && <LocalActions taskId={task.id} repoId={view.repoId} files={files.map((f) => f.path)} />}
-            {view.asks.length > 0 && <AskCards taskId={task.id} asks={view.asks} attempt={view.asks[0]?.attempt ?? 1} canDecide={canAct && s.key === "ask"} />}
             <details className="rounded-xl border border-line px-4 py-3">
               <summary className="cursor-pointer text-sm font-medium text-mute hover:text-ink">{t("ws.log", { n: steps })}</summary>
               <div className="mt-4 space-y-4">{conversation}</div>
