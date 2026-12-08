@@ -56,6 +56,11 @@
 ## Текуща задача
 Обзор „докъде сме“ (3.12.2026): [status.md](status.md).
 
+8.12.2026 (D-1070…D-1076, клон `web-subscriptions`): онлайн Claude Pro/Max се свързва направо от сайта — непроменният
+Claude Code влиза на хостнатия worker (опашка в Postgres, входът във volume на неговото хранилище), задачите
+`claude@<име>` отиват там; ChatGPT и setup-token са отхвърлени по условията (D-1071). Включва се с
+`MANDAT_HOSTED_SUBSCRIPTIONS=claude`; чака Симо: Commercial Terms на Anthropic, env във Vercel и на VPS-а.
+
 5.12.2026 (D-932…D-935, клон `web-online`, четвърта част): уебът на Vercel, базата в Supabase, worker-ът на VPS —
 „Добави проект“ е заявка, която worker-ът клонира (уебът без диск и git), лимитът на входа в базата, адресът на
 клиента на Vercel, `deploy/docker-compose.worker.yml`, `apps/web/vercel.json`, `docs/hosting-vercel.md`; поправен
