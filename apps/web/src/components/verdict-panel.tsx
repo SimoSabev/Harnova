@@ -4,7 +4,7 @@ import { checkLabel } from "../lib/status";
 import type { Tone } from "../lib/status";
 import { SIGNAL, TONE } from "./ui";
 
-// D-1053 (design concept "Дневник"): the verdict is the page. One block on top of a finished task: the verdict word,
+// D-1053 (design concept "Record"): the verdict is the page. One block on top of a finished task: the verdict word,
 // one sentence, the reasons, what was checked (each check by name and result) and the decision. A status is a shape + a
 // word + a colour (D-599), so it reads without colour vision.
 const EDGE: Record<Tone, string> = { green: "border-t-ok", red: "border-t-bad", amber: "border-t-warn", blue: "border-t-info", gray: "border-t-line-strong" };

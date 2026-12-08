@@ -5,7 +5,7 @@ import { translator } from "../i18n/t";
 import type { FeedCheck } from "../lib/chat";
 import { VerdictPanel } from "./verdict-panel";
 
-// D-1053 (design concept "Дневник"): the verdict is the first thing on a finished task — the word, one sentence, what
+// D-1053 (design concept "Record"): the verdict is the first thing on a finished task — the word, one sentence, what
 // was checked, and the decision, in one block.
 const t = translator("en");
 const check = (detector: string, status: FeedCheck["status"], signature: string | null = null): FeedCheck => ({ detector, status, summary: "raw summary", signature });

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { translator } from "../i18n/t";
 import { TourSteps } from "./tour-steps";
 
-// D-1053 (design concept "Дневник"): how Harnova works is a sequence, so it is one numbered line from top to bottom,
+// D-1053 (design concept "Record"): how Harnova works is a sequence, so it is one numbered line from top to bottom,
 // not four equal cards.
 describe("TourSteps (D-1053)", () => {
   const html = renderToStaticMarkup(createElement(TourSteps, { t: translator("en") }));

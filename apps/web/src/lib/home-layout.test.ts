@@ -78,7 +78,7 @@ describe("editing Home (D-827)", () => {
   });
 });
 
-// D-1053 (design concept "Дневник"): a block is a quiet panel; colour only where it says something.
+// D-1053 (design concept "Record"): a block is a quiet panel; colour only where it says something.
 describe("blockStyle (D-1053)", () => {
   it("a block with the automatic colour has no tint and no bar", () => {
     for (const id of ["waiting", "running", "projects", "done"] as const) expect(blockStyle(id, "auto", "var(--warn)")).toBeUndefined();
