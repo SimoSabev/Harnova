@@ -119,11 +119,11 @@ export function hostedLogins(sql: Sql, hosted: readonly Cli[]) {
   const cancel = async (w: Who): Promise<LoginReply> => {
     const r = await mine(sql, w);
     if (!r) return { ok: true, state: { state: "idle" } };
-    const done = await sql.query<{ id: string }>(`update public.subscription_logins set state = 'cancelled', failure = 'cancelled', updated_at = now() where id = $1::uuid and state in ${LIVE} returning id::text as id`, [r.id]);
+    const done = await sql.query<{ id: string }>(`update public.subscription_logins set state = 'cancelled', failure = 'cancelled', url = null, updated_at = now() where id = $1::uuid and state in ${LIVE} returning id::text as id`, [r.id]);
     if (done.rows.length > 0) {
       await sql.query("delete from private.subscription_login_codes where login_id = $1::uuid", [r.id]);
-      // a worker that already started it stops it and removes a new volume; one that never did leaves nothing
-      if (r.state === "queued") await dropUnfinished(sql, r.account_id);
+      // a first sign-in leaves no account: a worker that started it stops the CLI and removes the new volume
+      await dropUnfinished(sql, r.account_id);
       return reply({ state: "failed", name: r.name, reason: "cancelled" });
     }
     return reply(stateOf(r));

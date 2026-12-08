@@ -82,6 +82,15 @@ describe("hosted subscription sign-in from the web (D-1072)", () => {
     expect(await svc("select name from public.subscription_accounts where name = 'work'")).toEqual([]);
   });
 
+  it("cancel after the worker showed the page: the page goes, and a first sign-in leaves no account", async () => {
+    const k = keysOf(A);
+    await k.login({ kind: "start", name: "work2", cli: "claude" });
+    await worker("state = 'waiting_code', url = $2", ["https://claude.ai/oauth/authorize?code=true&state=y"]);
+    expect(await k.login({ kind: "cancel" })).toEqual({ ok: true, state: { state: "failed", name: "work2", reason: "cancelled" } });
+    expect(await svc("select url from public.subscription_logins where url like '%state=y'")).toEqual([]);
+    expect(await svc("select name from public.subscription_accounts where name = 'work2'")).toEqual([]);
+  });
+
   it("no hosted worker takes it in time → no_server, and the empty account goes", async () => {
     const k = keysOf(A);
     await k.login({ kind: "start", name: "late", cli: "claude" });
