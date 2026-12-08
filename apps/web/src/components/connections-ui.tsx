@@ -11,6 +11,7 @@ import { csrfToken, errorText, postJson } from "../lib/client/api";
 import { AccountLogin } from "./account-login";
 import { ConnectComputer, type MachineRow } from "./machines-panel";
 import { StatusBadge, btn, card, input } from "./ui";
+import { TourSteps } from "./tour-steps";
 import { Select } from "./select";
 
 // D-393: the first-run page (/welcome) and Settings → Models. One flow, like the onboarding of coding harnesses: pick what
@@ -223,25 +224,15 @@ export function ConnectWizard({ connections, detect, agents, accountName, startA
   const inPlace = [...picked].filter((id) => !needsComputer(id, online));
   return (
     <div className="mx-auto max-w-3xl">
-      <ol className="mb-8 flex flex-wrap gap-2 text-xs" aria-label={t("welcome.steps")}>
-        {steps.map((s, i) => <li key={s.id} aria-current={step === s.id ? "step" : undefined} className="rounded-full border border-line px-3 py-1 text-mute aria-[current=step]:border-accent-text aria-[current=step]:text-accent-text">{i + 1}. {t(s.label)}</li>)}
+      <ol className="mb-8 flex gap-2 text-xs" aria-label={t("welcome.steps")}>
+        {steps.map((s, i) => <li key={s.id} aria-current={step === s.id ? "step" : undefined} className="min-w-0 flex-1 border-t-[3px] border-line pt-2 text-mute aria-[current=step]:border-accent aria-[current=step]:font-semibold aria-[current=step]:text-ink">{i + 1}. {t(s.label)}</li>)}
       </ol>
       {step === "tour" && (
         <section aria-labelledby="w-tour">
           <h2 id="w-tour" className="font-display text-xl font-semibold">{t("welcome.tour.title")}</h2>
           <p className="mt-1 text-sm text-mute">{t("welcome.tour.hint")}</p>
-          <ol className="mt-6 grid gap-3 sm:grid-cols-2">
-            {(["project", "task", "sandbox", "verdict"] as const).map((k, i) => (
-              <li key={k} className={`${card} p-4`}>
-                <p className="flex items-center gap-2 font-display text-sm font-semibold">
-                  <span aria-hidden="true" className="inline-flex size-6 items-center justify-center rounded-full bg-accent-soft text-xs text-accent-text">{i + 1}</span>
-                  {t(`welcome.tour.${k}.title`)}
-                </p>
-                <p className="mt-1.5 text-sm text-mute">{t(`welcome.tour.${k}.hint`)}</p>
-              </li>
-            ))}
-          </ol>
-          <p className={`${card} mt-4 p-4 text-sm text-mute`}>{t(online ? "welcome.tour.keysOnline" : "welcome.tour.keys")}</p>
+          <TourSteps t={t} />
+          <p className="mt-6 border-l-[3px] border-accent pl-3 text-sm text-ink">{t(online ? "welcome.tour.keysOnline" : "welcome.tour.keys")}</p>
           <div className="mt-8 flex flex-wrap gap-3">
             <button type="button" className={btn.primary} onClick={() => setStep("pick")}>{t("welcome.tour.start")}</button>
             <button type="button" className={btn.ghost} onClick={() => void finish({ skip: true })}>{t("welcome.later")}</button>

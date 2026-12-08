@@ -38,7 +38,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <main id="main" className="flex min-h-screen items-center justify-center px-4">
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
-          <span aria-hidden="true" className="hex inline-block h-10 w-12 bg-accent" />
+          <span aria-hidden="true" className="logo-mark inline-block size-12" />
           <h1 className="font-display mt-4 text-2xl font-semibold tracking-tight">{HARNESS ? t("login.titleNamed", { name: HARNESS }) : t("login.title")}</h1>
           <p className="mt-1 text-sm text-mute">{t("login.tagline")}</p>
         </div>
