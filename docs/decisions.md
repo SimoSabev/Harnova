@@ -10512,3 +10512,14 @@ https://www.better-auth.com/docs/authentication/gitlab, 8.12.2026]. Свързв
 **Проверка.** `online/config.test.ts` (всеки само с двете половини), `online/routes.test.ts` (Google и GitLab
 пренасочват към своя вход със своя callback; незададен или непознат → `/login?e=off`), `next-config.test.ts` (form-action).
 **[НП]:** истински вход през Google и GitLab — след като Симо направи двете OAuth приложения.
+
+## D-1050 — /login от друг адрес на деплоя води към настроения адрес (8.12.2026)
+
+**Решение.** В онлайн режима `/login`, отворен от адрес, различен от `BETTER_AUTH_URL` (напр. адресът на конкретен
+деплой във Vercel `harnova-online-<хеш>-….vercel.app`), пренасочва към `<BETTER_AUTH_URL>/login` (запазва само
+`?mode=signup`). `canonicalLogin` в `apps/web/src/lib/server/online/config.ts`.
+**Защо.** Пробата на Симо (8.12.2026): от адреса на деплоя „Continue with Google“ даде „Входът не е настроен“ — проверката
+на Origin и доверените адреси на Better Auth пускат само настроения адрес, а callback-ите на OAuth приложенията са
+регистрирани за него. Да се приемат всички адреси на деплоите би отслабило CSRF проверката; пренасочването дава
+същия резултат без това.
+**Проверка.** `online/config.test.ts` (друг адрес → настроения; настроеният и localhost остават).
