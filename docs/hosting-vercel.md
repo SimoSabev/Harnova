@@ -85,6 +85,7 @@ deploy/worker/deploy.sh
 | `MANDAT_AUTH_GITHUB_ID`, `MANDAT_AUTH_GITHUB_SECRET` | по избор; Callback `https://<домейн>/api/online-auth/callback/github` |
 | `MANDAT_AUTH_GOOGLE_ID`, `MANDAT_AUTH_GOOGLE_SECRET` | по избор; Callback `https://<домейн>/api/online-auth/callback/google` (D-1049) |
 | `MANDAT_AUTH_GITLAB_ID`, `MANDAT_AUTH_GITLAB_SECRET` | по избор; Callback `https://<домейн>/api/online-auth/callback/gitlab` (D-1049) |
+| `MANDAT_RUNNER_JWT_SECRET` | от т. 2; включва свързаните компютри (`pnpm mandat runner connect --url https://<домейн>`, D-1052) |
 
 `MANDAT_TRUSTED_PROXIES` не трябва: на Vercel адресът за лимита на входа е `x-vercel-forwarded-for`, който Vercel пише
 сам (D-934) [https://vercel.com/docs/headers/request-headers, 5.12.2026].

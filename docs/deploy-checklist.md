@@ -43,6 +43,7 @@ cd ~/Desktop/AI-Harness-NOIT && git push origin main
 | `MANDAT_AUTH_GITHUB_ID`, `MANDAT_AUTH_GITHUB_SECRET` | Callback `https://<адрес>/api/online-auth/callback/github` | по избор |
 | `MANDAT_AUTH_GOOGLE_ID`, `MANDAT_AUTH_GOOGLE_SECRET` | Callback `https://<адрес>/api/online-auth/callback/google` | по избор |
 | `MANDAT_AUTH_GITLAB_ID`, `MANDAT_AUTH_GITLAB_SECRET` | Callback `https://<адрес>/api/online-auth/callback/gitlab` | по избор |
+| `MANDAT_RUNNER_JWT_SECRET` | нов: `openssl rand -base64 48`, запиши го и във файла с тайните; за абонамент и локални модели през свързан компютър (D-1052) | **добави** |
 
 3. **Deployments → Redeploy** на последния деплой от `main`.
 4. По желание: **Settings → Deployment Protection** → изключи Vercel Authentication, за да е сайтът публичен.
