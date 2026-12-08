@@ -47,3 +47,15 @@ describe("online config (D-920)", () => {
     expect(onlineConfig({ ...BASE, VERCEL: "1" })?.ipHeaders).toEqual(["x-vercel-forwarded-for"]);
   });
 });
+
+describe("canonicalLogin (D-1050)", () => {
+  it("another address of the same site (a Vercel deploy URL) goes to the configured one; the configured one stays", async () => {
+    const { canonicalLogin } = await import("./config");
+    const base = "https://harnova-online-simosabevs-projects.vercel.app";
+    expect(canonicalLogin("harnova-online-5lwlsxdul-simosabevs-projects.vercel.app", base, "?e=off")).toBe(`${base}/login`);
+    expect(canonicalLogin("harnova-online-5lwlsxdul-simosabevs-projects.vercel.app", base, "?mode=signup")).toBe(`${base}/login?mode=signup`);
+    expect(canonicalLogin("harnova-online-simosabevs-projects.vercel.app", base, "")).toBeNull();
+    expect(canonicalLogin(null, base, "")).toBeNull();
+    expect(canonicalLogin("127.0.0.1:3100", "http://127.0.0.1:3100", "")).toBeNull();
+  });
+});

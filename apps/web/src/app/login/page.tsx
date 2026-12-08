@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { btn, card, input } from "../../components/ui";
 import { rich } from "../../i18n/rich";
@@ -6,7 +7,7 @@ import { getT } from "../../i18n/server";
 import type { Key } from "../../i18n/t";
 import { HARNESS, pageName } from "../../lib/brand";
 import { authMode, currentUser } from "../../lib/server/auth";
-import type { Social } from "../../lib/server/online/config";
+import { canonicalLogin, onlineConfig, type Social } from "../../lib/server/online/config";
 import { onlineMethods } from "../../lib/server/online/wiring";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (mode === "local" && (await currentUser())) redirect("/");
   // D-920: the online web — sign in, or create a profile (?mode=signup); GitHub, Google, GitLab when their OAuth app is set (D-1049)
   if (mode === "online" && (await currentUser())) redirect("/");
+  // D-1050: another address of this deploy (a Vercel deployment URL) → the configured one, where sign-in works
+  const cfg = mode === "online" ? onlineConfig() : null;
+  const elsewhere = cfg ? canonicalLogin((await headers()).get("host"), cfg.baseURL, sp.mode === "signup" ? "?mode=signup" : "") : null;
+  if (elsewhere) redirect(elsewhere);
   const signup = mode === "online" && sp.mode === "signup";
   const social = mode === "online" ? onlineMethods().social : [];
   const local = <code className="font-mono">pnpm local</code>;

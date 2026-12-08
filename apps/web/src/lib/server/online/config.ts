@@ -83,3 +83,16 @@ export function onlineConfig(env: Env = process.env): OnlineConfig | null {
     ipHeaders: env.VERCEL === "1" ? ["x-vercel-forwarded-for"] : ["x-forwarded-for"],
   };
 }
+
+/**
+ * D-1050: sign-in works only on the configured address (Better Auth's trusted origin and the OAuth apps' callbacks).
+ * Opened from another address of the same deploy (a Vercel deployment URL), /login sends the person to the configured
+ * one instead of failing with "not set up"; only `mode=signup` is carried over, never an error code.
+ */
+export function canonicalLogin(host: string | null, baseURL: string, search: string): string | null {
+  if (!host) return null;
+  const base = new URL(baseURL);
+  if (host.toLowerCase() === base.host.toLowerCase()) return null;
+  const signup = new URLSearchParams(search).get("mode") === "signup";
+  return `${base.origin}/login${signup ? "?mode=signup" : ""}`;
+}
