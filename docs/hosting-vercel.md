@@ -93,7 +93,9 @@ docker compose -p harnova-worker --env-file ~/harnova-worker.env -f deploy/docke
 1. ~~pnpm 12.14.0 в build-а на Vercel през Corepack~~ — проверено 5.12.2026, работи.
 2. ~~Supabase: `grant service_role to mandat_worker` и `alter role … set role` (915, 920)~~ — проверено 5.12.2026, работи;
    `alter role … nosuperuser` там не може и вече не се вика (D-925).
-3. Pooler-ът с роли `mandat_web.<ref>` и `mandat_worker.<ref>` (документацията показва `postgres.<ref>`).
+3. ~~Pooler-ът с роли `mandat_web.<ref>`~~ — проверено 8.12.2026: `mandat_web` влиза през Supavisor (transaction, 6543).
+   Сертификатът на pooler-а е от собствения корен на Supabase; `pg` го проверява срещу корените в
+   `apps/worker/src/online/db-tls.ts` (D-926) — `sslmode=require` в адреса може да остане. `mandat_worker.<ref>` — с VPS-а.
 4. Transaction режимът и `SET LOCAL ROLE` в транзакциите на уеба (документацията забранява сесийни `SET`; `SET LOCAL`
    е в рамките на транзакцията).
 5. 60 s `maxDuration` на `/api/repos` на плана на проекта
@@ -108,8 +110,9 @@ docker compose -p harnova-worker --env-file ~/harnova-worker.env -f deploy/docke
 | Адрес | `https://harnova-online-simosabevs-projects.vercel.app` |
 | Вече зададено | `MANDAT_ONLINE`, `ENABLE_EXPERIMENTAL_COREPACK`, `BETTER_AUTH_URL`, `MANDAT_WEB_ORIGIN`; Node 24.x |
 
-Build-ът минава; `/login` отговаря 200, но още казва „Sign-in is not set up“, защото липсват тайните (без пълна
-конфигурация уебът не влиза в режим `online`, D-909). Сайтът е зад Vercel Authentication, докато тайните не са вътре.
+Build-ът минава; `/login` отговаря 200. 8.12.2026: тайните са вътре, уебът е в режим `online`; първият опит за
+регистрация пропадна на TLS (D-926), след поправката (`30dba96e`, пусната в production от клона `web-online`, PR #3 към
+`main`) `mandat_web` влиза в базата и в логовете няма грешка.
 
 Остава за Симо (тайните не минават през кодера; стойностите са в `~/harnova-online-secrets.txt`, права 600):
 
