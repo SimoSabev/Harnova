@@ -132,10 +132,12 @@ describe("hosted subscription sign-in on the worker (D-1073)", () => {
     const { login: id } = await queue("lichno");
     const me = w();
     await hostedLoginTick(me);
-    await db.query("update public.subscription_logins set state = 'cancelled', failure = 'cancelled' where id = $1", [id]);
+    await db.query("update public.subscription_logins set state = 'cancelled', failure = 'cancelled', url = 'https://claude.ai/oauth/authorize?code=true&state=z' where id = $1", [id]);
     await hostedLoginTick(me);
     expect(sessions[0]?.cancelled).toBe(true);
     expect(me.live.size).toBe(0);
+    // the page carries the PKCE state of a stopped flow: it is not kept
+    expect(await login(id)).toMatchObject({ state: "cancelled", url: null });
   });
 
   it("a sign-in again of an account on another storage is left to the worker there", async () => {

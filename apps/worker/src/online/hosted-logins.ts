@@ -87,6 +87,10 @@ async function follow(w: HostedLoginWorker, id: string, l: { session: HostedSess
   if (!row || row.state === "cancelled" || row.state === "failed") {
     l.session.cancel();
     w.live.delete(id);
+    if (row) {
+      await w.db.query("delete from private.subscription_login_codes where login_id = $1::uuid", [id]);
+      await w.db.query("update public.subscription_logins set url = null where id = $1::uuid", [id]);
+    }
     return;
   }
   let s = l.session.state();
