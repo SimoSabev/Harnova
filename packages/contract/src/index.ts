@@ -35,6 +35,7 @@ export * from "./memory.js";
 export * from "./routing.js";
 export * from "./sync.js";
 export * from "./subscriptions.js";
+export * from "./hosted-subscriptions.js";
 export * from "./agent-cli.js";
 export * from "./twin.js";
 export * from "./evolve.js";
