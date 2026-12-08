@@ -5,14 +5,14 @@ import type { Tone } from "../lib/status";
 // and light are one design. A status is a shape + a word + a colour (never colour alone, WCAG 1.4.1): a diamond waits on
 // you, a triangle is the agents working, a tick is proven, a cross failed, a dot is closed.
 export const btn = {
-  primary: "inline-flex items-center justify-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-ink shadow-[inset_0_-2px_0_rgb(0_0_0/0.18)] transition hover:brightness-110 disabled:opacity-50",
-  secondary: "inline-flex items-center justify-center gap-2 rounded-md border border-line-strong bg-panel px-4 py-2 text-sm font-medium text-ink transition hover:bg-raised disabled:opacity-50",
+  primary: "inline-flex items-center justify-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-ink transition hover:brightness-110 disabled:opacity-50",
+  secondary: "inline-flex items-center justify-center gap-2 rounded-md border border-control bg-panel px-4 py-2 text-sm font-medium text-ink transition hover:bg-raised disabled:opacity-50",
   ghost: "inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-mute transition hover:bg-raised hover:text-ink",
   danger: "inline-flex items-center justify-center gap-2 rounded-md border border-bad bg-transparent px-4 py-2 text-sm font-medium text-bad transition hover:bg-bad-soft disabled:opacity-50",
 } as const;
 
 export const card = "rounded-[10px] border border-line bg-panel";
-export const input = "block w-full rounded-md border border-line-strong bg-canvas px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-accent focus:ring-0";
+export const input = "block w-full rounded-md border border-control bg-canvas px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-accent focus:ring-0";
 export const label = "text-xs font-medium text-mute";
 export const muted = "text-mute";
 

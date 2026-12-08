@@ -20,6 +20,8 @@
   --color-raised: var(--raised);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
+  /* WCAG 1.4.11: the border that shows where a control is (fields, secondary buttons), 3:1 on the page */
+  --color-control: var(--control);
   --color-ink: var(--ink);
   --color-mute: var(--mute);
   --color-accent: var(--accent);
@@ -53,9 +55,10 @@
   --raised: #1d282e;
   --line: #283640;
   --line-strong: #3a4b56;
+  --control: #6b818d;
   --ink: #eaf0f2;
-  --mute: #9fb1b9;
-  --faint: #7d8f98;
+  --mute: #a9bac2;
+  --faint: #8a9da6;
   --accent: #a6c25e;
   --accent-ink: #121807;
   --accent-text: #b6cf7a;
@@ -79,9 +82,10 @@
   --raised: #eaeff1;
   --line: #d6dee2;
   --line-strong: #9fb0b8;
+  --control: #6a7b84;
   --ink: #0f1a1f;
   --mute: #4b5d66;
-  --faint: #5f717a;
+  --faint: #54666f;
   --accent: #4f681c;
   --accent-ink: #ffffff;
   --accent-text: #46601a;
@@ -106,9 +110,10 @@
     --raised: #eaeff1;
     --line: #d6dee2;
     --line-strong: #9fb0b8;
+    --control: #6a7b84;
     --ink: #0f1a1f;
     --mute: #4b5d66;
-    --faint: #5f717a;
+    --faint: #54666f;
     --accent: #4f681c;
     --accent-ink: #ffffff;
     --accent-text: #46601a;
