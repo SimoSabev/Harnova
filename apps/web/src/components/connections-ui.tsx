@@ -9,6 +9,7 @@ import type { Key } from "../i18n/t";
 import type { TaskAgent } from "../lib/agents";
 import { csrfToken, errorText, postJson } from "../lib/client/api";
 import { AccountLogin } from "./account-login";
+import { ConnectComputer, type MachineRow } from "./machines-panel";
 import { StatusBadge, btn, card, input } from "./ui";
 import { Select } from "./select";
 
@@ -28,9 +29,17 @@ export const WELCOME_GROUPS: { title: Key; ids: WelcomeId[] }[] = [
   // D-804: llama.cpp's llama-server runs the GGUF models Ollama cannot (Qwen3.6)
   { title: "conn.group.local", ids: ["ollama", "lmstudio", "llamacpp"] },
 ];
-/** D-921: the online web has no computer of the person's and no CLI sign-in — only the API keys its server can use. */
+/**
+ * D-921: the online web's server uses the API keys sealed in the profile. D-1051: a subscription (Claude Code, Codex) or
+ * a local model runs on the person's own computer, connected to the web (D-1027) — the server never holds that sign-in.
+ */
 export const welcomeGroups = (online: boolean): { title: Key; ids: WelcomeId[] }[] =>
-  online ? [{ title: "conn.group.key", ids: ["anthropic", "openai"] }] : WELCOME_GROUPS;
+  online ? [{ title: "conn.group.key", ids: ["anthropic", "openai"] }, { title: "welcome.group.computer", ids: ["claude-sub", "chatgpt-sub", "ollama", "lmstudio"] }] : WELCOME_GROUPS;
+/** D-1051: online, these are connected through the person's computer instead of in place. */
+export const needsComputer = (id: WelcomeId, online: boolean): boolean => online && (id === "claude-sub" || id === "chatgpt-sub" || PROVIDERS[id].kind === "local");
+export type WizardStep = "tour" | "pick" | "connect" | "default";
+/** D-1051: the first run opens with a short tour of how Harnova works; adding a connection later skips it. */
+export const wizardSteps = (o: { tour: boolean }): WizardStep[] => [...(o.tour ? (["tour"] as const) : []), "pick", "connect", "default"];
 
 /** The key field of a connection: none (Ollama), optional (llama.cpp with --api-key, a custom address) or required. */
 export const keyFieldOf = (p: ProviderId): "none" | "required" | "optional" => (PROVIDERS[p].auth === "none" ? "none" : p === "custom" || keyIsOptional(p) ? "optional" : "required");
@@ -184,13 +193,13 @@ function ProviderCard({ id, on, onToggle, detected, saved }: { id: WelcomeId; on
 }
 
 /** The first-run flow: pick → connect → default. `agents` and `connections` come fresh from the server after each save. */
-export function ConnectWizard({ connections, detect, agents, accountName, startAt = "pick", online = false }: { connections: Connection[]; detect: DetectReply | null; agents: TaskAgent[]; accountName: string; startAt?: "pick" | "default"; online?: boolean }) {
+export function ConnectWizard({ connections, detect, agents, accountName, startAt = "pick", online = false, tour = false, machines = [] }: { connections: Connection[]; detect: DetectReply | null; agents: TaskAgent[]; accountName: string; startAt?: "pick" | "default"; online?: boolean; tour?: boolean; machines?: MachineRow[] }) {
   const GROUPS = welcomeGroups(online);
   const t = useT();
   const router = useRouter();
-  const [step, setStep] = useState<"pick" | "connect" | "default">(startAt);
+  const [step, setStep] = useState<WizardStep>(tour && startAt === "pick" ? "tour" : startAt);
   const found = (id: WelcomeId) => detect?.local.find((l) => l.provider === id)?.models ?? null;
-  const first: WelcomeId[] = online ? ["anthropic"] : ["claude-sub", ...(["ollama", "lmstudio", "llamacpp"] as const).filter((p) => found(p) !== null)];
+  const first: WelcomeId[] = online ? [] : ["claude-sub", ...(["ollama", "lmstudio", "llamacpp"] as const).filter((p) => found(p) !== null)];
   const preselect = new Set<WelcomeId>(connections.length === 0 && agents.length === 0 ? first : []);
   const [picked, setPicked] = useState<Set<WelcomeId>>(preselect);
   const [choice, setChoice] = useState<{ agent: string; model: string | null }>({ agent: agents[0]?.id ?? "", model: agents[0]?.defaultModel ?? null });
@@ -208,12 +217,37 @@ export function ConnectWizard({ connections, detect, agents, accountName, startA
     if (r.status === 200) router.push("/");
     else setErr(errorText(t, r, ERR));
   };
-  const steps: { id: typeof step; label: Key }[] = [{ id: "pick", label: "welcome.step.pick" }, { id: "connect", label: "welcome.step.connect" }, { id: "default", label: "welcome.step.default" }];
+  const LABEL: Record<WizardStep, Key> = { tour: "welcome.step.tour", pick: "welcome.step.pick", connect: "welcome.step.connect", default: "welcome.step.default" };
+  const steps = wizardSteps({ tour }).map((id) => ({ id, label: LABEL[id] }));
+  const viaComputer = [...picked].filter((id) => needsComputer(id, online));
+  const inPlace = [...picked].filter((id) => !needsComputer(id, online));
   return (
     <div className="mx-auto max-w-3xl">
       <ol className="mb-8 flex flex-wrap gap-2 text-xs" aria-label={t("welcome.steps")}>
         {steps.map((s, i) => <li key={s.id} aria-current={step === s.id ? "step" : undefined} className="rounded-full border border-line px-3 py-1 text-mute aria-[current=step]:border-accent-text aria-[current=step]:text-accent-text">{i + 1}. {t(s.label)}</li>)}
       </ol>
+      {step === "tour" && (
+        <section aria-labelledby="w-tour">
+          <h2 id="w-tour" className="font-display text-xl font-semibold">{t("welcome.tour.title")}</h2>
+          <p className="mt-1 text-sm text-mute">{t("welcome.tour.hint")}</p>
+          <ol className="mt-6 grid gap-3 sm:grid-cols-2">
+            {(["project", "task", "sandbox", "verdict"] as const).map((k, i) => (
+              <li key={k} className={`${card} p-4`}>
+                <p className="flex items-center gap-2 font-display text-sm font-semibold">
+                  <span aria-hidden="true" className="inline-flex size-6 items-center justify-center rounded-full bg-accent-soft text-xs text-accent-text">{i + 1}</span>
+                  {t(`welcome.tour.${k}.title`)}
+                </p>
+                <p className="mt-1.5 text-sm text-mute">{t(`welcome.tour.${k}.hint`)}</p>
+              </li>
+            ))}
+          </ol>
+          <p className={`${card} mt-4 p-4 text-sm text-mute`}>{t(online ? "welcome.tour.keysOnline" : "welcome.tour.keys")}</p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <button type="button" className={btn.primary} onClick={() => setStep("pick")}>{t("welcome.tour.start")}</button>
+            <button type="button" className={btn.ghost} onClick={() => void finish({ skip: true })}>{t("welcome.later")}</button>
+          </div>
+        </section>
+      )}
       {step === "pick" && (
         <section aria-labelledby="w-pick">
           <h2 id="w-pick" className="font-display text-xl font-semibold">{t("welcome.pick.title")}</h2>
@@ -228,6 +262,7 @@ export function ConnectWizard({ connections, detect, agents, accountName, startA
           ))}
           <div className="mt-8 flex flex-wrap gap-3">
             <button type="button" className={btn.primary} disabled={picked.size === 0} onClick={() => setStep("connect")}>{t("welcome.continue")}</button>
+            {tour && <button type="button" className={btn.ghost} onClick={() => setStep("tour")}>{t("welcome.back")}</button>}
             <button type="button" className={btn.ghost} onClick={() => void finish({ skip: true })}>{t("welcome.later")}</button>
           </div>
         </section>
@@ -236,7 +271,7 @@ export function ConnectWizard({ connections, detect, agents, accountName, startA
         <section aria-labelledby="w-connect" className="space-y-4">
           <h2 id="w-connect" className="font-display text-xl font-semibold">{t("welcome.connect.title")}</h2>
           <p className="text-sm text-mute">{t(online ? "welcome.connect.hintOnline" : "welcome.connect.hint")}</p>
-          {[...picked].map((id) => (
+          {inPlace.map((id) => (
             <div key={id} className={`${card} p-5`}>
               <h3 className="font-display text-base font-semibold">{t(`conn.p.${id}.title`)}</h3>
               <p className="mt-1 mb-4 text-sm text-mute">{t(`conn.p.${id}.hint`)}</p>
@@ -245,6 +280,18 @@ export function ConnectWizard({ connections, detect, agents, accountName, startA
                 : <KeyConnect provider={id} available={found(id) ?? []} onSaved={() => router.refresh()} online={online} />}
             </div>
           ))}
+          {viaComputer.length > 0 && (
+            <div className={`${card} p-5`}>
+              <h3 className="font-display text-base font-semibold">{t("welcome.computer.title")}</h3>
+              <p className="mt-1 text-sm text-mute">{t("welcome.computer.hint", { list: viaComputer.map((id) => t(`conn.p.${id}.title`)).join(", ") })}</p>
+              <ol className="mt-4 list-decimal space-y-1.5 pl-5 text-sm">
+                <li>{t(viaComputer.some((id) => id === "claude-sub" || id === "chatgpt-sub") ? "welcome.computer.step1sub" : "welcome.computer.step1local")}</li>
+                <li>{t("welcome.computer.step2")}</li>
+                <li>{t("welcome.computer.step3")}</li>
+              </ol>
+              <div className="mt-4"><ConnectComputer suggested={accountName} machines={machines} /></div>
+            </div>
+          )}
           <div className="flex flex-wrap gap-3">
             <button type="button" className={btn.primary} onClick={() => { router.refresh(); setStep("default"); }}>{t("welcome.continue")}</button>
             <button type="button" className={btn.ghost} onClick={() => setStep("pick")}>{t("welcome.back")}</button>

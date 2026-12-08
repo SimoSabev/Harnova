@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WELCOME_GROUPS, initialModels, keyFieldOf, welcomeGroups } from "./connections-ui";
+import { WELCOME_GROUPS, initialModels, keyFieldOf, needsComputer, welcomeGroups, wizardSteps } from "./connections-ui";
 
 // D-393 (found in the browser check): a local server offers what it has installed, never a catalog name it lacks.
 describe("initialModels (D-393)", () => {
@@ -30,10 +30,26 @@ describe("llama.cpp on the first-run page (D-804)", () => {
 
 // D-921 (found in the browser check of the online web): the first-run page offers only what the server can use
 describe("the first-run page online (D-921)", () => {
-  it("online: the Anthropic and OpenAI keys only — no subscription sign-in, no model on this computer", () => {
-    expect(welcomeGroups(true)).toEqual([{ title: "conn.group.key", ids: ["anthropic", "openai"] }]);
+  it("online: the API keys, and a subscription or local model through your own computer (D-1051)", () => {
+    expect(welcomeGroups(true)).toEqual([
+      { title: "conn.group.key", ids: ["anthropic", "openai"] },
+      // D-1051: a subscription or a local model runs on the person's own computer, connected to the online web
+      { title: "welcome.group.computer", ids: ["claude-sub", "chatgpt-sub", "ollama", "lmstudio"] },
+    ]);
   });
   it("on the desktop: every group as before", () => {
     expect(welcomeGroups(false)).toEqual(WELCOME_GROUPS);
+  });
+});
+
+describe("the online onboarding (D-1051)", () => {
+  it("a subscription or a local model needs the person's computer online; an API key does not", () => {
+    for (const id of ["claude-sub", "chatgpt-sub", "ollama", "lmstudio", "llamacpp"] as const) expect(needsComputer(id, true)).toBe(true);
+    for (const id of ["anthropic", "openai"] as const) expect(needsComputer(id, true)).toBe(false);
+    expect(needsComputer("claude-sub", false)).toBe(false);
+  });
+  it("the first run starts with a short tour; adding a connection later or jumping to the default skips it", () => {
+    expect(wizardSteps({ tour: true })).toEqual(["tour", "pick", "connect", "default"]);
+    expect(wizardSteps({ tour: false })).toEqual(["pick", "connect", "default"]);
   });
 });
