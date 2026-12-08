@@ -33,10 +33,19 @@ export const WELCOME_GROUPS: { title: Key; ids: WelcomeId[] }[] = [
  * D-921: the online web's server uses the API keys sealed in the profile. D-1051: a subscription (Claude Code, Codex) or
  * a local model runs on the person's own computer, connected to the web (D-1027) — the server never holds that sign-in.
  */
-export const welcomeGroups = (online: boolean): { title: Key; ids: WelcomeId[] }[] =>
-  online ? [{ title: "conn.group.key", ids: ["anthropic", "openai"] }, { title: "welcome.group.computer", ids: ["claude-sub", "chatgpt-sub", "ollama", "lmstudio"] }] : WELCOME_GROUPS;
-/** D-1051: online, these are connected through the person's computer instead of in place. */
-export const needsComputer = (id: WelcomeId, online: boolean): boolean => online && (id === "claude-sub" || id === "chatgpt-sub" || PROVIDERS[id].kind === "local");
+export const welcomeGroups = (online: boolean, hosted: readonly string[] = []): { title: Key; ids: WelcomeId[] }[] => {
+  if (!online) return WELCOME_GROUPS;
+  // D-1075: a Claude subscription the hosted server signs in (MANDAT_HOSTED_SUBSCRIPTIONS) connects in place
+  const claudeHere = hosted.includes("claude");
+  return [
+    { title: "conn.group.key", ids: ["anthropic", "openai"] },
+    ...(claudeHere ? [{ title: "welcome.group.hosted" as Key, ids: ["claude-sub" as const] }] : []),
+    { title: "welcome.group.computer", ids: [...(claudeHere ? [] : ["claude-sub" as const]), "chatgpt-sub", "ollama", "lmstudio"] },
+  ];
+};
+/** D-1051: online, these are connected through the person's computer instead of in place (D-1075: unless hosted). */
+export const needsComputer = (id: WelcomeId, online: boolean, hosted: readonly string[] = []): boolean =>
+  online && ((id === "claude-sub" && !hosted.includes("claude")) || id === "chatgpt-sub" || PROVIDERS[id].kind === "local");
 export type WizardStep = "tour" | "pick" | "connect" | "default";
 /** D-1051: the first run opens with a short tour of how Harnova works; adding a connection later skips it. */
 export const wizardSteps = (o: { tour: boolean }): WizardStep[] => [...(o.tour ? (["tour"] as const) : []), "pick", "connect", "default"];
@@ -193,8 +202,8 @@ function ProviderCard({ id, on, onToggle, detected, saved }: { id: WelcomeId; on
 }
 
 /** The first-run flow: pick → connect → default. `agents` and `connections` come fresh from the server after each save. */
-export function ConnectWizard({ connections, detect, agents, accountName, startAt = "pick", online = false, tour = false, machines = [] }: { connections: Connection[]; detect: DetectReply | null; agents: TaskAgent[]; accountName: string; startAt?: "pick" | "default"; online?: boolean; tour?: boolean; machines?: MachineRow[] }) {
-  const GROUPS = welcomeGroups(online);
+export function ConnectWizard({ connections, detect, agents, accountName, startAt = "pick", online = false, tour = false, machines = [], hosted = [] }: { connections: Connection[]; detect: DetectReply | null; agents: TaskAgent[]; accountName: string; startAt?: "pick" | "default"; online?: boolean; tour?: boolean; machines?: MachineRow[]; /** D-1075: the subscriptions the hosted server signs in */ hosted?: readonly string[] }) {
+  const GROUPS = welcomeGroups(online, hosted);
   const t = useT();
   const router = useRouter();
   const [step, setStep] = useState<WizardStep>(tour && startAt === "pick" ? "tour" : startAt);
@@ -219,8 +228,8 @@ export function ConnectWizard({ connections, detect, agents, accountName, startA
   };
   const LABEL: Record<WizardStep, Key> = { tour: "welcome.step.tour", pick: "welcome.step.pick", connect: "welcome.step.connect", default: "welcome.step.default" };
   const steps = wizardSteps({ tour }).map((id) => ({ id, label: LABEL[id] }));
-  const viaComputer = [...picked].filter((id) => needsComputer(id, online));
-  const inPlace = [...picked].filter((id) => !needsComputer(id, online));
+  const viaComputer = [...picked].filter((id) => needsComputer(id, online, hosted));
+  const inPlace = [...picked].filter((id) => !needsComputer(id, online, hosted));
   return (
     <div className="mx-auto max-w-3xl">
       <ol className="mb-8 flex flex-wrap gap-2 text-xs" aria-label={t("welcome.steps")}>
@@ -275,6 +284,7 @@ export function ConnectWizard({ connections, detect, agents, accountName, startA
             <div key={id} className={`${card} p-5`}>
               <h3 className="font-display text-base font-semibold">{t(`conn.p.${id}.title`)}</h3>
               <p className="mt-1 mb-4 text-sm text-mute">{t(`conn.p.${id}.hint`)}</p>
+              {online && id === "claude-sub" && <p className="mb-3 text-sm text-mute">{t("welcome.hosted.note")}</p>}
               {id === "claude-sub" || id === "chatgpt-sub"
                 ? <AccountLogin suggested={id === "chatgpt-sub" ? `${accountName}-chatgpt` : accountName} cli={id === "chatgpt-sub" ? "codex" : "claude"} onDone={() => router.refresh()} />
                 : <KeyConnect provider={id} available={found(id) ?? []} onSaved={() => router.refresh()} online={online} />}

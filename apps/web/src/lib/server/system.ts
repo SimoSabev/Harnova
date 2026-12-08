@@ -15,10 +15,12 @@ import { asUser } from "./sql";
 const json = (status: number, body: unknown) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
 /** D-944 + D-1027: the counts, and the team's connected computers (names, online or not, what they run — no secrets). */
-export async function readSystem(d: Pick<ApiDeps, "db">, uid: string, org: string): Promise<{ status: SystemStatus; health: ReturnType<typeof systemHealth>; runners: RunnerView[] }> {
+export async function readSystem(d: Pick<ApiDeps, "db">, uid: string, org: string): Promise<{ status: SystemStatus; health: ReturnType<typeof systemHealth>; runners: RunnerView[]; hosted: string[] }> {
   const r = await asUser(d.db, uid, (sql) => sql.query<{ s: unknown }>("select public.system_status($1::uuid) as s", [org]));
   const status = SystemStatus.parse(r.rows[0]?.s);
-  return { status, health: systemHealth(status), runners: await listRunners(d.db, { uid, org }) };
+  // D-1075: the team's subscriptions signed in on the hosted server (their tasks wait for a worker, not a computer)
+  const hosted = await asUser(d.db, uid, (sql) => sql.query<{ a: string }>("select cli || '@' || name as a from public.subscription_accounts where org_id = $1::uuid and state = 'signed_in'", [org])).then((x) => x.rows.map((y) => y.a), () => []);
+  return { status, health: systemHealth(status), runners: await listRunners(d.db, { uid, org }), hosted };
 }
 
 async function who(req: Request, d: ApiDeps): Promise<{ uid: string; org: string } | Response> {

@@ -128,11 +128,11 @@ export interface TaskView {
 }
 
 function useTaskWait(state: string | null, agent: string): BarLine {
-  const [h, setH] = useState<{ health: SystemHealth; runners?: RunnerView[] } | null>(null);
+  const [h, setH] = useState<{ health: SystemHealth; runners?: RunnerView[]; hosted?: string[] } | null>(null);
   useEffect(() => {
     if (state !== "CREATED") return;
     let stop = false;
-    const get = () => void fetch("/api/status", { credentials: "same-origin", cache: "no-store" }).then(async (r) => !stop && setH(r.ok ? ((await r.json()) as { health: SystemHealth; runners?: RunnerView[] }) : null)).catch(() => undefined);
+    const get = () => void fetch("/api/status", { credentials: "same-origin", cache: "no-store" }).then(async (r) => !stop && setH(r.ok ? ((await r.json()) as { health: SystemHealth; runners?: RunnerView[]; hosted?: string[] }) : null)).catch(() => undefined);
     get();
     const id = setInterval(get, 15_000);
     return () => {

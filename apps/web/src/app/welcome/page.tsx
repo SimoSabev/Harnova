@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { hostedLoginClis } from "@mandat/contract";
 import { redirect } from "next/navigation";
 import { ConnectWizard } from "../../components/connections-ui";
 import { Shell } from "../../components/shell";
@@ -36,7 +37,7 @@ export default async function WelcomePage({ searchParams }: { searchParams: Prom
         <p className="mt-2 text-sm text-mute">{t(online ? "welcome.introOnline" : "welcome.intro")}</p>
         {c.role !== "owner" && <p className={`${card} mt-6 p-5 text-sm text-mute`}>{t("error.keys_not_an_owner")}</p>}
       </div>
-      {c.role === "owner" && <div className="mt-8"><ConnectWizard connections={v.connections} detect={detect} agents={v.agents} accountName={v.accountName} startAt={sp.step === "default" ? "default" : "pick"} online={online} tour={tour} machines={machines} /></div>}
+      {c.role === "owner" && <div className="mt-8"><ConnectWizard connections={v.connections} detect={detect} agents={v.agents} accountName={v.accountName} startAt={sp.step === "default" ? "default" : "pick"} online={online} tour={tour} machines={machines} hosted={online ? hostedLoginClis(process.env.MANDAT_HOSTED_SUBSCRIPTIONS) : []} /></div>}
     </Shell>
   );
 }

@@ -20,17 +20,17 @@ const STATUS: Record<SubscriptionStatus, { label: Key; tone: "green" | "amber" |
   no_cli: { label: "subs.status.no_cli", tone: "gray" },
   unavailable: { label: "subs.status.unavailable", tone: "gray" },
 };
-const WHY: Record<ProviderChoice["why"], Key> = { ready: "subs.why.ready", untested: "subs.why.untested", terms: "subs.why.terms", planned: "subs.why.planned" };
+const WHY: Record<ProviderChoice["why"], Key> = { ready: "subs.why.ready", untested: "subs.why.untested", terms: "subs.why.terms", planned: "subs.why.planned", computer: "subs.why.computer" };
 
-type Props = { cards: SubscriptionCard[]; canManage: boolean; /** D-873: false inside the settings frame, which already shows the title and the intro */ titled?: boolean };
+type Props = { cards: SubscriptionCard[]; canManage: boolean; /** D-1075: online, the subscriptions the hosted server signs in */ hostedOnly?: readonly SubscriptionId[]; /** D-873: false inside the settings frame, which already shows the title and the intro */ titled?: boolean };
 
-export function SubscriptionsPanel({ cards, canManage, titled = true }: Props) {
+export function SubscriptionsPanel({ cards, canManage, titled = true, hostedOnly }: Props) {
   const t = useT();
   const [adding, setAdding] = useState(false);
   const [picked, setPicked] = useState<SubscriptionId | null>(null);
   const [renew, setRenew] = useState<string | null>(null);
   const taken = cards.map((c) => c.name);
-  const choices = providerChoices();
+  const choices = providerChoices(hostedOnly);
   const close = () => {
     setAdding(false);
     setPicked(null);

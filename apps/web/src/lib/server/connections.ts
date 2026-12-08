@@ -32,7 +32,10 @@ export async function agentsView(lang: Lang, env: Record<string, string | undefi
   const prefs = conns?.preferences ?? NO_PREFS;
   const keyAgents = taskAgents({ accounts, keys: status.providers, connections, demo: env.MANDAT_DEMO_AGENTS === "1", preferred: prefs.defaultAgent, ...(limits ? { limits } : {}) }, lang);
   // D-1027: online, a subscription or a local model is offered only while a live connected computer of the team runs it
-  const agents = desk ? keyAgents : [...keyAgents, ...(await viaComputers(lang))];
+  // D-1075: a subscription signed in on the hosted server is already among keyAgents (online accounts); a computer that
+  // advertises the same ref is not listed twice
+  const have = new Set(keyAgents.map((a) => a.id));
+  const agents = desk ? keyAgents : [...keyAgents, ...(await viaComputers(lang)).filter((a) => !have.has(a.id))];
   const taken = new Set(accounts.map((a) => a.name));
   const accountName = ["lichno", "moy", "main", "work"].find((n) => !taken.has(n)) ?? `acct-${taken.size + 1}`;
   return { local: true, agents, connections, prefs, accountName };
