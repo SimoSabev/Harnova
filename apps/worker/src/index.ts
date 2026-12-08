@@ -83,7 +83,7 @@ export type { JobDeps, JobTick } from "./online/job.js";
 // E10 hosted (D-700–D-702): the hosted HTTP port, the runner protocol and its client
 export { hostedHandler, startHostedServer } from "./online/hosted-server.js";
 export type { HostedHandlers } from "./online/hosted-server.js";
-export { runnerApi } from "./online/runner-api.js";
+export { runnerApi, runnerFetch } from "./online/runner-api.js";
 export type { RunnerApiDeps } from "./online/runner-api.js";
 export { HttpOutbox, RunnerClient, RunnerHttpError } from "./online/runner-client.js";
 export type { FetchLike } from "./online/runner-client.js";

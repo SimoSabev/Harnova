@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sha256Tag } from "@mandat/contract";
 import { pgliteDb } from "./pglite-db.test-helper.js";
 import { startHostedServer } from "./hosted-server.js";
-import { runnerApi } from "./runner-api.js";
+import { runnerApi, runnerFetch } from "./runner-api.js";
 import { HttpOutbox, RunnerClient, RunnerHttpError } from "./runner-client.js";
 import { PgOutbox } from "./pg-outbox.js";
 import { drainOutbox } from "./outbox.js";
@@ -140,5 +140,26 @@ describe("runner protocol (D-701)", () => {
     for (let i = 0; i < 3; i++) codes.push((await fetch(u, { method: "POST", body: "{}" })).status);
     await new Promise((r) => s.close(r));
     expect(codes).toEqual([400, 400, 429]);
+  });
+});
+
+describe("runner protocol through a Web Request (D-1052: the web on Vercel serves it)", () => {
+  it("register → token → heartbeat with no Node server; other paths are not its; limits per given address; 413 above the body limit", async () => {
+    const h = runnerFetch({ db, jwtKey: KEY, registerPerMinute: 2 });
+    const via = (addr: string) => (u: string, i?: RequestInit) => h(new Request(u, i), addr).then((r) => r ?? new Response(null, { status: 599 }));
+    const t = await token(ANA, A, "web-1");
+    const c = new RunnerClient({ url: "https://web.test", fetch: via("198.51.100.1") });
+    const reg = await c.register({ token: t, name: "x", kinds: ["task"] });
+    expect(reg.org_id).toBe(A);
+    c.login(reg.runner_id, reg.secret);
+    expect(await c.heartbeat()).toEqual({ runner_id: reg.runner_id, org_id: A, kinds: ["task"] });
+    expect(await h(new Request("https://web.test/api/other", { method: "POST" }), "x")).toBeNull();
+    const reg2 = (addr: string) => h(new Request("https://web.test/api/runner/register", { method: "POST", body: "{}" }), addr);
+    expect((await reg2("198.51.100.1"))?.status).toBe(400); // second from this address
+    expect((await reg2("198.51.100.1"))?.status).toBe(429);
+    expect((await reg2("198.51.100.2"))?.status).toBe(400);
+    const big = await h(new Request("https://web.test/api/runner/register", { method: "POST", body: "x".repeat(70_000) }), "198.51.100.3");
+    expect(big?.status).toBe(413);
+    expect(big?.headers.get("cache-control")).toBe("no-store");
   });
 });

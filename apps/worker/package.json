@@ -20,6 +20,10 @@
     "./push": {
       "types": "./dist/online/push.d.ts",
       "default": "./dist/online/push.js"
+    },
+    "./runner-api": {
+      "types": "./dist/online/runner-api.d.ts",
+      "default": "./dist/online/runner-api.js"
     }
   },
   "scripts": {
