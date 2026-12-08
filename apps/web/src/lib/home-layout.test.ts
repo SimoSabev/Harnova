@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HOME_DEFAULT, homePreset } from "@mandat/contract";
-import { homeGrid, moveBefore, moveWidget, setWidget, toneVar } from "./home-layout";
+import { blockStyle, homeGrid, moveBefore, moveWidget, setWidget, toneVar } from "./home-layout";
 
 // D-827 (Simo 2.12.2026): "да не седят еднакви неща, да е динамично, лесно и разбираемо с един поглед". Home places its
 // blocks by the state: the most urgent is the largest, an empty block folds into one quiet line at the bottom (the empty
@@ -75,5 +75,18 @@ describe("editing Home (D-827)", () => {
     expect(toneVar("running", "auto", state())).toBe("var(--idle)");
     expect(toneVar("running", "coral", state())).toBe("var(--bad)");
     expect(toneVar("done", "cyan", state())).toBe("var(--ok)");
+  });
+});
+
+// D-1053 (design concept "Дневник"): a block is a quiet panel; colour only where it says something.
+describe("blockStyle (D-1053)", () => {
+  it("a block with the automatic colour has no tint and no bar", () => {
+    for (const id of ["waiting", "running", "projects", "done"] as const) expect(blockStyle(id, "auto", "var(--warn)")).toBeUndefined();
+  });
+  it("the next step has a bar on its left edge: it is the one call to act", () => {
+    expect(blockStyle("next", "auto", "var(--warn)")).toEqual({ boxShadow: "inset 3px 0 0 var(--warn)" });
+  });
+  it("a colour the person chose shows as a line along the top", () => {
+    expect(blockStyle("done", "coral", "var(--bad)")).toEqual({ boxShadow: "inset 0 2px 0 var(--bad)" });
   });
 });

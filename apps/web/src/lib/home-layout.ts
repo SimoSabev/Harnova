@@ -67,6 +67,12 @@ export function toneVar(id: HomeWidgetId, c: HomeWidgetColor, s: HomeState): str
     case "done": return "var(--ok)";
   }
 }
+/** D-1053: a block is a quiet panel. Colour only where it says something: the bar of the next step (the one call to
+ *  act) and a line along the top for a colour the person chose in Customize. */
+export function blockStyle(id: HomeWidgetId, color: HomeWidgetColor, tone: string): { boxShadow: string } | undefined {
+  if (id === "next") return { boxShadow: `inset 3px 0 0 ${tone}` };
+  return color === "auto" ? undefined : { boxShadow: `inset 0 2px 0 ${tone}` };
+}
 export const SWATCH: Record<HomeWidgetColor, string> = { auto: "conic-gradient(var(--warn), var(--info), var(--ok), var(--accent), var(--warn))", ...PALETTE };
 
 const custom = (l: HomeLayout, widgets: HomeWidget[]): HomeLayout => ({ ...l, preset: "custom", widgets });

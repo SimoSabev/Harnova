@@ -6,7 +6,7 @@ import { HOME_COLORS, HOME_DEFAULT, HOME_DENSITIES, HOME_PRESETS, HOME_SIZES, ho
 import type { HomeLayout, HomeWidget, HomeWidgetId } from "@mandat/contract";
 import { useT } from "../i18n/client";
 import { csrfToken, errorText, postJson } from "../lib/client/api";
-import { DENSITY, SPAN, SWATCH, homeGrid, moveBefore, moveWidget, setWidget, toneVar } from "../lib/home-layout";
+import { DENSITY, SPAN, SWATCH, blockStyle, homeGrid, moveBefore, moveWidget, setWidget, toneVar } from "../lib/home-layout";
 import type { HomeState, Placed } from "../lib/home-layout";
 import { QUIET, WIDGET, WIDGET_NAME } from "./home-widgets";
 import type { HomeView, WidgetCtx } from "./home-widgets";
@@ -138,12 +138,11 @@ export function HomeDashboard({ home, agent, model, layout: saved = HOME_DEFAULT
     const Body = WIDGET[b.id];
     const bare = b.id === "pulse" && !edit;
     const count = b.id === "waiting" ? counts.waiting : b.id === "running" ? counts.running : b.id === "done" ? counts.done : b.id === "projects" ? home.stats.projects : null;
-    // the colour shows: a tinted border and ground, and a bar on the left edge
-    const style = bare ? undefined : { borderColor: `color-mix(in oklab, ${tone} 45%, var(--line))`, background: `color-mix(in oklab, ${tone} 8%, var(--panel))`, boxShadow: `inset 3px 0 0 ${tone}, 0 1px 2px rgb(0 0 0 / 0.12)` };
+    const style = bare ? undefined : blockStyle(b.id, w.color, tone);
     return (
       <section key={b.id} aria-label={t(WIDGET_NAME[b.id])} data-home-widget={b.id} {...(b.id === "next" && home.steps.length > 0 ? { "data-stage": "home-next" } : {})}
         style={style}
-        className={`${SPAN[b.span]} relative flex min-w-0 flex-col ${bare ? "" : `rounded-[14px] border ${d.pad}`} ${edit ? "outline-1 outline-offset-2 outline-dashed outline-line-strong" : ""} ${drag === b.id ? "opacity-40" : ""} transition-[opacity,background-color,border-color] duration-200`}
+        className={`${SPAN[b.span]} relative flex min-w-0 flex-col ${bare ? "" : `rounded-[10px] border border-line bg-panel ${d.pad}`} ${edit ? "outline-1 outline-offset-2 outline-dashed outline-line-strong" : ""} ${drag === b.id ? "opacity-40" : ""} transition-[opacity,background-color,border-color] duration-200`}
         draggable={edit}
         onDragStart={edit ? (e) => { setDrag(b.id); e.dataTransfer.effectAllowed = "move"; } : undefined}
         onDragEnd={edit ? () => setDrag(null) : undefined}
@@ -153,8 +152,8 @@ export function HomeDashboard({ home, agent, model, layout: saved = HOME_DEFAULT
         <div className={!b.show ? "pointer-events-none opacity-40" : ""}>
           {/* editing: the toolbar names the block */}
           {!bare && !edit && (
-            <p className="mb-1.5 flex items-center gap-2 px-1 text-xs font-medium" style={{ color: tone === "var(--line-strong)" ? "var(--mute)" : tone }}>
-              {b.id === "next" && <span aria-hidden="true" className="sig-diamond inline-block size-2.5" style={{ background: tone }} />}
+            <p className="mb-1.5 flex items-center gap-2 px-1 text-[13px] font-semibold text-mute">
+              <span aria-hidden="true" className={`${b.id === "next" ? "sig-diamond size-2.5" : "size-2 rounded-[2px]"} inline-block shrink-0`} style={{ background: tone }} />
               {t(WIDGET_NAME[b.id])}
               {count !== null && <span className="tabular-nums text-faint">{count}</span>}
             </p>
@@ -172,21 +171,20 @@ export function HomeDashboard({ home, agent, model, layout: saved = HOME_DEFAULT
       {/* the line takes the width; on a phone the buttons go under it */}
       <header className="flex flex-col gap-3 sm:flex-row sm:items-start">
         <div className="flex min-w-0 flex-1 items-start gap-3">
-          <span aria-hidden="true" className="logo-mark mt-1 inline-block size-6 shrink-0" />
           <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-semibold tracking-[-0.01em]">{t("home.dash.title")}</h1>
+            <h1 className="text-[22px] font-semibold leading-7">{t("home.dash.title")}</h1>
             <p className="mt-0.5 text-sm leading-relaxed text-mute">{t(home.say.key, home.say.params)}</p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2 pl-9 sm:pl-0">
+        <div className="flex shrink-0 items-center gap-2">
         {!stage && (
-          <button type="button" aria-pressed={editing} onClick={() => setEditing((v) => !v)} className={`${editing ? btn.secondary : btn.ghost} rounded-full py-1.5`}>
+          <button type="button" aria-pressed={editing} onClick={() => setEditing((v) => !v)} className={editing ? btn.secondary : btn.ghost}>
             <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
             {t("home.edit")}
           </button>
         )}
         {/* D-809: a new task is its own clean chat */}
-        <Link href="/" className={`${btn.primary} rounded-full py-1.5`}>
+        <Link href="/" className={btn.primary}>
           <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
           {t("ws.new")}
         </Link>
