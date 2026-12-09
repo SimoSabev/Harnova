@@ -11,8 +11,10 @@ async function tx<T>(db: Db, role: "authenticated" | "service_role", uid: string
   const c = await db.connect();
   try {
     await c.query("begin");
-    await c.query(`set local role ${role}`);
-    if (uid !== null) await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: uid, role: "authenticated" })]);
+    // D-1090: the role and the claims in one statement (as PostgREST sets them): set_config('role', …, true) is
+    // `set local role` — each statement is a round trip through the pooler
+    if (uid === null) await c.query(`select set_config('role', '${role}', true)`);
+    else await c.query(`select set_config('role', '${role}', true), set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: uid, role: "authenticated" })]);
     const out = await fn(c);
     await c.query("commit");
     return out;

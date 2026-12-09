@@ -7,7 +7,7 @@ import { allTasks, board } from "./queries";
 import type { TaskRow } from "./queries";
 import { stageCandidates } from "./conversation";
 import { projectFrame, projectFrames } from "./project-frame";
-import { asService } from "./sql";
+import { asService, asUser } from "./sql";
 import type { Db, Sql } from "./sql";
 import { workspaceList } from "./workspace-list";
 import { webDb } from "./web-db.test-helper";
@@ -146,5 +146,18 @@ describe("the projects page reads every project's frame in one transaction (D-10
     expect(c.log.tx).toBe(1);
     expect(c.log.queries - 4).toBeLessThanOrEqual(3);
     for (const id of ids) expect(frames.get(id)).toEqual(await projectFrame(base, DEMO_OWNER_ID, DEMO_ORG_ID, id));
+  });
+});
+
+describe("a transaction as the person costs one statement of setup (D-1090)", () => {
+  it("begin, the role and the claims together, the query, commit; RLS still applies", async () => {
+    const c = counting(base);
+    const me = await asUser(c.db, DEMO_OWNER_ID, async (sql) => (await sql.query<{ uid: string; role: string }>("select auth.uid()::text as uid, current_user as role")).rows[0]);
+    expect(me).toEqual({ uid: DEMO_OWNER_ID, role: "authenticated" });
+    expect(c.log.queries).toBe(4);
+    const svc = await asService(c.db, async (sql) => (await sql.query<{ role: string }>("select current_user as role")).rows[0]?.role);
+    expect(svc).toBe("service_role");
+    // the role ends with the transaction
+    expect((await base.query<{ role: string }>("select current_user as role")).rows[0]?.role).not.toBe("authenticated");
   });
 });
