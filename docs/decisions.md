@@ -10735,3 +10735,15 @@ Harnova не чете входа. Настройки → Абонаменти с
 - Периодична проверка дали входът е изтекъл (сега се вижда при първата задача).
 - ChatGPT (партньорство с OpenAI).
 - Copilot (GitHub App).
+
+## D-1085 — компилаторът на TypeScript не стига до браузъра (9.12.2026)
+**Какво видяхме:** при проверка на скоростта главната страница и страницата на проекта теглеха парче JS от 3,4 MB
+(1 MB компресирано). Вътре беше целият компилатор на TypeScript с `lib.dom.d.ts` и останалите. Пътят:
+`components/job-card.tsx` (клиентски) → `lib/seal-summary.ts` → `@mandat/core` (индексът) → `test-ast.ts` →
+`typescript`. Същото ставаше и през `lib/ladder-hint.ts` (board-card, task-details).
+**Решение:** `@mandat/core` има два леки входа: `@mandat/core/job` и `@mandat/core/ladder`. И двата импортират само
+`@mandat/contract`. Кодът, който може да стигне до браузъра (`components/`, `lib/` извън `lib/server/`), взима core само
+през тях. Тестът `apps/web/src/lib/client-bundle.test.ts` пада, ако такъв файл импортира индекса.
+**Защо не друго:** да се махне `test-ast` от индекса би счупило сървъра и worker-а, които го ползват. Динамичен `import()`
+на TypeScript в core би направил чистите функции асинхронни. Подпътищата са вече приетият начин (`@mandat/mcp-bridge/registry`),
+а `vitest.shared.ts` ги насочва към `src/` сам.
