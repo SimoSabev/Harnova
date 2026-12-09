@@ -6,6 +6,7 @@ import { translator } from "../../i18n/t";
 import { allTasks, board } from "./queries";
 import type { TaskRow } from "./queries";
 import { stageCandidates } from "./conversation";
+import { projectFrame, projectFrames } from "./project-frame";
 import { asService } from "./sql";
 import type { Db, Sql } from "./sql";
 import { workspaceList } from "./workspace-list";
@@ -133,5 +134,17 @@ describe("the stage's candidates are read in one transaction (D-1090)", () => {
     const out = await stageCandidates(c.db, DEMO_OWNER_ID, DEMO_ORG_ID);
     expect(out.length).toBeGreaterThan(0);
     expect(c.log.tx).toBe(1);
+  });
+});
+
+describe("the projects page reads every project's frame in one transaction (D-1090)", () => {
+  it("three statements for any number of projects, the same frames as one by one", async () => {
+    const ids = (await base.query<{ id: string }>("select id::text as id from public.repos where org_id = $1::uuid", [DEMO_ORG_ID])).rows.map((r) => r.id);
+    expect(ids.length).toBeGreaterThan(0);
+    const c = counting(base);
+    const frames = await projectFrames(c.db, DEMO_OWNER_ID, DEMO_ORG_ID, ids);
+    expect(c.log.tx).toBe(1);
+    expect(c.log.queries - 4).toBeLessThanOrEqual(3);
+    for (const id of ids) expect(frames.get(id)).toEqual(await projectFrame(base, DEMO_OWNER_ID, DEMO_ORG_ID, id));
   });
 });
