@@ -86,33 +86,51 @@ export async function inbox(db: Db, uid: string, org: string, now: Date = new Da
 }
 
 export interface Board { columns: { n: ColumnNo; title: string; items: TaskRow[]; next: string | null }[]; since: string }
+const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z$/;
+const isIso = (x: string | undefined): x is string => x !== undefined && ISO.test(x) && !Number.isNaN(Date.parse(x));
 /** 20 per column + cursor (`before` = updated_at of the last card); column 7 keeps 7 days; `since` → only changed. */
 export async function board(db: Db, uid: string, org: string, o: { since?: string; column?: ColumnNo; before?: string } = {}): Promise<Board> {
-  return asUser(db, uid, async (sql) => {
-    const params: unknown[] = [];
-    let where = "";
-    if (o.since) {
-      params.push(o.since);
-      where += ` and t.updated_at > $${params.length + 1}::timestamptz`;
-    }
-    const rows = await tasks(sql, org, `${where} order by t.updated_at desc, t.id desc limit 2000`, params);
-    const stamp = (await sql.query<{ now: string }>(`select to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as now`)).rows[0]?.now ?? new Date().toISOString();
-    const weekAgo = Date.now() - 7 * 24 * 3600_000;
-    const columns = COLUMNS.filter((c) => o.column === undefined || c.n === o.column).map((c) => {
-      let items = rows.filter((r) => r.col === c.n && (c.n !== 7 || Date.parse(r.updated_at) >= weekAgo));
-      if (o.before) items = items.filter((r) => r.updated_at < (o.before as string));
-      const page = items.slice(0, PER_COLUMN);
-      return { n: c.n, title: c.title, items: page, next: items.length > PER_COLUMN ? (page[page.length - 1]?.updated_at ?? null) : null };
-    });
-    return { columns, since: stamp };
+  return asUser(db, uid, (sql) => boardIn(sql, org, o));
+}
+
+/**
+ * D-1090: the board inside a caller's transaction. Of the 2000 newest tasks (as before) a light query finds each one's
+ * column (only its current change's approval_needed is joined), keeps 21 per column (20 + one for the cursor; column 7
+ * only the last 7 days, `before` only older cards) and only those get the full row with its joins — at most 147 rows,
+ * whatever the number of tasks (before: all 2000 were joined, then sliced in JS).
+ */
+export async function boardIn(sql: Sql, org: string, o: { since?: string; column?: ColumnNo; before?: string } = {}): Promise<Board> {
+  const shown = COLUMNS.filter((c) => o.column === undefined || c.n === o.column);
+  const params: unknown[] = [shown.map((c) => c.n), PER_COLUMN + 1];
+  const p = (v: unknown) => `$${params.push(v) + 1}`;
+  const since = isIso(o.since) ? ` and t.updated_at > ${p(o.since)}::timestamptz` : "";
+  const before = isIso(o.before) ? ` and k.updated_at < ${p(o.before)}::timestamptz` : "";
+  const rows = (await sql.query<TaskRow>(`with newest as (
+    select t.id, t.updated_at, public.board_column(t.state, t.last_result, t.wait_reason, coalesce(c.approval_needed, false), t.outcome_decided) as col
+      from public.tasks t
+      left join lateral (select x.approval_needed from public.changesets x where x.task_id = t.id and x.attempt = t.attempt order by x.created_at desc limit 1) c on true
+     where t.org_id = $1::uuid${since} order by t.updated_at desc, t.id desc limit 2000
+  ), kept as (
+    select k.id, row_number() over (partition by k.col order by k.updated_at desc, k.id desc) as rn
+      from newest k where k.col = any($2::int[]) and (k.col <> 7 or k.updated_at >= now() - interval '7 days')${before}
+  )${TASKS} and t.id in (select id from kept where rn <= $3::int) order by t.updated_at desc, t.id desc`, [org, ...params])).rows;
+  const stamp = (await sql.query<{ now: string }>(`select to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as now`)).rows[0]?.now ?? new Date().toISOString();
+  const columns = shown.map((c) => {
+    const items = rows.filter((r) => r.col === c.n);
+    const page = items.slice(0, PER_COLUMN);
+    return { n: c.n, title: c.title, items: page, next: items.length > PER_COLUMN ? (page[page.length - 1]?.updated_at ?? null) : null };
   });
+  return { columns, since: stamp };
 }
 
 /** D-883: every task of the list's source, newest first (the board pages them: 20 per column, closed ones for 7 days) —
  * for the task list's search and a project's page. The same 2000 newest the board reads. */
 export async function allTasks(db: Db, uid: string, org: string): Promise<TaskRow[]> {
+  return asUser(db, uid, (sql) => allTasksIn(sql, org));
+}
+export async function allTasksIn(sql: Sql, org: string): Promise<TaskRow[]> {
   const known = new Set<number>(COLUMNS.map((c) => c.n));
-  return asUser(db, uid, async (sql) => (await tasks(sql, org, "order by t.updated_at desc, t.id desc limit 2000")).filter((r) => known.has(r.col)));
+  return (await tasks(sql, org, "order by t.updated_at desc, t.id desc limit 2000")).filter((r) => known.has(r.col));
 }
 
 export interface Evidence { detector: string; status: string; summary: string; data: Record<string, unknown>; signature: string | null }
@@ -157,7 +175,10 @@ export async function firstRepo(db: Db, uid: string, org: string): Promise<strin
 
 /** D-305: the org's repositories, for the projects on the start page and in the side bar. */
 export async function repos(db: Db, uid: string, org: string): Promise<{ id: string; full_name: string }[]> {
-  return asUser(db, uid, async (sql) => (await sql.query<{ id: string; full_name: string }>("select id::text as id, full_name from public.repos where org_id = $1::uuid order by full_name", [org])).rows);
+  return asUser(db, uid, (sql) => reposIn(sql, org));
+}
+export async function reposIn(sql: Sql, org: string): Promise<{ id: string; full_name: string }[]> {
+  return (await sql.query<{ id: string; full_name: string }>("select id::text as id, full_name from public.repos where org_id = $1::uuid order by full_name", [org])).rows;
 }
 
 /** E9b (D12): one screenshot of a changeset as the user (RLS: approver+); null when it is not there or not theirs. */
@@ -168,12 +189,12 @@ export async function changesetShot(db: Db, uid: string, changesetId: string, na
   });
 }
 
-/** D-709: the latest job of each conversation (its state is the state of the conversation's session in the list) */
-export async function latestJobs(db: Db, uid: string, org: string): Promise<Map<string, LatestJob>> {
-  return asUser(db, uid, async (sql) => {
-    const r = await sql.query<LatestJob & { conversation_id: string }>(`select distinct on (j.conversation_id) j.conversation_id, j.id, j.status,
+/** D-709: the latest job of each of these conversations (its state is the state of the conversation's session in the
+ * list). D-1090: only the conversations on the list — before, every job the org ever made was read on every page. */
+export async function latestJobsIn(sql: Sql, org: string, conversations: readonly string[]): Promise<Map<string, LatestJob>> {
+  if (conversations.length === 0) return new Map();
+  const r = await sql.query<LatestJob & { conversation_id: string }>(`select distinct on (j.conversation_id) j.conversation_id, j.id, j.status,
        (j.question is not null or exists (select 1 from public.job_units u where u.job_id = j.id and u.status = 'parked')) as waits
-  from public.jobs j where j.org_id = $1::uuid order by j.conversation_id, j.created_at desc, j.id desc`, [org]);
-    return new Map(r.rows.map((x) => [x.conversation_id, { id: x.id, status: x.status, waits: x.waits === true }]));
-  });
+  from public.jobs j where j.org_id = $1::uuid and j.conversation_id = any($2::text[]) order by j.conversation_id, j.created_at desc, j.id desc`, [org, [...new Set(conversations)]]);
+  return new Map(r.rows.map((x) => [x.conversation_id, { id: x.id, status: x.status, waits: x.waits === true }]));
 }

@@ -25,21 +25,32 @@ export function deniedName(tool: string): string {
 }
 
 export async function projectFrame(db: Db, uid: string, org: string, repo: string): Promise<ProjectFrame> {
+  return (await projectFrames(db, uid, org, [repo])).get(repo) ?? frameOf(undefined, null, undefined);
+}
+
+/** D-1090: the frames of these projects in one transaction and three statements (before: one transaction per project) */
+export async function projectFrames(db: Db, uid: string, org: string, repos: readonly string[]): Promise<Map<string, ProjectFrame>> {
+  const ids = [...new Set(repos)];
+  if (ids.length === 0) return new Map();
   return asUser(db, uid, async (sql) => {
-    const r = (await sql.query<{ brief: unknown; ok: boolean }>("select brief, (brief_hash is not null and brief_approved_at is not null) as ok from public.repos where id = $1::uuid and org_id = $2::uuid", [repo, org])).rows[0];
-    const yaml = (await sql.query<{ policy_yaml: string }>("select policy_yaml from public.harness_proposals where repo_id = $1::uuid and status = 'approved' order by created_at desc limit 1", [repo])).rows[0]?.policy_yaml ?? null;
-    const p = (await sql.query<{ version: number; layers: unknown }>("select version, layers from public.harness_profiles where org_id = $1::uuid and repo_id = $2::uuid and status = 'approved' order by version desc limit 1", [org, repo])).rows[0];
-    const brief = r?.ok ? ProjectBrief.safeParse(r.brief) : null;
-    const layers = asObj(p?.layers);
-    const b = asObj(layers.b);
-    const tests = asObj(b.commands).test;
-    const denied = asList(layers.c).map(asObj).filter((x) => x.decision === "deny" && typeof x.tool === "string").map((x) => deniedName(String(x.tool)));
-    const roles = asList(asObj(layers.f).roles).map(asObj).filter((x) => typeof x.role === "string").map((x) => ({ role: String(x.role), model: typeof x.model === "string" ? x.model : null }));
-    return {
-      brief: brief?.success ? brief.data : null,
-      rules: projectRules(yaml),
-      profile: p ? { version: p.version, tests: typeof tests === "string" && tests !== "none" ? tests : null, denied: [...new Set(denied)], roles } : null,
-      done: doneItems(asObj(layers.g).definition_of_done),
-    };
+    const r = new Map((await sql.query<{ id: string; brief: unknown; ok: boolean }>("select id::text as id, brief, (brief_hash is not null and brief_approved_at is not null) as ok from public.repos where id = any($1::uuid[]) and org_id = $2::uuid", [ids, org])).rows.map((x) => [x.id, x]));
+    const yaml = new Map((await sql.query<{ repo: string; policy_yaml: string }>("select distinct on (repo_id) repo_id::text as repo, policy_yaml from public.harness_proposals where repo_id = any($1::uuid[]) and status = 'approved' order by repo_id, created_at desc", [ids])).rows.map((x) => [x.repo, x.policy_yaml]));
+    const p = new Map((await sql.query<{ repo: string; version: number; layers: unknown }>("select distinct on (repo_id) repo_id::text as repo, version, layers from public.harness_profiles where org_id = $1::uuid and repo_id = any($2::uuid[]) and status = 'approved' order by repo_id, version desc", [org, ids])).rows.map((x) => [x.repo, x]));
+    return new Map(ids.map((id) => [id, frameOf(r.get(id), yaml.get(id) ?? null, p.get(id))]));
   });
+}
+
+function frameOf(r: { brief: unknown; ok: boolean } | undefined, yaml: string | null, p: { version: number; layers: unknown } | undefined): ProjectFrame {
+  const brief = r?.ok ? ProjectBrief.safeParse(r.brief) : null;
+  const layers = asObj(p?.layers);
+  const b = asObj(layers.b);
+  const tests = asObj(b.commands).test;
+  const denied = asList(layers.c).map(asObj).filter((x) => x.decision === "deny" && typeof x.tool === "string").map((x) => deniedName(String(x.tool)));
+  const roles = asList(asObj(layers.f).roles).map(asObj).filter((x) => typeof x.role === "string").map((x) => ({ role: String(x.role), model: typeof x.model === "string" ? x.model : null }));
+  return {
+    brief: brief?.success ? brief.data : null,
+    rules: projectRules(yaml),
+    profile: p ? { version: p.version, tests: typeof tests === "string" && tests !== "none" ? tests : null, denied: [...new Set(denied)], roles } : null,
+    done: doneItems(asObj(layers.g).definition_of_done),
+  };
 }

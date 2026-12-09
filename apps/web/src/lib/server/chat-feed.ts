@@ -34,3 +34,24 @@ export async function taskFeed(db: Db, uid: string, org: string, id: string, aft
     return { task, session: lead.id, lines, touching, context_pct: lead.context_pct === null ? null : Number(lead.context_pct), steers, notes };
   });
 }
+
+/**
+ * D-1090: what the task chat's stream watches, in one statement — the task's state, result, wait reason, steerability and
+ * cost, its current change (approval needed, approved), the newest lead session (a retry starts a new one), its context,
+ * its newest line, the files it and its subagents touch and the newest activity (steers, notes). The stream reads the full
+ * feed only when this changed; null when the task is not there (or not the person's).
+ */
+export async function taskStamp(db: Db, uid: string, org: string, id: string): Promise<string | null> {
+  if (!/^t_[a-z0-9_]{1,40}$/.test(id)) return null;
+  return asUser(db, uid, async (sql) => (await sql.query<{ stamp: string }>(TASK_STAMP, [org, id])).rows[0]?.stamp ?? null);
+}
+const TASK_STAMP = `select json_build_array(t.state, t.last_result, t.wait_reason, t.steerable, t.usd, t.attempt,
+    (select json_build_array(x.id, x.approval_needed, exists (select 1 from public.approvals a where a.changeset_id = x.id and a.decision = 'approved'))
+       from public.changesets x where x.task_id = t.id and x.attempt = t.attempt order by x.created_at desc limit 1),
+    (select max(a.id) from public.task_activities a where a.task_id = t.id),
+    s.id, s.context_pct,
+    (select max(l.seq) from public.session_lines l where l.session_id = s.id),
+    (select count(distinct p) from public.agent_sessions x, unnest(x.touching) p where x.id = s.id or x.parent_id = s.id))::text as stamp
+  from public.tasks t
+  left join lateral (select g.id, g.context_pct from public.agent_sessions g where g.org_id = t.org_id and g.task_id = t.id and g.role = 'lead' order by g.started_at desc limit 1) s on true
+ where t.org_id = $1::uuid and t.id = $2`;

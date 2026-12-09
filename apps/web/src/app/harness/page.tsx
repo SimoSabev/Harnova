@@ -20,7 +20,7 @@ import type { ProfileView } from "../../lib/server/profile";
 import type { T } from "../../i18n/t";
 import { pageCtx, requestList } from "../../lib/server/page";
 import { projectBriefs } from "../../lib/server/conversation";
-import { projectFrame } from "../../lib/server/project-frame";
+import { projectFrames } from "../../lib/server/project-frame";
 import type { ProjectFrame } from "../../lib/server/project-frame";
 import { UUID } from "../../lib/server/sql";
 import { ProjectFrameView } from "../../components/project-frame";
@@ -50,8 +50,8 @@ export default async function HarnessPage({ searchParams }: { searchParams: Prom
   const cards = await learnCards(db(), c.uid, c.org);
   // D-600: every project goes through its interview before its first task — say where each one is
   const briefs = new Map((await projectBriefs(db(), c.org)).map((b) => [b.id, b.brief]));
-  const frames = new Map<string, ProjectFrame>();
-  for (const r of v.repos) frames.set(r.id, await projectFrame(db(), c.uid, c.org, r.id));
+  // D-1090: every project's frame in one transaction (before: one each)
+  const frames: Map<string, ProjectFrame> = await projectFrames(db(), c.uid, c.org, v.repos.map((r) => r.id));
   if (!one) {
     const tasks = await requestList(c.uid, c.org, lang);
     const shown = projectCards(all.repos, new Map([...frames].map(([id, f]) => [id, f.brief?.product ?? null])), new Set([...briefs].filter(([, ok]) => ok).map(([id]) => id)), tasks);

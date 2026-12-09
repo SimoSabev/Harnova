@@ -31,7 +31,7 @@ describe("the runner protocol on the web (D-1052)", () => {
     const r = await h(post("/api/runner/token", { runner_id: "3f2a6c1e-8b7d-4e5f-9a0b-1c2d3e4f5a6b", secret: `mrs_${"0".repeat(64)}` }));
     expect(r.status).toBe(401);
     expect(r.headers.get("cache-control")).toBe("no-store");
-    expect(db.seen).toEqual(["begin", "set local role service_role", expect.stringContaining("private.runner_seen"), "commit"]);
+    expect(db.seen).toEqual(["begin", "select set_config('role', 'service_role', true)", expect.stringContaining("private.runner_seen"), "commit"]);
     expect((await h(post("/api/runner/nothing", {}))).status).toBe(404);
   });
 

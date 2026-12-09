@@ -19,7 +19,7 @@ import { ProfileApproveBody, ProfileRollbackBody, approveProfile, rollbackProfil
 import { TrialDecisionBody, TrialRevertBody, decideTrial, revertTrial } from "./evolve";
 import { steerTask } from "./steer";
 import { localActivity } from "./local-activity";
-import { taskFeed } from "./chat-feed";
+import { taskFeed, taskStamp } from "./chat-feed";
 import type { TaskFeed } from "./chat-feed";
 import { answerQuestion, closeQuestion, planNight } from "./night";
 import { uploadHidden } from "./hidden";
@@ -32,7 +32,7 @@ import { AskDecisionBody, PermissionBody, decideAsk, setPermission } from "./per
 import { consolidateMemoryWeb, undoSleepWeb, createMemoryWeb, deleteMemoryWeb, memoryHistoryWeb, memoryOverview, patchMemoryWeb } from "./memory";
 import type { Db } from "./sql";
 import { createResearch, researchFeed, researchReport, stopResearch } from "./research";
-import { approveAndStart, approveOracle, approvePlan, approveSpec, briefApproved, projectBriefs, buildOracle, conversationFeed, copyForStage, retryConversation, sendMessage, stageCandidates, startWork } from "./conversation";
+import { approveAndStart, approveOracle, approvePlan, approveSpec, briefApproved, projectBriefs, buildOracle, conversationFeed, conversationStamp, copyForStage, retryConversation, sendMessage, stageCandidates, startWork } from "./conversation";
 import { pickStage } from "../stage";
 import { approveProject } from "./project-interview";
 import { approveSetup, setupView } from "./project-setup";
@@ -158,6 +158,7 @@ export async function streamTask(req: Request, d: ApiDeps, id: string, o: { inte
   const maxMs = o.maxMs ?? 5 * 60_000;
   const enc = new TextEncoder();
   let sig = "";
+  let seen: string | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const body = new ReadableStream<Uint8Array>({
     start(ctl) {
@@ -189,10 +190,15 @@ export async function streamTask(req: Request, d: ApiDeps, id: string, o: { inte
         if (closed) return;
         if (Date.now() - started >= maxMs) return close();
         try {
-          let f = await taskFeed(d.db, c.uid, c.org, id, after);
-          if (f && f.session !== session && after !== -1) f = await taskFeed(d.db, c.uid, c.org, id, -1);
-          if (!f) return close();
-          send(f);
+          // D-1090: the full feed only when the stamp moved (read before the feed: a change between the two moves the next one)
+          const st = await taskStamp(d.db, c.uid, c.org, id);
+          if (st === null || st !== seen) {
+            let f = await taskFeed(d.db, c.uid, c.org, id, after);
+            if (f && f.session !== session && after !== -1) f = await taskFeed(d.db, c.uid, c.org, id, -1);
+            if (!f) return close();
+            send(f);
+            seen = st;
+          }
           if (Date.now() - pinged >= 15_000) {
             pinged = Date.now();
             ctl.enqueue(enc.encode(": ping\n\n"));
@@ -987,6 +993,7 @@ export async function streamConversation(req: Request, d: ApiDeps, id: string, o
     intervalMs: 400,
     ...o,
     load: (a) => conversationFeed(d.db, c.uid, c.org, id, a),
+    stamp: () => conversationStamp(d.db, c.uid, c.org, id),
     cursorOf: (f) => f.turns.at(-1)?.seq ?? null,
     // D-808: a new piece of the model's thinking or words is a new frame
     // D-871: so is a job that moved — a minute into a run the card still read "planning" (the stream stayed open, silent)

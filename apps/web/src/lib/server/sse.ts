@@ -4,6 +4,8 @@
 export interface SseFeed<F> {
   first: F;
   load: (after: number) => Promise<F | null>;
+  /** D-1090: a cheap read of what the feed watches; a tick whose stamp is the last one's skips `load` (null: read it) */
+  stamp?: () => Promise<string | null>;
   /** the cursor after this feed (the last item's seq), or null when it brought no item */
   cursorOf: (f: F) => number | null;
   /** what changes besides new items (a state, a cost): a new value is sent even without items */
@@ -22,6 +24,7 @@ export function sseResponse<F>(req: Request, o: SseFeed<F>): Response {
   let after = o.after;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let sig = "";
+  let seen: string | null = null;
   const body = new ReadableStream<Uint8Array>({
     start(ctl) {
       const started = Date.now();
@@ -51,9 +54,14 @@ export function sseResponse<F>(req: Request, o: SseFeed<F>): Response {
         if (closed) return;
         if (Date.now() - started >= maxMs) return close();
         try {
-          const f = await o.load(after);
-          if (!f) return close();
-          if (send(f)) return close();
+          // the stamp is read before the feed: a change between the two comes in this feed and moves the next stamp
+          const st = o.stamp ? await o.stamp() : null;
+          if (st === null || st !== seen) {
+            const f = await o.load(after);
+            if (!f) return close();
+            if (send(f)) return close();
+            seen = st;
+          }
           if (Date.now() - pinged >= 15_000) {
             pinged = Date.now();
             ctl.enqueue(enc.encode(": ping\n\n"));
