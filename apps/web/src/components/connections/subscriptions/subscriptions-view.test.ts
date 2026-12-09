@@ -35,3 +35,13 @@ describe("subscriptions view (D-462)", () => {
     expect(suggestAccountName("claude", ["lichno", "lichno-2"])).toBe("lichno-3");
   });
 });
+
+// D-1075: online, only the subscriptions the hosted server signs in (Claude) are offered in place
+describe("the choices online (D-1075)", () => {
+  it("only the hosted ones can sign in here; the rest say they go through a connected computer", () => {
+    const c = providerChoices(["claude"]);
+    expect(c.filter((x) => x.canSignIn).map((x) => x.id)).toEqual(["claude"]);
+    expect(c.find((x) => x.id === "codex")).toMatchObject({ canSignIn: false, why: "computer" });
+    expect(providerChoices().filter((x) => x.canSignIn).map((x) => x.id)).toContain("codex");
+  });
+});

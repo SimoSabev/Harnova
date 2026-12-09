@@ -3,6 +3,7 @@ import { getT } from "../i18n/server";
 import { settingsGroups } from "../lib/settings-nav";
 import type { SettingsGroup, SettingsId } from "../lib/settings-nav";
 import { accountMenu } from "../lib/server/account/menu";
+import { hostedLoginClis } from "@mandat/contract";
 import { authMode } from "../lib/server/auth";
 import { controlKeys } from "../lib/server/keys";
 import { SettingsNav } from "./settings-nav";
@@ -12,7 +13,7 @@ import { Shell } from "./shell";
 export async function settingsMap(): Promise<SettingsGroup[]> {
   const local = controlKeys(process.env) !== null;
   const account = local ? await accountMenu() : "hidden";
-  return settingsGroups({ authLocal: authMode() === "local", account, online: authMode() === "online" });
+  return settingsGroups({ authLocal: authMode() === "local", account, online: authMode() === "online", hostedSubs: hostedLoginClis(process.env.MANDAT_HOSTED_SUBSCRIPTIONS).length > 0 });
 }
 
 // D-873: one frame for every settings page — the settings' column on the left (from tablet width up), the page on the

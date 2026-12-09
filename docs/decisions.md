@@ -10589,3 +10589,149 @@ https://vercel.com/design/guidelines , https://www.w3.org/TR/WCAG22/ .
 **Състояние на e2e:** a11y минава (на `main` преди това падаше с `color-contrast` на задачата). 7 spec-а падат еднакво
 на `main` и тук (остарели очаквания: `asks`, `inbox`, `lang-bg`, `presenting:148`, `skills`, `workbench` ×2) — не са
 поправяни тук.
+
+## D-1070 — онлайн вход в Claude Pro/Max направо от сайта: непроменният Claude Code на хостнатия worker (8.12.2026)
+
+**Решение.** Когато уебът е хостнат (Vercel + VPS, D-935), човек свързва Claude Pro/Max от `/welcome` или от
+Настройки → Абонаменти, без настолното приложение и без `pnpm mandat runner connect`. Входът е същият като на компютъра
+(D-369): непроменният `claude auth login --claudeai` в контейнер от образа на пясъчника, с потока на Anthropic.
+Разликата: контейнерът е на хостнатия worker, а входът остава в volume `mandat-profile-claude-h<16 hex>` на неговото
+хранилище. Името идва от id-то на реда в `subscription_accounts`, не от името, което човекът пише, затова два екипа
+с еднакво име „work“ не се сблъскват (`hostedProfileName`, `packages/contract/src/hosted-subscriptions.ts`). Харнесът не
+чете volume-а (D-295). Задача `claude@<име>` на този екип отива на worker-а с този вход (D-1074). Включва се с
+`MANDAT_HOSTED_SUBSCRIPTIONS=claude` на уеба и на worker-а; без него всичко е като преди (D-1051: през твоя компютър).
+**Защо.** Задачата на Симо (8.12.2026): „свързва абонаментите направо през сайта, без desktop и без runner connect“.
+Условията на Anthropic вече изрично го позволяват.
+https://code.claude.com/docs/en/legal-and-compliance (8.12.2026; страницата няма дата на промяна):
+- Изричното изключение: „Nor does it prevent an end user from signing in to the unmodified Claude Code binary with
+  their own Claude subscription, including where a platform hosts Claude Code…“.
+- Условия за хостване: пускането „in hosted sandboxes or other agent infrastructure“ иска Commercial Terms
+  (https://www.anthropic.com/legal/commercial-terms), а „The Claude Code binary must not be modified.“
+- Забраното е да предложиш Claude.ai вход в собствено приложение или да пращаш заявки през чужд план. Също:
+  „developers may not collect, store, or intermediate Claude.ai credentials or session tokens — sign-in to a Claude
+  account must complete through Anthropic's own flow.“
+Тук входът минава през страницата на Anthropic. Токенът остава в профила на CLI-я. Харнесът не го вижда и не праща
+заявки вместо CLI-я.
+**[НП]:**
+- Кодът за вход, който човекът копира от страницата на Anthropic, минава през уеба и базата до stdin на CLI-я
+  (`private.subscription_login_codes`). Това е PKCE код за упълномощаване, без процеса е безполезен. Изтрива се при
+  четене (`delete … returning`), не се логва и живее до 30 мин. Смятаме го за препредаване на собствения поток на CLI-я,
+  не за „intermediate … session tokens“ (той не е токен за сесия). Спайк: писмен въпрос към Anthropic преди публично
+  пускане.
+- „Customers may not pay for, resell, or intermediate Claude usage on their end users' behalf“: Harnova не таксува
+  употребата на Claude. Абонаментът е на човека.
+- Лимитите „assume ordinary, individual usage“: всеки вход е на един човек и се ползва само от неговия екип.
+**Нужно от Симо:** да приеме Commercial Terms на Anthropic за Harnova преди `MANDAT_HOSTED_SUBSCRIPTIONS=claude` в
+продукция.
+
+## D-1071 — отхвърлени пътища за вход в абонамент през сайта (8.12.2026)
+
+**ChatGPT Plus/Pro (Codex) на хостнатия worker: не.**
+- Terms of Use (https://openai.com/policies/terms-of-use/, 16.01.2026, видяно 8.12.2026): „You may not share your account
+  credentials or make your account available to anyone else“.
+- Входът с ChatGPT план в чужди приложения е само за партньори („Sign in with ChatGPT“,
+  https://help.openai.com/en/articles/20001542, 8.12.2026).
+- `auth.json` в CI е „for enterprise and other trusted private automation“ и иска „the runner is trusted private
+  infrastructure“ (https://learn.chatgpt.com/docs/auth/ci-cd-auth.md, 8.12.2026). Общ сървър за много екипи не е това.
+- ChatGPT остава през свързан компютър (D-1027), а `HOSTED_LOGIN_CLIS` е само `claude`. Ако OpenAI приеме Harnova за
+  партньор на „Sign in with ChatGPT“, Симо може да кандидатства — тогава ново решение.
+
+**Поставяне на `claude setup-token` / OAuth токен във формата: не.** Това е точно „collect, store, or intermediate
+Claude.ai credentials or session tokens“ (легалната страница по-горе).
+
+**GitHub Copilot cloud agent: не сега.** API-то „only supports user-to-server tokens“
+(https://docs.github.com/en/copilot/how-tos/use-copilot-agents/cloud-agent/use-cloud-agent-via-the-api, 8.12.2026).
+Затова е нужно GitHub App с OAuth от името на човека, а не PAT в базата. Регистрацията на приложението е на Симо.
+
+**Claude Code routines (`/fire`): възможна алтернатива, не е избрана.** Човекът сам създава рутина в claude.ai, а
+`POST …/routines/<id>/fire` (https://platform.claude.com/docs/en/api/claude-code/routines-fire, 8.12.2026) я пуска.
+Няма API за резултата, рутината не минава през пясъчника и присъдата на Мандат, а човекът я създава на ръка за всеки
+проект.
+
+**Kimi Code и др.:** не са проучени за хостване; остават през свързан компютър.
+
+## D-1072 — уебът и входът: опашка в Postgres, не връзка уеб → worker (8.12.2026)
+
+**Решение.** Уебът не говори с worker-а. Двата се срещат в базата (`20261208001070_hosted_subscriptions.sql`):
+- `subscription_accounts`: `(org, cli, name)` уникално; състояние `pending | signed_in | removing`; имейл, план;
+  `storage` е хранилището, на което е volume-ът.
+- `subscription_logins`: най-много един жив вход на акаунт; `url` е само https; `failure`; `worker`; `beat_at`.
+- `private.subscription_login_codes`: кодът, достъпен само за `service_role`.
+RLS е включен и наложен. Четенето е за `viewer` на екипа, а писането е само за `service_role` (действията на уеба и
+worker-а). `apps/web/src/lib/server/online/hosted-logins.ts` дава същите `login/accounts/logout` като локалния
+контрол (D-369), затова UI-ят на входа е същият:
+- Вход, който стои в `queued` над 120 s, става `failed no_server` („няма сървър, който да го поеме“), а незавършеният
+  акаунт се маха.
+- Адресът за вход се показва само ако е на хостовете на Anthropic (`isSubscriptionLoginHost`, zod refine в `HostedLogin`).
+**Защо.** Уебът на Vercel няма Docker и не бива да отваря порт към VPS-а (същата причина като D-1052). Опашката е
+същият модел като задачите: worker-ът тегли, без входящ порт.
+**Проверка.** `supabase/tests/hosted_subscriptions.test.sql` (18 pgTAP: RLS, чужд екип, кодът само за service_role,
+един жив вход, `hosted_account_ready`), `hosted-logins.test.ts` (10: старт, зает, код, отказ, no_server, изключено,
+изход), `keys.test.ts`.
+
+## D-1073 — worker-ът изпълнява входовете от уеба (8.12.2026)
+
+**Решение.** `hostedLoginTick` (`apps/worker/src/online/hosted-logins.ts`) върви на всяка секунда в `mandat worker`,
+когато има `MANDAT_HOSTED_SUBSCRIPTIONS`, присъствие и ключове на екипите. По ред:
+1. Чужд вход без пулс 90 s (и сирак на този worker) → `failed timeout`.
+2. Всеки жив вход: отказ от уеба → `cancel`; код в таблицата → `delete … returning` → stdin. Записва се състоянието и
+   адресът, само ако е на хостовете на доставчика. Готов → акаунтът `signed_in` с имейл, план и това хранилище.
+   Стъпка `waiting_device` се отказва (на сървъра няма браузър).
+3. Нови входове с `for update skip locked`, най-много 2 наведнъж, само за акаунт без хранилище или с това хранилище.
+4. `removing` на това хранилище → `logoutProfile` (махане на volume-а) → редът се трие.
+5. Незавършени акаунти над ден се трият.
+Сесията е `LoginSessions` от CLI-я (D-369), една на вход (`packages/cli/src/commands/hosted-login-session.ts`).
+Контейнерът е от `SANDBOX_HARDENING`, а мрежата е само тунелът към хостовете на Anthropic, както при локалния вход.
+**Проверка.** `hosted-logins.test.ts` в worker (11: claim, код, готово, грешка, отказ, сирак, чуждо хранилище, изход,
+максимум), `hosted-login-session.test.ts`, `worker-deploy.test.ts` (средата копира името).
+
+## D-1074 — задача `claude@<име>` отива на worker-а с входа (8.12.2026)
+
+**Решение.** `claimNext` взима задача за абонамент и когато `private.hosted_account_ready(org, agent, storage)` е
+истина: екипът има `signed_in` акаунт с това име на хранилището на worker-а. Тогава демонът пуска агента с
+`claude@h<16 hex>` (`hostedAccountFor`) в обикновения пясъчник. Агентът получава volume-а на профила и няма API ключ.
+Без хостнат акаунт задачата отива на свързания компютър, както досега (D-1022).
+**Проверка.** `hosted-route.test.ts` (2) и `hosted-subscription-e2e.test.ts` (FakeDocker): контейнерът на агента монтира
+`mandat-profile-claude-h…` на своя екип, в средата му няма ключ, няма ред в `runner_runs`, присъдата е записана. Без
+промяната в демона тестът е червен.
+**Ограничения.** Входът е на едно хранилище: ако worker-ът на друго хранилище поеме VPS-а (D-940), акаунтът трябва да
+се свърже отново. Чатът (conversation loop) още не ползва хостнатите профили.
+
+## D-1075 — UI: Claude Pro/Max „направо тук“ онлайн (8.12.2026)
+
+**Решение.** При хостнат Claude в `/welcome` групите са:
+- API ключове;
+- „Направо тук“: Claude Pro/Max;
+- „На твоя компютър“: ChatGPT Plus/Pro, Ollama, LM Studio.
+`welcomeGroups(online, hosted)` и `needsComputer(id, online, hosted)` са в `connections-ui.tsx`. Над входа стои
+бележката `welcome.hosted.note`: влизаш в непроменения Claude Code на сървъра на Harnova през страницата на Anthropic, а
+Harnova не чете входа. Настройки → Абонаменти се връща онлайн (`settingsGroups(…, hostedSubs)`) само с Claude.
+Лентата на задачата казва „чака сървъра“, не „чака компютъра ти“, за хостнат агент (`taskWait`).
+**Проверка.** `connections-ui.test.ts`, `settings-nav.test.ts`, `subscriptions-view.test.ts`, `system-bar.test.ts`,
+`i18n/online.test.ts`.
+
+## D-1076 — проба и пускане в продукция (8.12.2026)
+
+**Проба.** Отделен локален стек (`try-local.sh --project harnova-subs`, свой `MANDAT_HOME` в scratch, свои портове) до
+пробата на Симо. Проверено на живо:
+- `/welcome` → Claude Pro/Max → worker-ът пуска непроменения `claude auth login` в контейнер → в уеба излиза истинският
+  адрес `https://claude.com/cai/oauth/authorize` (PKCE).
+- „Отказ“ спира CLI-я, без да остане volume. Тук се откри, че адресът и незавършеният акаунт оставаха; поправено.
+- Измислен код от Настройки → Абонаменти стига до CLI-я, Anthropic го отказва → „Входът не завърши“. Кодът е изтрит,
+  адресът е изчистен, volume не остава.
+- Текстовете, които още казваха „на твоя компютър“ за Claude, са поправени.
+Истински вход с реален акаунт не е правен (правило на задачата).
+**Пускане (Симо):**
+1. Приема Commercial Terms на Anthropic (D-1070).
+2. `MANDAT_HOSTED_SUBSCRIPTIONS=claude` във Vercel (Production) и в env файла на VPS-а; `worker-env.sh` го пренася на
+   worker-а.
+3. Миграциите (`20261208001070_hosted_subscriptions.sql`).
+4. `pnpm mandat images build` на VPS-а (входът тече в образа на пясъчника).
+5. Рестарт на worker-а.
+**Остава:**
+- Истински вход с реален акаунт.
+- Чатът с хостнати профили.
+- Повече от едно хранилище.
+- Периодична проверка дали входът е изтекъл (сега се вижда при първата задача).
+- ChatGPT (партньорство с OpenAI).
+- Copilot (GitHub App).

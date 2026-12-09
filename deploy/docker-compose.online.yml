@@ -79,6 +79,8 @@ services:
       MANDAT_KEK: ${MANDAT_KEK:?set MANDAT_KEK (64 hex characters)}
       # D-1052: the web answers /api/runner/* too (the local try on its own port; on Vercel the only route)
       MANDAT_RUNNER_JWT_SECRET: ${MANDAT_RUNNER_JWT_SECRET:-}
+      # D-1072: Claude Pro/Max sign-in from the web on the hosted worker (the worker needs the same list)
+      MANDAT_HOSTED_SUBSCRIPTIONS: ${MANDAT_HOSTED_SUBSCRIPTIONS:-}
       MANDAT_AUTH_GITHUB_ID: ${MANDAT_AUTH_GITHUB_ID:-}
       MANDAT_AUTH_GITHUB_SECRET: ${MANDAT_AUTH_GITHUB_SECRET:-}
       MANDAT_AUTH_GOOGLE_ID: ${MANDAT_AUTH_GOOGLE_ID:-}

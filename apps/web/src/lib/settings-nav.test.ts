@@ -27,6 +27,8 @@ describe("settingsGroups", () => {
       ["you", ["look", "voice"]],
       ["more", ["security", "roles"]],
     ]);
+    // D-1075: with a subscription hosted on the server, Settings → Subscriptions is back online
+    expect(ids(settingsGroups({ authLocal: false, account: "hidden", online: true, hostedSubs: true }))[0]).toEqual(["ai", ["machines", "subscriptions", "api-keys", "models"]]);
     // D-924: the code app (TOTP) for approvals is set by the person online; elsewhere it is not a settings page
     expect(settingsGroups({ authLocal: false, account: "hidden" }).flatMap((g) => g.items).map((i) => i.id)).not.toContain("security");
     expect(settingsGroups({ authLocal: false, account: "hidden", online: true }).flatMap((g) => g.items).find((i) => i.id === "security")?.href).toBe("/settings/security");

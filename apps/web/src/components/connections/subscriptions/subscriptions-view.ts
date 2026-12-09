@@ -35,14 +35,17 @@ export function subscriptionCards(accounts: readonly SubscriptionAccount[]): Sub
 }
 
 /** ready / untested: a sign-in is offered; terms: the vendor's terms are unclear or against it; planned: no CLI in the sandbox yet. */
-export type ChoiceWhy = "ready" | "untested" | "terms" | "planned";
+export type ChoiceWhy = "ready" | "untested" | "terms" | "planned" | "computer";
 export interface ProviderChoice { id: SubscriptionId; label: string; vendor: string; plans: string; method: LoginMethod; canSignIn: boolean; why: ChoiceWhy; docs: string }
 
-export function providerChoices(): ProviderChoice[] {
+/** D-1075: `hostedOnly` (online) = the CLIs the hosted server signs in; any other that could sign in goes through a
+ * connected computer ("computer"). */
+export function providerChoices(hostedOnly?: readonly SubscriptionId[]): ProviderChoice[] {
   const all = SubscriptionId.options.map((id): ProviderChoice => {
     const p = SUBSCRIPTIONS[id];
-    const ok = canSignIn(id);
-    const why: ChoiceWhy = ok ? (p.availability === "ready" ? "ready" : "untested") : p.availability === "planned" ? "planned" : "terms";
+    const could = canSignIn(id);
+    const ok = could && (hostedOnly === undefined || hostedOnly.includes(id));
+    const why: ChoiceWhy = ok ? (p.availability === "ready" ? "ready" : "untested") : could ? "computer" : p.availability === "planned" ? "planned" : "terms";
     return { id, label: p.label, vendor: p.vendor, plans: p.plans, method: p.login.method, canSignIn: ok, why, docs: p.docs };
   });
   return [...all.filter((c) => c.canSignIn), ...all.filter((c) => !c.canSignIn)];

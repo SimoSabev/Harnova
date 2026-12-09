@@ -107,11 +107,13 @@ describe("deploy/worker/worker-env.sh (D-1042)", () => {
     expect(r.text).not.toContain("sk-ant");
   });
   it.skipIf(process.platform === "win32")("one server: the URL to Postgres on loopback as mandat_worker; the file is mode 600", () => {
-    const r = render([...ONLINE.map((n) => `${n}=${SECRET}`), "MANDAT_PG_PORT=54330", "MANDAT_RESEARCH_PORT=8781", "MANDAT_GATE_LLM_PROXY=harnova-try-llm-proxy"]);
+    const r = render([...ONLINE.map((n) => `${n}=${SECRET}`), "MANDAT_PG_PORT=54330", "MANDAT_RESEARCH_PORT=8781", "MANDAT_GATE_LLM_PROXY=harnova-try-llm-proxy", "MANDAT_HOSTED_SUBSCRIPTIONS=claude"]);
     expect(r.code, r.out).toBe(0);
     expect(r.text).toContain(`MANDAT_DB_URL=postgresql://mandat_worker:${SECRET}@127.0.0.1:54330/mandat\n`);
     expect(r.text).toContain("MANDAT_SEARXNG_URL=http://127.0.0.1:8781\n");
     expect(r.text).toContain("MANDAT_GATE_LLM_PROXY=harnova-try-llm-proxy\n");
+    // D-1073: the hosted subscription sign-in is the operator's choice; the worker gets the same list as the web
+    expect(r.text).toContain("MANDAT_HOSTED_SUBSCRIPTIONS=claude\n");
     expect(r.text).not.toMatch(/^MANDAT_PG_PASSWORD=/m);
     expect(statSync(r.file).mode & 0o777).toBe(0o600);
   });

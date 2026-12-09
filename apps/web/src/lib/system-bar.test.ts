@@ -24,6 +24,9 @@ describe("whom a queued task waits for (D-944, D-1027)", () => {
   it("a subscription task names the computer when it is offline; nothing while it is online; a key task waits for a worker", () => {
     expect(taskWait("CREATED", "claude@simo", { health: "ok", runners: [{ ...pc, live: false }] })).toEqual({ key: "system.wait_computer", vars: { name: "simo-mac" } });
     expect(taskWait("CREATED", "claude@simo", { health: "no_worker", runners: [pc] })).toBeNull();
+    // D-1075: a subscription signed in on the hosted server waits for a worker, never for a computer
+    expect(taskWait("CREATED", "claude@simo", { health: "ok", runners: [{ ...pc, live: false }], hosted: ["claude@simo"] })).toBeNull();
+    expect(taskWait("CREATED", "claude@simo", { health: "no_worker", runners: [], hosted: ["claude@simo"] })).toEqual({ key: "system.wait_worker" });
     expect(taskWait("CREATED", "codex@work", { health: "ok", runners: [] })).toEqual({ key: "system.wait_any_computer" });
     expect(taskWait("CREATED", "claude", { health: "no_worker", runners: [] })).toEqual({ key: "system.wait_worker" });
     expect(taskWait("CREATED", "claude", { health: "ok", runners: [] })).toBeNull();

@@ -67,6 +67,8 @@ export { ciNote, fixCi, pollCi } from "./online/ci.js";
 export { deliverLocal } from "./online/deliver-local.js";
 export { addLocalProject, addRemoteProject, projectSlug } from "./online/add-project.js";
 export { projectAddsLoop, requestProjectAdd, serveProjectAdds, waitProjectAdd } from "./online/project-adds.js";
+export { hostedLoginTick, hostedLoginsLoop } from "./online/hosted-logins.js";
+export type { HostedLoginWorker, HostedSession } from "./online/hosted-logins.js";
 export { bringToFolder } from "./online/bring-to-folder.js";
 export { MAX_RUNNING_PER_ORG, claimResearch, processResearch, reapStaleResearch, runResearchOnce } from "./online/research.js";
 export type { ResearchDeps, ResearchEnv } from "./online/research.js";

@@ -33,9 +33,9 @@ const NEEDS_COMPUTER: ReadonlySet<SettingsId> = new Set(["subscriptions", "local
 // local models along (the server never holds the sign-in); on the desktop the computer is already the person's own.
 const ONLINE_ONLY: ReadonlySet<SettingsId> = new Set(["machines"]);
 
-export function settingsGroups(o: { authLocal: boolean; account: "hidden" | "off" | "signed_in"; online?: boolean }): SettingsGroup[] {
+export function settingsGroups(o: { authLocal: boolean; account: "hidden" | "off" | "signed_in"; online?: boolean; /** D-1075: a subscription signs in on the hosted server */ hostedSubs?: boolean }): SettingsGroup[] {
   // D-924: online the person sets their own code app (TOTP) for approvals; on the desktop and the demo it is not theirs to set
   const more: SettingsId[] = [...(o.authLocal && o.account !== "hidden" ? ["account" as const] : []), ...(o.online ? ["security" as const] : []), ...(o.authLocal ? [] : ["roles" as const]), "system"];
   const groups: [SettingsGroupId, SettingsId[]][] = [["ai", ["machines", "subscriptions", "api-keys", "models"]], ["agents", ["tools", "local"]], ["you", ["look", "voice"]], ["more", more]];
-  return groups.map(([id, items]) => ({ id, title: `settings.group.${id}` as Key, items: items.filter((i) => (o.online ? !NEEDS_COMPUTER.has(i) : !ONLINE_ONLY.has(i))).map((i) => ITEM[i]) }));
+  return groups.map(([id, items]) => ({ id, title: `settings.group.${id}` as Key, items: items.filter((i) => (o.online ? !NEEDS_COMPUTER.has(i) || (i === "subscriptions" && o.hostedSubs === true) : !ONLINE_ONLY.has(i))).map((i) => ITEM[i]) }));
 }

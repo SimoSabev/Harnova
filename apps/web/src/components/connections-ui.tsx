@@ -6,6 +6,7 @@ import { ModelId, PROVIDERS, keyIsOptional } from "@mandat/contract";
 import type { Connection, DetectReply, ProviderId } from "@mandat/contract";
 import { useT } from "../i18n/client";
 import type { Key } from "../i18n/t";
+import { welcomeCopy } from "../lib/welcome-copy";
 import type { TaskAgent } from "../lib/agents";
 import { csrfToken, errorText, postJson } from "../lib/client/api";
 import { AccountLogin } from "./account-login";
@@ -34,10 +35,19 @@ export const WELCOME_GROUPS: { title: Key; ids: WelcomeId[] }[] = [
  * D-921: the online web's server uses the API keys sealed in the profile. D-1051: a subscription (Claude Code, Codex) or
  * a local model runs on the person's own computer, connected to the web (D-1027) — the server never holds that sign-in.
  */
-export const welcomeGroups = (online: boolean): { title: Key; ids: WelcomeId[] }[] =>
-  online ? [{ title: "conn.group.key", ids: ["anthropic", "openai"] }, { title: "welcome.group.computer", ids: ["claude-sub", "chatgpt-sub", "ollama", "lmstudio"] }] : WELCOME_GROUPS;
-/** D-1051: online, these are connected through the person's computer instead of in place. */
-export const needsComputer = (id: WelcomeId, online: boolean): boolean => online && (id === "claude-sub" || id === "chatgpt-sub" || PROVIDERS[id].kind === "local");
+export const welcomeGroups = (online: boolean, hosted: readonly string[] = []): { title: Key; ids: WelcomeId[] }[] => {
+  if (!online) return WELCOME_GROUPS;
+  // D-1075: a Claude subscription the hosted server signs in (MANDAT_HOSTED_SUBSCRIPTIONS) connects in place
+  const claudeHere = hosted.includes("claude");
+  return [
+    { title: "conn.group.key", ids: ["anthropic", "openai"] },
+    ...(claudeHere ? [{ title: "welcome.group.hosted" as Key, ids: ["claude-sub" as const] }] : []),
+    { title: "welcome.group.computer", ids: [...(claudeHere ? [] : ["claude-sub" as const]), "chatgpt-sub", "ollama", "lmstudio"] },
+  ];
+};
+/** D-1051: online, these are connected through the person's computer instead of in place (D-1075: unless hosted). */
+export const needsComputer = (id: WelcomeId, online: boolean, hosted: readonly string[] = []): boolean =>
+  online && ((id === "claude-sub" && !hosted.includes("claude")) || id === "chatgpt-sub" || PROVIDERS[id].kind === "local");
 export type WizardStep = "tour" | "pick" | "connect" | "default";
 /** D-1051: the first run opens with a short tour of how Harnova works; adding a connection later skips it. */
 export const wizardSteps = (o: { tour: boolean }): WizardStep[] => [...(o.tour ? (["tour"] as const) : []), "pick", "connect", "default"];
@@ -176,7 +186,7 @@ function KeyConnect({ provider, available, onSaved, online = false }: { provider
   );
 }
 
-function ProviderCard({ id, on, onToggle, detected, saved }: { id: WelcomeId; on: boolean; onToggle: () => void; detected: string[] | null; saved: boolean }) {
+function ProviderCard({ id, on, onToggle, detected, saved, claudeHint }: { id: WelcomeId; on: boolean; onToggle: () => void; detected: string[] | null; saved: boolean; claudeHint: Key }) {
   const t = useT();
   const info = PROVIDERS[id];
   return (
@@ -188,14 +198,16 @@ function ProviderCard({ id, on, onToggle, detected, saved }: { id: WelcomeId; on
         {saved && <StatusBadge tone="blue" label={t("conn.connected")} />}
         {info.kind === "local" && detected !== null && <StatusBadge tone="green" label={t("conn.found", { n: detected.length })} />}
       </span>
-      <span className="text-xs text-mute">{t(`conn.p.${id}.hint`)}</span>
+      <span className="text-xs text-mute">{t(id === "claude-sub" ? claudeHint : `conn.p.${id}.hint`)}</span>
     </button>
   );
 }
 
 /** The first-run flow: pick → connect → default. `agents` and `connections` come fresh from the server after each save. */
-export function ConnectWizard({ connections, detect, agents, accountName, startAt = "pick", online = false, tour = false, machines = [] }: { connections: Connection[]; detect: DetectReply | null; agents: TaskAgent[]; accountName: string; startAt?: "pick" | "default"; online?: boolean; tour?: boolean; machines?: MachineRow[] }) {
-  const GROUPS = welcomeGroups(online);
+export function ConnectWizard({ connections, detect, agents, accountName, startAt = "pick", online = false, tour = false, machines = [], hosted = [] }: { connections: Connection[]; detect: DetectReply | null; agents: TaskAgent[]; accountName: string; startAt?: "pick" | "default"; online?: boolean; tour?: boolean; machines?: MachineRow[]; /** D-1075: the subscriptions the hosted server signs in */ hosted?: readonly string[] }) {
+  const GROUPS = welcomeGroups(online, hosted);
+  const copy = welcomeCopy(online, hosted);
+  const hostedClaude = online && hosted.includes("claude");
   const t = useT();
   const router = useRouter();
   const [step, setStep] = useState<WizardStep>(tour && startAt === "pick" ? "tour" : startAt);
@@ -220,8 +232,8 @@ export function ConnectWizard({ connections, detect, agents, accountName, startA
   };
   const LABEL: Record<WizardStep, Key> = { tour: "welcome.step.tour", pick: "welcome.step.pick", connect: "welcome.step.connect", default: "welcome.step.default" };
   const steps = wizardSteps({ tour }).map((id) => ({ id, label: LABEL[id] }));
-  const viaComputer = [...picked].filter((id) => needsComputer(id, online));
-  const inPlace = [...picked].filter((id) => !needsComputer(id, online));
+  const viaComputer = [...picked].filter((id) => needsComputer(id, online, hosted));
+  const inPlace = [...picked].filter((id) => !needsComputer(id, online, hosted));
   return (
     <div className="mx-auto max-w-3xl">
       <ol className="mb-8 flex gap-2 text-xs" aria-label={t("welcome.steps")}>
@@ -232,7 +244,7 @@ export function ConnectWizard({ connections, detect, agents, accountName, startA
           <h2 id="w-tour" className="font-display text-xl font-semibold">{t("welcome.tour.title")}</h2>
           <p className="mt-1 text-sm text-mute">{t("welcome.tour.hint")}</p>
           <TourSteps t={t} />
-          <p className="mt-6 border-l-[3px] border-accent pl-3 text-sm text-ink">{t(online ? "welcome.tour.keysOnline" : "welcome.tour.keys")}</p>
+          <p className="mt-6 border-l-[3px] border-accent pl-3 text-sm text-ink">{t(copy.tour)}</p>
           <div className="mt-8 flex flex-wrap gap-3">
             <button type="button" className={btn.primary} onClick={() => setStep("pick")}>{t("welcome.tour.start")}</button>
             <button type="button" className={btn.ghost} onClick={() => void finish({ skip: true })}>{t("welcome.later")}</button>
@@ -242,12 +254,12 @@ export function ConnectWizard({ connections, detect, agents, accountName, startA
       {step === "pick" && (
         <section aria-labelledby="w-pick">
           <h2 id="w-pick" className="font-display text-xl font-semibold">{t("welcome.pick.title")}</h2>
-          <p className="mt-1 text-sm text-mute">{t(online ? "welcome.pick.hintOnline" : "welcome.pick.hint")}</p>
+          <p className="mt-1 text-sm text-mute">{t(copy.pick)}</p>
           {GROUPS.map((g) => (
             <div key={g.title} className="mt-6">
               <h3 className="text-xs font-medium mb-2 text-mute">{t(g.title)}</h3>
               <div className="grid gap-3 sm:grid-cols-2">
-                {g.ids.map((id) => <ProviderCard key={id} id={id} on={picked.has(id)} onToggle={() => toggle(id)} detected={found(id)} saved={savedIds.has(id)} />)}
+                {g.ids.map((id) => <ProviderCard key={id} id={id} on={picked.has(id)} onToggle={() => toggle(id)} detected={found(id)} saved={savedIds.has(id)} claudeHint={copy.claudeHint} />)}
               </div>
             </div>
           ))}
@@ -261,13 +273,14 @@ export function ConnectWizard({ connections, detect, agents, accountName, startA
       {step === "connect" && (
         <section aria-labelledby="w-connect" className="space-y-4">
           <h2 id="w-connect" className="font-display text-xl font-semibold">{t("welcome.connect.title")}</h2>
-          <p className="text-sm text-mute">{t(online ? "welcome.connect.hintOnline" : "welcome.connect.hint")}</p>
+          <p className="text-sm text-mute">{t(copy.connect)}</p>
           {inPlace.map((id) => (
             <div key={id} className={`${card} p-5`}>
               <h3 className="font-display text-base font-semibold">{t(`conn.p.${id}.title`)}</h3>
-              <p className="mt-1 mb-4 text-sm text-mute">{t(`conn.p.${id}.hint`)}</p>
+              <p className="mt-1 mb-4 text-sm text-mute">{t(id === "claude-sub" ? copy.claudeHint : `conn.p.${id}.hint`)}</p>
+              {hostedClaude && id === "claude-sub" && <p className="mb-3 text-sm text-mute">{t("welcome.hosted.note")}</p>}
               {id === "claude-sub" || id === "chatgpt-sub"
-                ? <AccountLogin suggested={id === "chatgpt-sub" ? `${accountName}-chatgpt` : accountName} cli={id === "chatgpt-sub" ? "codex" : "claude"} onDone={() => router.refresh()} />
+                ? <AccountLogin suggested={id === "chatgpt-sub" ? `${accountName}-chatgpt` : accountName} cli={id === "chatgpt-sub" ? "codex" : "claude"} hosted={hostedClaude && id === "claude-sub"} onDone={() => router.refresh()} />
                 : <KeyConnect provider={id} available={found(id) ?? []} onSaved={() => router.refresh()} online={online} />}
             </div>
           ))}

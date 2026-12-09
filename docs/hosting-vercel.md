@@ -46,6 +46,7 @@ openssl rand -hex 32      # MANDAT_SEARXNG_SECRET
 | `MANDAT_WEB_DB_PASSWORD`, `MANDAT_WORKER_DB_PASSWORD` | от т. 2 |
 | `MANDAT_WORKER_DB_URL` | `postgresql://mandat_worker.<project ref>:<MANDAT_WORKER_DB_PASSWORD>@<session хост>:5432/postgres?sslmode=require` |
 | `MANDAT_KEK`, `MANDAT_SEARXNG_SECRET` | от т. 2 |
+| `MANDAT_HOSTED_SUBSCRIPTIONS` | по избор: `claude` — вход в Claude Pro/Max направо от сайта; същото и във Vercel (D-1070) |
 
 (`MANDAT_LLM_PROXY_IMAGE` и `MANDAT_ROOTLESS_DOCKER_SOCK` вече не трябват: deploy.sh взима тага от `images build`, а
 worker-ът ползва Docker-а на потребителя направо.)
@@ -86,6 +87,7 @@ deploy/worker/deploy.sh
 | `MANDAT_AUTH_GOOGLE_ID`, `MANDAT_AUTH_GOOGLE_SECRET` | по избор; Callback `https://<домейн>/api/online-auth/callback/google` (D-1049) |
 | `MANDAT_AUTH_GITLAB_ID`, `MANDAT_AUTH_GITLAB_SECRET` | по избор; Callback `https://<домейн>/api/online-auth/callback/gitlab` (D-1049) |
 | `MANDAT_RUNNER_JWT_SECRET` | от т. 2; включва свързаните компютри (`pnpm mandat runner connect --url https://<домейн>`, D-1052) |
+| `MANDAT_HOSTED_SUBSCRIPTIONS` | по избор: `claude`, само след Commercial Terms на Anthropic; същото и на VPS-а, иначе входът чака и пада с „няма сървър“ (D-1070, D-1076) |
 
 `MANDAT_TRUSTED_PROXIES` не трябва: на Vercel адресът за лимита на входа е `x-vercel-forwarded-for`, който Vercel пише
 сам (D-934) [https://vercel.com/docs/headers/request-headers, 5.12.2026].

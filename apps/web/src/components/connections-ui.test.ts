@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { WELCOME_GROUPS, initialModels, keyFieldOf, needsComputer, welcomeGroups, wizardSteps } from "./connections-ui";
+import { welcomeCopy } from "../lib/welcome-copy";
 
 // D-393 (found in the browser check): a local server offers what it has installed, never a catalog name it lacks.
 describe("initialModels (D-393)", () => {
@@ -47,6 +48,27 @@ describe("the online onboarding (D-1051)", () => {
     for (const id of ["claude-sub", "chatgpt-sub", "ollama", "lmstudio", "llamacpp"] as const) expect(needsComputer(id, true)).toBe(true);
     for (const id of ["anthropic", "openai"] as const) expect(needsComputer(id, true)).toBe(false);
     expect(needsComputer("claude-sub", false)).toBe(false);
+  });
+  it("D-1075: with Claude hosted on the server, Claude Pro/Max connects in place; ChatGPT and local models still need the computer", () => {
+    expect(welcomeGroups(true, ["claude"])).toEqual([
+      { title: "conn.group.key", ids: ["anthropic", "openai"] },
+      { title: "welcome.group.hosted", ids: ["claude-sub"] },
+      { title: "welcome.group.computer", ids: ["chatgpt-sub", "ollama", "lmstudio"] },
+    ]);
+    expect(needsComputer("claude-sub", true, ["claude"])).toBe(false);
+    for (const id of ["chatgpt-sub", "ollama", "lmstudio"] as const) expect(needsComputer(id, true, ["claude"])).toBe(true);
+    expect(welcomeGroups(false, ["claude"])).toEqual(WELCOME_GROUPS);
+  });
+  it("D-1075: with Claude hosted, no line says Claude signs in on your computer", () => {
+    expect(welcomeCopy(true, ["claude"])).toEqual({
+      intro: "welcome.introHosted", tour: "welcome.tour.keysHosted", pick: "welcome.pick.hintHosted", connect: "welcome.connect.hintHosted", claudeHint: "conn.p.claude-sub.hintHosted",
+    });
+    expect(welcomeCopy(true, [])).toEqual({
+      intro: "welcome.introOnline", tour: "welcome.tour.keysOnline", pick: "welcome.pick.hintOnline", connect: "welcome.connect.hintOnline", claudeHint: "conn.p.claude-sub.hint",
+    });
+    expect(welcomeCopy(false, ["claude"])).toEqual({
+      intro: "welcome.intro", tour: "welcome.tour.keys", pick: "welcome.pick.hint", connect: "welcome.connect.hint", claudeHint: "conn.p.claude-sub.hint",
+    });
   });
   it("the first run starts with a short tour; adding a connection later or jumping to the default skips it", () => {
     expect(wizardSteps({ tour: true })).toEqual(["tour", "pick", "connect", "default"]);

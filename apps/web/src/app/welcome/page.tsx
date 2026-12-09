@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { hostedLoginClis } from "@mandat/contract";
 import { redirect } from "next/navigation";
 import { ConnectWizard } from "../../components/connections-ui";
 import { Shell } from "../../components/shell";
 import { card } from "../../components/ui";
 import { getT } from "../../i18n/server";
 import { pageName } from "../../lib/brand";
+import { welcomeCopy } from "../../lib/welcome-copy";
 import { authMode } from "../../lib/server/auth";
 import { agentsView, detectLocal } from "../../lib/server/connections";
 import { db } from "../../lib/server/db";
@@ -25,6 +27,7 @@ export default async function WelcomePage({ searchParams }: { searchParams: Prom
   const [v, detect] = await Promise.all([agentsView(t.lang), detectLocal()]);
   // D-921: the online web has its own KeysClient (keys sealed in the profile's org), so the wizard works there too
   const online = authMode() === "online";
+  const hosted = online ? hostedLoginClis(process.env.MANDAT_HOSTED_SUBSCRIPTIONS) : [];
   if (!v.local && !online) redirect("/settings/api-keys");
   // D-1051: the first run opens with a short tour; online, the connected computers show whether one has come online
   const tour = !sp.add && sp.step !== "default";
@@ -33,10 +36,10 @@ export default async function WelcomePage({ searchParams }: { searchParams: Prom
     <Shell current="settings" waiting={c.waiting}>
       <div className="mx-auto max-w-3xl">
         <h1 className="font-display text-3xl font-semibold tracking-tight">{t(sp.add ? "welcome.addTitle" : "welcome.title")}</h1>
-        <p className="mt-2 text-sm text-mute">{t(online ? "welcome.introOnline" : "welcome.intro")}</p>
+        <p className="mt-2 text-sm text-mute">{t(welcomeCopy(online, hosted).intro)}</p>
         {c.role !== "owner" && <p className={`${card} mt-6 p-5 text-sm text-mute`}>{t("error.keys_not_an_owner")}</p>}
       </div>
-      {c.role === "owner" && <div className="mt-8"><ConnectWizard connections={v.connections} detect={detect} agents={v.agents} accountName={v.accountName} startAt={sp.step === "default" ? "default" : "pick"} online={online} tour={tour} machines={machines} /></div>}
+      {c.role === "owner" && <div className="mt-8"><ConnectWizard connections={v.connections} detect={detect} agents={v.agents} accountName={v.accountName} startAt={sp.step === "default" ? "default" : "pick"} online={online} tour={tour} machines={machines} hosted={hosted} /></div>}
     </Shell>
   );
 }
