@@ -1,6 +1,6 @@
 import { translate } from "../i18n/t";
 import type { Key, Lang } from "../i18n/t";
-import { sealNeedsFactor } from "@mandat/core";
+import { sealNeedsFactor } from "@mandat/core/job";
 import type { SealPolicy, UntestedLine } from "@mandat/contract";
 import { GATES } from "./job-strategy";
 

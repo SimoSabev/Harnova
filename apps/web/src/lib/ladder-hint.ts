@@ -1,4 +1,4 @@
-import { successesToNextLevel } from "@mandat/core";
+import { successesToNextLevel } from "@mandat/core/ladder";
 import { translate } from "../i18n/t";
 import type { Lang } from "../i18n/t";
 
