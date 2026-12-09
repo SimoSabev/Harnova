@@ -370,6 +370,27 @@ async function conversationFeedIn(sql: Sql, org: string, id: string, after: numb
   const job = await jobView(sql, id, spec.data);
   return { conversation, turns, oracle_required: oracleRequired(a?.axes, spec.data), oracle: o ? oracleView(o, spec.data) : null, ...(job ? { job } : {}) };
 }
+/**
+ * D-1090: what the live conversation stream watches, in one statement — the conversation's status, cost, phase, specs and
+ * live words, its newest turn, its oracles, and its latest job (status, question, final check and its gates, seal, merge,
+ * pilot, each unit and its copy, the single-agent comparison). The stream reads the full feed only when this changed;
+ * null when the conversation is not there (or not the person's).
+ */
+export async function conversationStamp(db: Db, uid: string, org: string, id: string): Promise<string | null> {
+  return asUser(db, uid, async (sql) => (await sql.query<{ stamp: string }>(CONVERSATION_STAMP, [id, org])).rows[0]?.stamp ?? null);
+}
+const CONVERSATION_STAMP = `select json_build_array(c.status, c.usd, c.phase, c.spec_hash, c.approved_spec_hash, c.live,
+    (select max(t.seq) from public.conversation_turns t where t.conversation_id = c.id),
+    (select json_agg(json_build_array(o.id, o.status, o.oracle_hash, o.review_status) order by o.created_at, o.id) from public.oracles o where o.conversation_id = c.id),
+    (select json_build_array(j.id, j.status, j.question, j.final_task_id, j.seal_hash, j.merged_sha, j.pilot_state,
+        (select json_agg(json_build_array(u.unit_id, u.status, u.result, u.pilot, x.state, x.attempt) order by u.ord) from public.job_units u left join public.tasks x on x.id = u.task_id where u.job_id = j.id),
+        (select json_build_array(v.id, (select json_agg(json_build_array(e.detector, e.status) order by e.id) from public.evidence e where e.verdict_id = v.id))
+           from public.verdicts v where v.task_id = j.final_task_id order by v.created_at desc limit 1),
+        (select json_build_array(x.state, x.wait_reason, (select v.result from public.verdicts v where v.task_id = x.id order by v.created_at desc limit 1))
+           from public.tasks x where x.id = left('t_cmp_' || regexp_replace(j.id, '^j_', ''), 44) and x.kind = 'compare'))
+       from public.jobs j where j.conversation_id = c.id order by j.created_at desc limit 1))::text as stamp
+  from public.conversations c where c.id = $1 and c.org_id = $2::uuid`;
+
 function oracleView(o: OracleDbRow, spec: Spec): OracleView {
   const m = OracleManifest.safeParse(o.manifest);
   const problems = Array.isArray(o.problems) ? o.problems.flatMap((p) => {
