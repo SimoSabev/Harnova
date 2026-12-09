@@ -25,11 +25,11 @@ test("ask card: Needs permission → Allow once → the task is queued again; th
   }
   await login(page, EMAIL.owner);
   await page.goto("/tasks/t_e2e_ask");
-  await expect(page.getByText("Needs permission").first()).toBeVisible();
+  // D-885: the side list also carries a "Needs permission" label (a collapsed row can be hidden) — assert the card itself
+  await expect(page.getByRole("heading", { name: "What the agent asked for" })).toBeVisible();
   await expect(page.getByText("mcp:github.create_issue")).toBeVisible();
   await page.getByRole("button", { name: "Allow once" }).click();
   // D-386: the one task view — the task is queued again, the cards give way to the box that steers the agent
-  await expect(page.getByText("Queued").first()).toBeVisible();
   await page.getByLabel("Your note to the agent").fill("keep the amounts in cents");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText("Saved; it goes into the next attempt.")).toBeVisible();

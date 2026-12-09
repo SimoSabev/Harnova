@@ -5,14 +5,13 @@ import { EMAIL, login } from "./fixtures";
 test("the side bar has tasks, projects and settings", async ({ page }) => {
   await login(page, EMAIL.approver);
   const nav = page.getByRole("navigation", { name: "Main" });
-  await expect(nav.getByRole("link")).toHaveText([/Tasks/, "Projects", "Settings"]);
+  await expect(nav.getByRole("link")).toHaveText(["Home", /Tasks/, "Research", "Projects", "Memory", "Settings"]);
   await nav.getByRole("link", { name: "Projects" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
   await expect(page.getByRole("link", { name: "+ Add project" })).toBeVisible();
   await nav.getByRole("link", { name: "Settings" }).click();
-  await expect(page.getByRole("link", { name: "Open accounts" })).toBeVisible();
-  await page.getByText("Advanced").click();
-  await expect(page.getByRole("link", { name: "System" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Subscriptions", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "System", exact: true })).toBeVisible();
 });
 
 test("agents, tools, night shift, research: real data only, no SAMPLE", async ({ page }) => {
@@ -36,8 +35,10 @@ test("a task without a recorded session shows no empty session panels", async ({
 test("accounts: the API key form is folded under one question", async ({ page }) => {
   await login(page, EMAIL.owner);
   await page.goto("/keys");
-  await expect(page.getByText("Have an API key instead of a subscription?")).toBeVisible();
+  // D-475: the older single-key form sits folded under one summary line on the API keys page
+  const older = "Subscriptions are above; the older single-key form, the research key and channels are here";
+  await expect(page.getByText(older)).toBeVisible();
   await expect(page.getByRole("heading", { name: "API keys (pay per token)" })).toBeHidden();
-  await page.getByText("Have an API key instead of a subscription?").click();
+  await page.getByText(older).click();
   await expect(page.getByRole("heading", { name: "API keys (pay per token)" })).toBeVisible();
 });
