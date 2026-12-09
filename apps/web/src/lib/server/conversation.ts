@@ -7,7 +7,7 @@ import { canAct, createTask } from "./actions";
 import { hasCap } from "./roles";
 import type { Result } from "./actions";
 import { asService, asUser } from "./sql";
-import type { Db } from "./sql";
+import type { Db, Sql } from "./sql";
 import { taskTypeFor } from "../agents";
 import type { ConversationFeed, ConversationRow, OracleView } from "../conversation-types";
 import { createJob, jobView } from "./job";
@@ -338,31 +338,37 @@ const parseTurns = (rows: readonly TurnRow[]): ChatTurn[] =>
 /** the conversation and its turns after `after`, read as the person (RLS) */
 /** D-583: the conversations that are not a task or a job yet, for the task list (newest 50; the first human words as title) */
 export async function openConversations(db: Db, uid: string, org: string, limit = 50): Promise<OpenConversation[]> {
-  return asUser(db, uid, async (sql) => (await sql.query<OpenConversation>(
+  return asUser(db, uid, (sql) => openConversationsIn(sql, org, limit));
+}
+/** the same inside a caller's transaction (D-1090: the task list reads in one) */
+export async function openConversationsIn(sql: Sql, org: string, limit = 50): Promise<OpenConversation[]> {
+  return (await sql.query<OpenConversation>(
     `select c.id, c.purpose, c.status, c.phase, to_json(c.updated_at)#>>'{}' as updated_at, c.job_id, c.task_id, c.repo_id::text as repo,
        to_json(c.expires_at)#>>'{}' as expires_at,
        (c.purpose = 'project' and exists (select 1 from public.conversations n where n.org_id = c.org_id and n.repo_id = c.repo_id and n.purpose = 'project' and n.updated_at > c.updated_at)) as replaced,
        coalesce((select left(t.data->>'text', 200) from public.conversation_turns t where t.conversation_id = c.id and t.kind = 'human' order by t.seq limit 1), '') as text
      from public.conversations c where c.org_id = $1::uuid and c.job_id is null and c.task_id is null order by c.updated_at desc limit $2::int`,
     [org, limit],
-  )).rows);
+  )).rows;
 }
 
 export async function conversationFeed(db: Db, uid: string, org: string, id: string, after: number): Promise<ConversationFeed | null> {
-  return asUser(db, uid, async (sql) => {
-    const row = (await sql.query<ConversationRow>(`select ${COLS} from public.conversations c where c.id = $1 and c.org_id = $2::uuid`, [id, org])).rows[0];
-    if (!row) return null;
-    // D-808: what the model does right now, only in the contract's shape
-    const conversation: ConversationRow = { ...row, live: ChatLive.safeParse(row.live).data ?? null };
-    const turns = parseTurns((await sql.query<TurnRow>(TURNS, [id, after])).rows);
-    // D-534: the oracle of the approved spec (its status, criterion ids and counts; never the tests)
-    const a = (await sql.query<{ axes: unknown; approved_spec: unknown }>("select axes, approved_spec from public.conversations where id = $1", [id])).rows[0];
-    const spec = Spec.safeParse(a?.approved_spec);
-    if (!spec.success || conversation.approved_spec_hash === null) return { conversation, turns };
-    const o = (await sql.query<OracleDbRow>(LATEST_ORACLE, [id, conversation.approved_spec_hash])).rows[0];
-    const job = await jobView(sql, id, spec.data);
-    return { conversation, turns, oracle_required: oracleRequired(a?.axes, spec.data), oracle: o ? oracleView(o, spec.data) : null, ...(job ? { job } : {}) };
-  });
+  return asUser(db, uid, (sql) => conversationFeedIn(sql, org, id, after));
+}
+/** the same inside a caller's transaction (D-1090: the stage reads its 20 candidates in one) */
+async function conversationFeedIn(sql: Sql, org: string, id: string, after: number): Promise<ConversationFeed | null> {
+  const row = (await sql.query<ConversationRow>(`select ${COLS} from public.conversations c where c.id = $1 and c.org_id = $2::uuid`, [id, org])).rows[0];
+  if (!row) return null;
+  // D-808: what the model does right now, only in the contract's shape
+  const conversation: ConversationRow = { ...row, live: ChatLive.safeParse(row.live).data ?? null };
+  const turns = parseTurns((await sql.query<TurnRow>(TURNS, [id, after])).rows);
+  // D-534: the oracle of the approved spec (its status, criterion ids and counts; never the tests)
+  const a = (await sql.query<{ axes: unknown; approved_spec: unknown }>("select axes, approved_spec from public.conversations where id = $1", [id])).rows[0];
+  const spec = Spec.safeParse(a?.approved_spec);
+  if (!spec.success || conversation.approved_spec_hash === null) return { conversation, turns };
+  const o = (await sql.query<OracleDbRow>(LATEST_ORACLE, [id, conversation.approved_spec_hash])).rows[0];
+  const job = await jobView(sql, id, spec.data);
+  return { conversation, turns, oracle_required: oracleRequired(a?.axes, spec.data), oracle: o ? oracleView(o, spec.data) : null, ...(job ? { job } : {}) };
 }
 function oracleView(o: OracleDbRow, spec: Spec): OracleView {
   const m = OracleManifest.safeParse(o.manifest);
@@ -378,16 +384,19 @@ function oracleView(o: OracleDbRow, spec: Spec): OracleView {
 /** D-814: the stage's candidates — the newest 20 conversations of the org (as the person, RLS), each with its stage view
  * and its approved goal (the live task in words); the choice itself is pickStage (pure) */
 export async function stageCandidates(db: Db, uid: string, org: string): Promise<{ id: string; feed: StageFeed; goal: string | null; words: string | null }[]> {
-  const rows = await asUser(db, uid, async (sql) => (await sql.query<{ id: string; goal: string | null; words: string | null }>(
-    "select c.id, left(c.approved_spec->>'goal', 400) as goal, (select left(t.data->>'text', 400) from public.conversation_turns t where t.conversation_id = c.id and t.kind = 'human' order by t.seq limit 1) as words from public.conversations c where c.org_id = $1::uuid order by c.updated_at desc limit 20",
-    [org],
-  )).rows);
-  const out: { id: string; feed: StageFeed; goal: string | null; words: string | null }[] = [];
-  for (const r of rows) {
-    const f = await conversationFeed(db, uid, org, r.id, 999_999);
-    if (f) out.push({ id: r.id, feed: stageFeedOf(f), goal: r.goal, words: r.words });
-  }
-  return out;
+  // D-1090: one transaction for the list and the 20 feeds (before: one each, 21 in all)
+  return asUser(db, uid, async (sql) => {
+    const rows = (await sql.query<{ id: string; goal: string | null; words: string | null }>(
+      "select c.id, left(c.approved_spec->>'goal', 400) as goal, (select left(t.data->>'text', 400) from public.conversation_turns t where t.conversation_id = c.id and t.kind = 'human' order by t.seq limit 1) as words from public.conversations c where c.org_id = $1::uuid order by c.updated_at desc limit 20",
+      [org],
+    )).rows;
+    const out: { id: string; feed: StageFeed; goal: string | null; words: string | null }[] = [];
+    for (const r of rows) {
+      const f = await conversationFeedIn(sql, org, r.id, 999_999);
+      if (f) out.push({ id: r.id, feed: stageFeedOf(f), goal: r.goal, words: r.words });
+    }
+    return out;
+  });
 }
 
 /** D-816 (Simo 1.12.2026: "one project, always one task"): the stage's live task is used once — Approve and start makes

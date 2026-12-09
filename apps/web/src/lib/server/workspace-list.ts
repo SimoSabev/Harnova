@@ -4,8 +4,8 @@ import { ago, statusOf } from "../status";
 import { agoShort } from "../side-list";
 import { taskTitle } from "../task-title";
 import { conversationState, mergeByTime, openConversationsToList, pastTime, sessionState, sessionSubs, sessionsOf } from "../task-list";
-import { openConversations } from "./conversation";
-import { allTasks, board, latestJobs, repos } from "./queries";
+import { openConversationsIn } from "./conversation";
+import { allTasksIn, boardIn, latestJobsIn, reposIn } from "./queries";
 import { asUser } from "./sql";
 import type { Db } from "./sql";
 
@@ -19,7 +19,15 @@ import type { Db } from "./sql";
 const EVERYDAY = 100;
 export async function workspaceList(d: Db, uid: string, org: string, t: T, now: Date = new Date(), o: { all?: boolean } = {}): Promise<WsTask[]> {
   const cut = o.all ? Number.POSITIVE_INFINITY : EVERYDAY;
-  const [tasks, convs, projects, jobs] = await Promise.all([o.all ? allTasks(d, uid, org) : board(d, uid, org).then((b) => b.columns.flatMap((col) => col.items)), openConversations(d, uid, org, o.all ? 1000 : 50), repos(d, uid, org), latestJobs(d, uid, org)]);
+  // D-1090: one transaction (each costs round trips through the pooler; before: four in parallel on a pool of three);
+  // the jobs only of the conversations the tasks belong to
+  const [tasks, convs, projects, jobs] = await asUser(d, uid, async (sql) => {
+    const tasks = o.all ? await allTasksIn(sql, org) : (await boardIn(sql, org)).columns.flatMap((col) => col.items);
+    const convs = await openConversationsIn(sql, org, o.all ? 1000 : 50);
+    const projects = await reposIn(sql, org);
+    const jobs = await latestJobsIn(sql, org, tasks.flatMap((r) => (r.conversation_id ? [r.conversation_id] : [])));
+    return [tasks, convs, projects, jobs] as const;
+  });
   const names = new Map(projects.map((p) => [p.id, p.full_name]));
   const project = (id: string | null | undefined) => ({ project: id ?? null, projectName: (id && names.get(id)) || "" });
   const rows = tasks.sort((x, y) => (x.updated_at < y.updated_at ? 1 : -1));
