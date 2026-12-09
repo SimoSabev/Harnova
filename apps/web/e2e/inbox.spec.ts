@@ -66,7 +66,7 @@ test("new task: the box offers no agent here; the request the box sends makes a 
   await login(page, EMAIL.approver);
   await page.getByRole("link", { name: "New task", exact: true }).click();
   await page.getByLabel("What should the agent do").fill("Fix the discount threshold");
-  await expect(page.getByRole("link", { name: "Sign in to an account to run an agent" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Connect a model to run an agent" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
   const made = await page.evaluate(async () => {
     const csrf = document.cookie.split("; ").find((c) => c.startsWith("mandat_csrf="))?.slice("mandat_csrf=".length) ?? "";

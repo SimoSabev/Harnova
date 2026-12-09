@@ -151,7 +151,7 @@ test("the address with agent=… opens the box for the project", async ({ page }
   await expect(page.getByLabel("Какво да направи агентът")).toBeVisible();
   await expect(page.getByRole("button", { name: /^Проект/ })).toBeVisible();
   // D-846: a room never sees "sign in to run an agent" (here the e2e app has no agent; on the stage it has)
-  await expect(page.getByRole("link", { name: "Влез в акаунт, за да пуснеш агент" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Свържи модел, за да пуснеш агент" })).toBeVisible();
   await present(page, true);
-  await expect(page.getByRole("link", { name: "Влез в акаунт, за да пуснеш агент" })).toBeHidden();
+  await expect(page.getByRole("link", { name: "Свържи модел, за да пуснеш агент" })).toBeHidden();
 });
