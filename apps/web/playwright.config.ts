@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 // Демо промпт т. 8.1: e2e + axe against `next start` on a disposable database (e2e/global-setup.ts), dev login.
-const PORT = 3100;
+const PORT = Number(process.env.MANDAT_E2E_PORT ?? 3100);
 export const E2E_DB = process.env.MANDAT_E2E_DB_URL ?? "postgresql://postgres:postgres@127.0.0.1:54322/mandat_e2e";
 
 export default defineConfig({
