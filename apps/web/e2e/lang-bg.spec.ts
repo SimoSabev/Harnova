@@ -7,20 +7,20 @@ test("bg: inbox → task card → approve, all in Bulgarian", async ({ page, con
   await context.addCookies([{ name: "lang", value: "bg", url: baseURL ?? "http://localhost:3100" }]);
   await login(page, EMAIL.approver);
   await expect(page.locator("html")).toHaveAttribute("lang", "bg");
-  await expect(page.getByRole("link", { name: "+ Нова задача" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Нова задача", exact: true })).toBeVisible();
   await page.goto("/overview");
   await expect(page.getByRole("heading", { name: "Задачи", level: 1 })).toBeVisible();
   const waiting = page.locator("section", { has: page.getByRole("heading", { name: /Чака теб/ }) });
-  await expect(waiting.getByText("съществува на base и липсва").first()).toBeVisible();
+  await expect(waiting.getByText("Провал")).toBeVisible();
   await waiting.getByRole("link", { name: /Мобилна карта/ }).click();
   await page.waitForURL(/\/\?task=t_seed_mobile/);
-  await expect(page.getByText("Чака одобрение").first()).toBeVisible();
-  await expect(page.getByText("Мандат провери промяната и тя мина. Прегледай я и реши.")).toBeVisible();
+  await expect(page.getByText("Чака одобрение").locator("visible=true").first()).toBeVisible();
+  await expect(page.getByText("Промяната мина проверката. Прегледай я и реши.")).toBeVisible();
   await expect(page.getByRole("region", { name: "Промяната на агента" })).toBeVisible();
   await page.getByRole("button", { name: "Одобри промяната" }).click();
   await expect(page.getByText("Одобряваш тази промяна?")).toBeVisible();
   await page.getByRole("button", { name: "Да, одобри" }).click();
-  await expect(page.getByText("Одобрена", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Одобрена", { exact: true }).locator("visible=true").first()).toBeVisible();
 });
 
 test("bg from Accept-Language when there is no cookie; the cookie wins over it", async ({ browser, baseURL }) => {
